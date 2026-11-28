@@ -17,6 +17,8 @@ import {
 	invoices,
 	deliverables,
 	deliverableUpdates,
+	issues,
+	issueComments,
 	projectUpdates,
 	timeEntries,
 	tools,
@@ -44,6 +46,7 @@ import type {
 	DocumentType,
 	InvoiceStatus,
 	DeliverableStatus,
+	IssueStatus,
 	OutreachStage,
 	OutreachProspect,
 	CampaignTouch,
@@ -575,6 +578,123 @@ export const deleteDeliverableAction = formAction(async (formData: FormData) => 
 		return { error: e instanceof Error ? e.message : "Failed to delete deliverable." };
 	}
 }, "deleteDeliverable");
+
+// ── Issues (internal tracker) ─────────────────────────────────────
+
+// All issues across projects with comment + PR counts for the board list.
+// Rows feed the sync pool; field edits ride transact({kind:"issue"}).
+export const getIssuesQuery = query(async () => {
+	"use server";
+	await requireAdmin();
+	const rows = await db
+		.select({ ...getTableColumns(issues), projectName: projects.name })
+		.from(issues)
+		.leftJoin(projects, eq(projects.id, issues.projectId))
+		.orderBy(desc(issues.updatedAt));
+	if (rows.length === 0) return [];
+	const commentCounts = await db
+		.select({ issueId: issueComments.issueId, n: sql<number>`count(*)`.mapWith(Number) })
+		.from(issueComments)
+		.where(inArray(issueComments.issueId, rows.map((r) => r.id)))
+		.groupBy(issueComments.issueId);
+	const prCounts = await db
+		.select({ issueId: entityLinks.fromId, n: sql<number>`count(*)`.mapWith(Number) })
+		.from(entityLinks)
+		.where(
+			and(
+				eq(entityLinks.fromKind, "issue"),
+				eq(entityLinks.toKind, "pull_request"),
+				eq(entityLinks.linkType, "pr"),
+				inArray(entityLinks.fromId, rows.map((r) => r.id)),
+			),
+		)
+		.groupBy(entityLinks.fromId);
+	const comments = new Map(commentCounts.map((c) => [c.issueId, c.n]));
+	const prs = new Map(prCounts.map((p) => [p.issueId, p.n]));
+	return rows.map((r) => ({ ...r, commentCount: comments.get(r.id) ?? 0, prCount: prs.get(r.id) ?? 0 }));
+}, "admin-issues");
+
+// One issue with its comment thread and linked PRs (detail page).
+export const getIssueQuery = query(async (issueId: string) => {
+	"use server";
+	await requireAdmin();
+	const [issue] = await db
+		.select({ ...getTableColumns(issues), projectName: projects.name })
+		.from(issues)
+		.leftJoin(projects, eq(projects.id, issues.projectId))
+		.where(eq(issues.id, issueId))
+		.limit(1);
+	if (!issue) return null;
+	const [comments, prs] = await Promise.all([
+		db.select().from(issueComments).where(eq(issueComments.issueId, issueId)).orderBy(asc(issueComments.createdAt)),
+		db
+			.select({
+				repo: pullRequests.repo,
+				number: pullRequests.number,
+				title: pullRequests.title,
+				state: pullRequests.state,
+				merged: pullRequests.merged,
+				url: pullRequests.url,
+			})
+			.from(entityLinks)
+			.innerJoin(pullRequests, eq(pullRequests.id, entityLinks.toId))
+			.where(
+				and(
+					eq(entityLinks.fromKind, "issue"),
+					eq(entityLinks.toKind, "pull_request"),
+					eq(entityLinks.linkType, "pr"),
+					eq(entityLinks.fromId, issueId),
+				),
+			),
+	]);
+	return { ...issue, comments, prs };
+}, "admin-issue");
+
+export const createIssueAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const title = String(formData.get("title") || "").trim();
+	if (!title) return { error: "Title is required" };
+	const projectId = String(formData.get("project_id") || "");
+	const status = String(formData.get("status") || "backlog") as IssueStatus;
+	await db.insert(issues).values({
+		title,
+		description: String(formData.get("description") || ""),
+		status,
+		priority: Number(formData.get("priority") ?? 0) || 0,
+		assignee: String(formData.get("assignee") || "") || null,
+		...(projectId ? { projectId } : {}),
+	});
+	await revalidate(getIssuesQuery.key);
+	return { success: "Issue created." };
+}, "createIssue");
+
+export const createIssueCommentAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const issueId = String(formData.get("issue_id"));
+	const body = String(formData.get("body") || "").trim();
+	if (!body) return { error: "Comment cannot be empty" };
+	await db.insert(issueComments).values({ issueId, author: "collin", body });
+	await db.update(issues).set({ updatedAt: new Date() }).where(eq(issues.id, issueId));
+	await revalidate(getIssueQuery.key);
+	await revalidate(getIssuesQuery.key);
+	const ref = formData.get("_referer");
+	throw redirect(ref ? String(ref) : `/admin/issues/${issueId}`);
+}, "createIssueComment");
+
+export const deleteIssueAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const id = String(formData.get("id"));
+	try {
+		await db.delete(issues).where(eq(issues.id, id));
+		await revalidate(getIssuesQuery.key);
+		return { success: "Issue deleted." };
+	} catch (e) {
+		return { error: e instanceof Error ? e.message : "Failed to delete issue." };
+	}
+}, "deleteIssue");
 
 // ── Meeting drafts (Anarlog publisher) ─────────────────────────────────
 

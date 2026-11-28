@@ -31,6 +31,7 @@ export default function CommandPalette() {
 			go("/admin/newsletters", "Go to Newsletters"),
 			go("/admin/links", "Go to Links"),
 			go("/admin/projects", "Go to Projects"),
+			go("/admin/issues", "Go to Issues"),
 			go("/admin/meetings", "Go to Meetings"),
 			go("/admin/outreach", "Go to Outreach"),
 			go("/admin/campaigns", "Go to Campaigns"),

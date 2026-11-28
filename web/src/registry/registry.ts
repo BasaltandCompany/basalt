@@ -31,6 +31,8 @@ import {
 	shortLinks,
 	invoices,
 	deliverables,
+	issues,
+	issueComments,
 	projectUpdates,
 	pullRequests,
 	reviewerInstallations,
@@ -265,6 +267,35 @@ const deliverable = defineComponent({
 	ownerLinks: [{ key: "projectId", column: deliverables.projectId, kind: "project" }],
 });
 
+// Issues — the internal Linear-lite tracker (Collin + agents). Distinct from
+// deliverables: deliverables are client-visible contract work shown in the
+// portal; issues are internal and never exposed there. projectId is a
+// reference (SET NULL on delete), so an issue survives its project. PRs link
+// via entity_links (ISS-<n> key, lib/github-prs.ts); get_component attaches
+// the comment thread as issue extras (same pattern as quote items).
+const issue = defineComponent({
+	kind: "issue",
+	label: "Issue",
+	description:
+		"An internal work item in the Linear-lite tracker (backlog → todo → in_progress → in_review → done). Agents and Collin create/move/comment via MCP + /admin/issues. NOT client-visible (that's a deliverable). ISS-<n> in a branch/PR title links the GitHub PR and moves status; optionally references a project.",
+	table: issues,
+	title: (r) => r.title,
+	subtitle: (r) =>
+		[`ISS-${r.number}`, r.assignee, r.description ? r.description.slice(0, 60) : null]
+			.filter(Boolean)
+			.join(" · ") || null,
+	status: {
+		get: (r) => r.status,
+		labels: {
+			in_progress: "in progress",
+			in_review: "in review",
+		},
+	},
+	adminPath: (r) => `/admin/issues/${r.id}`,
+	search: { columns: [issues.title, issues.description, issues.assignee] },
+	ownerLinks: [{ key: "projectId", column: issues.projectId, kind: "project" }],
+});
+
 // Project status updates: Collin's client-facing broadcast posts. Emailing
 // the company's stakeholders goes through lib/notify.ts (Resend); emailedAt
 // marks the broadcast as sent.
@@ -489,6 +520,7 @@ export const COMPONENTS: Record<string, AnyComponentDefinition> = {
 	"short-link": shortLink as AnyComponentDefinition,
 	invoice: invoice as AnyComponentDefinition,
 	deliverable: deliverable as AnyComponentDefinition,
+	issue: issue as AnyComponentDefinition,
 	"project-update": projectUpdate as AnyComponentDefinition,
 	"pull_request": pullRequest as AnyComponentDefinition,
 	"pr_review": prReview as AnyComponentDefinition,
