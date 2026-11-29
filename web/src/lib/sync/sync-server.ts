@@ -11,7 +11,7 @@ import { eq, inArray } from "drizzle-orm";
 import { getTableName } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { db } from "~/db";
-import { emailOutbox, emailThreads, OUTREACH_STAGES, outreachProspects, projectStatus, projects } from "~/db/schema";
+import { emailOutbox, emailThreads, ISSUE_STATUSES, issues, OUTREACH_STAGES, outreachProspects, projectStatus, projects } from "~/db/schema";
 
 export type WireTx = {
 	id: string;
@@ -30,11 +30,16 @@ export const SYNC_KINDS: Record<string, { table: PgTable; whitelist: readonly st
 		table: projects,
 		whitelist: ["name", "status", "startDate", "endDate", "notes", "hourlyRate", "fixedPrice", "monthlyCapHours"],
 	},
+	issue: {
+		table: issues,
+		whitelist: ["status", "priority", "assignee", "title", "description", "projectId"],
+	},
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STAGE_SET: Set<string> = new Set(OUTREACH_STAGES);
 const PROJECT_STATUS_SET: Set<string> = new Set(projectStatus.enumValues);
+const ISSUE_STATUS_SET: Set<string> = new Set(ISSUE_STATUSES);
 
 /** Pure trust-boundary check for one wire tx — error string or null. No DB. */
 export function validateTx(input: unknown): string | null {
@@ -59,6 +64,13 @@ export function validateTx(input: unknown): string | null {
 		if (tx.kind === "project") {
 			const status = tx.changes.status?.to;
 			if (status !== undefined && (typeof status !== "string" || !PROJECT_STATUS_SET.has(status))) return `unknown status: ${String(status)}`;
+		}
+		if (tx.kind === "issue") {
+			const status = tx.changes.status?.to;
+			if (status !== undefined && (typeof status !== "string" || !ISSUE_STATUS_SET.has(status))) return `unknown status: ${String(status)}`;
+			const priority = tx.changes.priority?.to;
+			if (priority !== undefined && (typeof priority !== "number" || !Number.isInteger(priority) || priority < 0 || priority > 4))
+				return `priority must be 0-4: ${String(priority)}`;
 		}
 	} else if (tx.op === "create") {
 		if (typeof tx.row !== "object" || tx.row === null || typeof (tx.row as Record<string, unknown>).id !== "string") return "create requires row.id";

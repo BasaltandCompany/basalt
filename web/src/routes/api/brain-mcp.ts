@@ -6,6 +6,7 @@ import { db } from "~/db";
 import { apiKeys, companies, outreachProspects, OUTREACH_STAGES, campaigns, campaignCompanies, videos, funnels, funnelRuns, funnelItems, funnelStageResults, funnelSchedules } from "~/db/schema";
 import { brainQuery, entityFacts } from "~/lib/brain/search";
 import { brainJobs, docs, shortLinks, quotes, quoteItems, clientMembers, clientMemberEmails, emailMessages, emailThreads, emailAccounts } from "~/db/schema";
+import { issues, issueComments, ISSUE_STATUSES, projects } from "~/db/schema";
 import { getPersonDossier } from "~/lib/people";
 import { fetchAttachment } from "~/lib/gmail";
 import { computeQuoteTotals } from "~/lib/quotes";
@@ -704,7 +705,7 @@ chat_uuid: { type: "string" },
 	{
 		name: "list_component_types",
 		description:
-		"THE MAP OF THE BUSINESS. Every first-class component (company, contact, project, doc, email-thread, email-draft, campaign, prospect, video, meeting, short-link, invoice, deliverable, quote) with a teaching description of what it IS. Call this before hand-rolling any tool or query — components are addressable as {kind, id} everywhere: get_component, search_components, link_components, @[kind:id] mentions in docs.",
+		"THE MAP OF THE BUSINESS. Every first-class component (company, contact, project, doc, email-thread, email-draft, campaign, prospect, video, meeting, short-link, invoice, deliverable, issue, quote) with a teaching description of what it IS. Call this before hand-rolling any tool or query — components are addressable as {kind, id} everywhere: get_component, search_components, link_components, @[kind:id] mentions in docs.",
 		inputSchema: { type: "object", properties: {} },
 	},
 	{
@@ -796,6 +797,56 @@ chat_uuid: { type: "string" },
 				prospect_id: { type: "string", description: "outreach_prospects id, alternative to prospect" },
 			},
 			required: ["url"],
+		},
+	},
+	{
+		name: "create_issue",
+		description:
+			"Create an internal issue in the Linear-lite tracker. Issues are internal work items for Collin + agents (bugs, chores, follow-ups) — NOT client-visible (that's a deliverable). Returns the ISS-<n> key: put it in your branch name / PR title and the GitHub webhook links the PR and moves the issue (merged PR → in_review). Optionally attaches to a project.",
+		inputSchema: {
+			type: "object",
+			properties: {
+				title: { type: "string" },
+				description: { type: "string" },
+				status: { type: "string", enum: ["backlog", "todo", "in_progress", "in_review", "done", "canceled"], description: "default backlog" },
+				priority: { type: "number", enum: [0, 1, 2, 3, 4], description: "0=none, 1=urgent, 2=high, 3=medium, 4=low" },
+				assignee: { type: "string", description: "'collin' or 'agent:<name>'" },
+				project_id: { type: "string", description: "optional projects id to attach" },
+			},
+			required: ["title"],
+		},
+	},
+	{
+		name: "update_issue",
+		description:
+			"Update an internal issue: title, description, status, priority, assignee, project. Read-before-write: get_component(kind='issue', id) first. done/canceled are terminal — pass reopen=true to move them back to todo. The admin board updates live.",
+		inputSchema: {
+			type: "object",
+			properties: {
+				issue_id: { type: "string" },
+				title: { type: "string" },
+				description: { type: "string" },
+				status: { type: "string", enum: ["backlog", "todo", "in_progress", "in_review", "done", "canceled"] },
+				priority: { type: "number", enum: [0, 1, 2, 3, 4], description: "0=none, 1=urgent, 2=high, 3=medium, 4=low" },
+				assignee: { type: "string" },
+				project_id: { type: "string", description: "pass '' or null to detach" },
+				reopen: { type: "boolean", description: "required to move done/canceled → todo" },
+			},
+			required: ["issue_id"],
+		},
+	},
+	{
+		name: "add_issue_comment",
+		description:
+			"Post a progress comment on an internal issue — the activity thread Collin reads in /admin/issues. Use instead of silent status churn: say what happened. Read-before-write: get_component(kind='issue', id) first.",
+		inputSchema: {
+			type: "object",
+			properties: {
+				issue_id: { type: "string" },
+				body: { type: "string" },
+				author: { type: "string", description: "default 'agent'" },
+			},
+			required: ["issue_id", "body"],
 		},
 	},
 	{
@@ -2066,7 +2117,13 @@ export async function POST(event: APIEvent) {
 								attachments: rawRow.attachments,
 							},
 						} : {};
-						result = { card, row, ...quoteExtras, ...personExtras, ...draftExtras, links };
+						// issues: the comment thread IS the payload — attach it (quote items pattern)
+						let issueExtras: Record<string, unknown> = {};
+						if (kind === "issue" && !card.deleted) {
+							const comments = await db.select().from(issueComments).where(eq(issueComments.issueId, id)).orderBy(issueComments.createdAt);
+							issueExtras = { comments: comments.map((c) => ({ author: c.author, body: c.body, date: c.createdAt })) };
+						}
+						result = { card, row, ...quoteExtras, ...personExtras, ...draftExtras, ...issueExtras, links };
 						break;
 					}
 					case "get_person": {
@@ -2235,6 +2292,134 @@ export async function POST(event: APIEvent) {
 							prospectId,
 						});
 						result = { id: v.id, url: v.url, prospectId: v.prospectId, watchLink: `/v/${v.id}`, fullWatchLink: `https://basalt.ac/v/${v.id}` };
+						break;
+					}
+					// ── Issues (internal tracker; never client-visible) ──
+					case "create_issue": {
+						const title = String(toolArgs.title ?? "").trim();
+						if (!title) {
+							result = { error: "title is required" };
+							break;
+						}
+						const status = toolArgs.status ? String(toolArgs.status) : "backlog";
+						if (!(ISSUE_STATUSES as readonly string[]).includes(status)) {
+							result = { error: `status must be one of ${ISSUE_STATUSES.join(", ")}` };
+							break;
+						}
+						const priority = toolArgs.priority === undefined ? 0 : Number(toolArgs.priority);
+						if (!Number.isInteger(priority) || priority < 0 || priority > 4) {
+							result = { error: "priority must be 0-4 (0=none, 1=urgent, 2=high, 3=medium, 4=low)" };
+							break;
+						}
+						let projectId: string | null = null;
+						if (toolArgs.project_id) {
+							const [p] = await db.select({ id: projects.id }).from(projects).where(eq(projects.id, String(toolArgs.project_id))).limit(1);
+							if (!p) {
+								result = { error: "project_id not found — search_components kind=project has ids" };
+								break;
+							}
+							projectId = p.id;
+						}
+						const [row] = await db
+							.insert(issues)
+							.values({
+								title,
+								description: toolArgs.description ? String(toolArgs.description) : "",
+								status: status as (typeof ISSUE_STATUSES)[number],
+								priority,
+								assignee: toolArgs.assignee ? String(toolArgs.assignee) : null,
+								projectId,
+							})
+							.returning();
+						noteRead(readSession, [`issue:${row.id}`, nameKey("issue", row.title)]);
+						result = {
+							id: row.id,
+							key: `ISS-${row.number}`,
+							status: row.status,
+							admin_url: `/admin/issues/${row.id}`,
+							note: `put ISS-${row.number} in your branch/PR title — the webhook links the PR and moves the issue to in_review on merge`,
+						};
+						break;
+					}
+					case "update_issue": {
+						const issueId = String(toolArgs.issue_id ?? "");
+						const [row] = await db.select().from(issues).where(eq(issues.id, issueId)).limit(1);
+						if (!row) {
+							result = { error: "issue_id not found — search_components kind=issue has ids" };
+							break;
+						}
+						const rg = requireRead(readSession, [`issue:${issueId}`, nameKey("issue", row.title)], 'call get_component(kind="issue", id) or search_components first');
+						if (!rg.ok) {
+							result = rg;
+							break;
+						}
+						const patch: Record<string, unknown> = {};
+						if (toolArgs.title) {
+							const t = String(toolArgs.title).trim();
+							if (t) patch.title = t;
+						}
+						if (toolArgs.description !== undefined) patch.description = String(toolArgs.description);
+						if (toolArgs.assignee !== undefined) patch.assignee = toolArgs.assignee === null || toolArgs.assignee === "" ? null : String(toolArgs.assignee);
+						if (toolArgs.project_id !== undefined) {
+							if (toolArgs.project_id === null || toolArgs.project_id === "") {
+								patch.projectId = null;
+							} else {
+								const [p] = await db.select({ id: projects.id }).from(projects).where(eq(projects.id, String(toolArgs.project_id))).limit(1);
+								if (!p) {
+									result = { error: "project_id not found" };
+									break;
+								}
+								patch.projectId = p.id;
+							}
+						}
+						if (toolArgs.priority !== undefined) {
+							const pr = Number(toolArgs.priority);
+							if (!Number.isInteger(pr) || pr < 0 || pr > 4) {
+								result = { error: "priority must be 0-4" };
+								break;
+							}
+							patch.priority = pr;
+						}
+						if (toolArgs.status !== undefined) {
+							const st = String(toolArgs.status);
+							if (!(ISSUE_STATUSES as readonly string[]).includes(st)) {
+								result = { error: `status must be one of ${ISSUE_STATUSES.join(", ")}` };
+								break;
+							}
+							if ((row.status === "done" || row.status === "canceled") && st !== row.status && st !== "done" && st !== "canceled" && !toolArgs.reopen) {
+								result = { error: `issue is ${row.status} — pass reopen=true to move it back` };
+								break;
+							}
+							patch.status = st;
+						}
+						if (!Object.keys(patch).length) {
+							result = { error: "nothing to update — pass title/description/status/priority/assignee/project_id" };
+							break;
+						}
+						const [updated] = await db.update(issues).set(patch).where(eq(issues.id, issueId)).returning();
+						result = { id: updated.id, key: `ISS-${updated.number}`, status: updated.status, priority: updated.priority, assignee: updated.assignee };
+						break;
+					}
+					case "add_issue_comment": {
+						const issueId = String(toolArgs.issue_id ?? "");
+						const body = String(toolArgs.body ?? "").trim();
+						if (!body) {
+							result = { error: "body is required" };
+							break;
+						}
+						const [row] = await db.select().from(issues).where(eq(issues.id, issueId)).limit(1);
+						if (!row) {
+							result = { error: "issue_id not found — search_components kind=issue has ids" };
+							break;
+						}
+						const rg = requireRead(readSession, [`issue:${issueId}`, nameKey("issue", row.title)], 'call get_component(kind="issue", id) first');
+						if (!rg.ok) {
+							result = rg;
+							break;
+						}
+						await db.insert(issueComments).values({ issueId, author: toolArgs.author ? String(toolArgs.author) : "agent", body });
+						await db.update(issues).set({ updatedAt: new Date() }).where(eq(issues.id, issueId));
+						result = { ok: true, key: `ISS-${row.number}`, note: "comment posted to the issue thread" };
 						break;
 					}
 					// ── Quotes (drafts-only: humans send, clients sign) ──
