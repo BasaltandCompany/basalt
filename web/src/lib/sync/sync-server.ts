@@ -25,7 +25,7 @@ export type WireTx = {
 export const SYNC_KINDS: Record<string, { table: PgTable; whitelist: readonly string[] | null }> = {
 	"email-thread": { table: emailThreads, whitelist: null },
 	"email-draft": { table: emailOutbox, whitelist: null },
-	prospect: { table: outreachProspects, whitelist: ["stage", "nextActionAt"] },
+	prospect: { table: outreachProspects, whitelist: ["stage", "nextActionAt", "notes", "sourceNote"] },
 	project: {
 		table: projects,
 		whitelist: ["name", "status", "startDate", "endDate", "notes", "hourlyRate", "fixedPrice", "monthlyCapHours"],
@@ -60,6 +60,13 @@ export function validateTx(input: unknown): string | null {
 		if (tx.kind === "prospect") {
 			const stage = tx.changes.stage?.to;
 			if (stage !== undefined && (typeof stage !== "string" || !STAGE_SET.has(stage))) return `unknown stage: ${String(stage)}`;
+			for (const f of ["notes", "sourceNote"] as const) {
+				const v = tx.changes[f]?.to;
+				if (v !== undefined && v !== null && typeof v !== "string") return `${f} must be a string`;
+			}
+			const next = tx.changes.nextActionAt?.to;
+			if (next !== undefined && next !== null && typeof next !== "string" && !(next instanceof Date))
+				return `nextActionAt must be a date: ${String(next)}`;
 		}
 		if (tx.kind === "project") {
 			const status = tx.changes.status?.to;
