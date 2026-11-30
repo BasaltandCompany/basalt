@@ -5,7 +5,7 @@ How leads flow, how to log connects, and where everything lives. Created Nov 202
 ## The loop (in-dashboard, no Orca)
 
 ```
-"Made in Indiana ICP" funnel (basalt dashboard, in-app scheduler):   You (dashboard)
+"Plastics ICP" funnel (basalt dashboard, in-app scheduler):          You (dashboard)
 monthly Purdue-MEP directory pull lands companies in an open funnel  /admin/funnels board:
 run — deduped against everything already promoted to outreach.        review, record stage verdicts, promote survivors
 Enrichment budgets are 0 (no Prospeo spend) — humans verify + promote.  → stage=candidate in /admin/outreach,
@@ -43,7 +43,7 @@ Compare accept + reply rates per tag against the ~1% cold-email baseline (CDL: 0
 ## The steady channel (automated)
 
 - `outreach/mep-refresh.py` — pulls the 350-company Made in Indiana DB, dedupes vs `outreach/mep-state.json`, writes `MEP-NEW.md`.
-- **In-app funnel (the steady channel now):** the "Made in Indiana ICP" funnel in the basalt dashboard pulls the Purdue MEP directory every 30 days via the app's own scheduler (`web/src/lib/mep-discovery.ts` + `funnel-scheduler.ts`; migration `20261113122530_warm_frog_thor.sql` adds the `mep` discovery source). Ships with the next deploy — migration must apply before/with it. Manual fallback until then: `python3 outreach/mep-refresh.py`.
+- **In-app funnel (the steady channel now):** the "Plastics ICP" funnel in the basalt dashboard pulls the Purdue MEP directory every 30 days via the app's own scheduler (`web/src/lib/mep-discovery.ts` + `funnel-scheduler.ts`). The retired funnels (Importers ×2, Freight, Made in Indiana) were deleted 2026-11 — `bun run scripts/funnel-cleanup.ts` re-runs that cleanup idempotently against any DB. Manual fallback: `python3 outreach/mep-refresh.py`.
 - Backlog: 20 bench companies + 35 VERIFYs (MEP-ENRICH-1/2/3.md), 335 remaining MEP-DATABASE companies, tariff-post search, award lists (BizTimes Future 50 etc.).
 
 ## Reference files

@@ -5,7 +5,7 @@ import type { APIEvent } from "filesystem-routing/api";
 import { desc, eq, count } from "drizzle-orm";
 import { db } from "~/db";
 import { funnelItems, funnelRuns, funnels } from "~/db/schema";
-import { ensureFreightFunnel, ensureMepFunnel } from "~/lib/funnels";
+import { ensureIcpFunnel } from "~/lib/funnels";
 import { funnelAuthed } from "~/lib/funnel-auth";
 
 function json(body: unknown, status = 200) {
@@ -14,8 +14,7 @@ function json(body: unknown, status = 200) {
 
 export const GET = async (event: APIEvent) => {
 	if (!(await (event.request))) return json({ error: "Unauthorized" }, 401);
-	await ensureFreightFunnel();
-	await ensureMepFunnel();
+	await ensureIcpFunnel();
 	const [funnelRows, runRows] = await Promise.all([
 		db.select().from(funnels).orderBy(funnels.createdAt),
 		db

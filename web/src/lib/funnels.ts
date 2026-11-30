@@ -1,4 +1,4 @@
-// Funnels shared logic: the Freight ICP stage list (from outreach/ICP.md), lazy seed,
+// Funnels shared logic: the Plastics ICP stage list (from outreach/ICP.md), lazy seed,
 // and the promote/un-approve moves shared by the API routes.
 import { and, eq, ilike, inArray, sql } from "drizzle-orm";
 import { db } from "~/db";
@@ -19,11 +19,15 @@ import {
 // soft: nothing gates, queues are "no verdict at this stage yet", and a fail
 // never removes a company. ai_signal is the ONLY promotion gate
 // (applyVerdictConsequences); the firmographic stages record verdicts as
-// enrichment data to learn from. A later funnel (law, gov) is another row in
-// `funnels` with the same stages; nothing here is freight-specific.
-export const FREIGHT_STAGES: FunnelStage[] = [
-	{ key: "hq_state", label: "Indiana HQ", gate: "Address/city is in Indiana, not a name token", method: "source", soft: true },
-	{ key: "ai_signal", label: "AI signal", gate: "≥1 employee self-labels AI (Prospeo roster); site evidence corroborates only; vendor-hint recorded separately", method: "api", soft: true, params: { maxRosterPages: 10 } },
+// enrichment data to learn from. A later funnel is another row in `funnels`
+// with the same stages; nothing here is plastics-specific.
+// Plastics ICP (outreach/ICP.md): custom manufacturers, plastics beachhead,
+// $10-70M, Midwest-weighted, AI-interest signal.
+export const MIDWEST_STATES = new Set(["IL", "IN", "IA", "KS", "MI", "MN", "MO", "NE", "OH", "WI"]);
+export const ICP_STAGES: FunnelStage[] = [
+	{ key: "hq_state", label: "Midwest HQ", gate: "Address/city is in the Midwest (IL IN IA KS MI MN MO NE OH WI), not a name token", method: "source", soft: true },
+	{ key: "plastics", label: "Plastics", gate: "Custom plastics manufacturing — injection/extrusion/blow/rotational molding, thermoforming, plastics contract work (auto-scored from the pull's industry text)", method: "source", soft: true },
+	{ key: "ai_signal", label: "AI signal", gate: "≥1 employee self-labels AI (Prospeo roster); site evidence corroborates only; vendor-hint recorded separately; a KnowledgeNet-user tag in the pull passes outright", method: "api", soft: true, params: { maxRosterPages: 10 } },
 	{ key: "headcount", label: "Headcount", gate: "15-250 employees", method: "api", soft: true, params: { min: 15, max: 250 } },
 	{ key: "revenue_band", label: "Revenue", gate: "$10-70M estimate; rev/employee $150-500k sanity; no Prospeo revenue → headcount × $325k/emp estimate", method: "api", soft: true, params: { min: 10_000_000, max: 70_000_000, perEmp: 325_000 } },
 	{ key: "tech_team", label: "Tech team", gate: "≤6 title hits for CTO/VP Eng/IT Director/engineer/developer", method: "api", soft: true, params: { maxHits: 6 } },
@@ -93,9 +97,19 @@ export async function importRunItems(
 		if (item.state) {
 			auto.push({
 				stage: "hq_state",
-				verdict: item.state === "IN" ? "pass" : "fail",
+				verdict: MIDWEST_STATES.has(item.state) ? "pass" : "fail",
 				note: [row.city?.trim(), item.state].filter(Boolean).join(", ") || null,
 			});
+		}
+		// plastics gate scores the pull's own industry text (MEP pulls carry
+		// category+services in rawData); pulls without it stay unscored for a human
+		const industry = [
+			(row.rawData?.category as string | undefined) ?? "",
+			((row.rawData?.services as string[] | undefined) ?? []).join(" "),
+		].join(" ").trim();
+		if (industry) {
+			const hit = industry.match(/plast|injection[ -]mold|extrus|blow[ -]mold|rotational[ -]mold|thermoform|compression[ -]mold/i);
+			auto.push({ stage: "plastics", verdict: hit ? "pass" : "fail", note: industry.slice(0, 160) || null });
 		}
 		for (const a of auto) {
 			await db
@@ -118,7 +132,7 @@ export async function importRunItems(
  * Extra stages are always soft (signal-only) and insert after the stage whose
  * key matches `position` (default: hq_state); a missing anchor appends at the
  * end. Keys colliding with the skeleton are rejected. Custom-key funnels are
- * exempt from ensureFreightFunnel's skeleton sync by design. */
+ * exempt from ensureIcpFunnel's skeleton sync by design. */
 export function spliceStages(skeleton: FunnelStage[], extra: unknown): FunnelStage[] {
 	if (!Array.isArray(extra) || extra.length === 0) return skeleton;
 	const keys = new Set(skeleton.map((s) => s.key));
@@ -153,7 +167,7 @@ export async function createFunnel(name: string, description?: string | null, ex
 	if (existing) return existing;
 	const [row] = await db
 		.insert(funnels)
-		.values({ name: trimmed, description: description?.trim() || null, stages: spliceStages(FREIGHT_STAGES, extraStages) })
+		.values({ name: trimmed, description: description?.trim() || null, stages: spliceStages(ICP_STAGES, extraStages) })
 		.onConflictDoNothing({ target: funnels.name })
 		.returning();
 	return row ?? (await db.select().from(funnels).where(eq(funnels.name, trimmed)).limit(1))[0];
@@ -225,54 +239,41 @@ export function mergeStages(skeleton: FunnelStage[], rowStages: FunnelStage[]): 
 // stage keys a freight-skeleton funnel may carry beyond the skeleton itself
 const LEGACY_STAGE_KEYS = new Set(["industry_type"]);
 
-/** Insert the Freight ICP funnel if missing, then keep EVERY funnel built on
- * the freight skeleton in sync with the code definitions (called on list reads
- * — no seed migration, so drizzle stays the only writer of SQL). Funnels with
- * unknown extra stages are left alone; a missing skeleton key = not ours. */
-export async function ensureFreightFunnel() {
+/** Insert the Plastics ICP funnel + its monthly discovery schedule if
+ * missing (called on list reads — no seed migration, so drizzle stays the
+ * only writer of SQL). Also keeps every funnel built on the skeleton in sync
+ * with the code definitions; funnels with unknown extra stages are left
+ * alone; a missing skeleton key = not ours (retired funnels are never
+ * re-seeded or rewritten). Discovery pulls Purdue MEP's manufacturer
+ * directory every 30 days; enrichment budgets are 0 — no Prospeo spend.
+ * Humans review the funnel board and promote by hand. */
+export async function ensureIcpFunnel() {
 	const existing = await db.select().from(funnels);
-	if (!existing.some((f) => f.name === "Freight ICP")) {
+	if (!existing.some((f) => f.name === "Plastics ICP")) {
 		await db.insert(funnels).values({
-			name: "Freight ICP",
-			description: "Owner-led Indiana freight brokers/3PLs, $10-70M, no tech team (see outreach/ICP.md)",
-			stages: FREIGHT_STAGES,
+			name: "Plastics ICP",
+			description: "Custom manufacturers, plastics beachhead, $10-70M, Midwest-weighted, AI-interest signal — monthly MEP directory pull, human-promoted",
+			stages: ICP_STAGES,
 		}).onConflictDoNothing();
 	}
-	const skeletonKeys = new Set(FREIGHT_STAGES.map((s) => s.key));
+	// schedule row: enabled, mep rail, monthly, zero paid enrichment
+	const [plastics] = await db.select({ id: funnels.id }).from(funnels).where(eq(funnels.name, "Plastics ICP")).limit(1);
+	if (plastics) {
+		await db
+			.insert(funnelSchedules)
+			.values({ funnelId: plastics.id, enabled: true, discoverySource: "mep", discoveryIntervalDays: 30, enrichPerDay: 0, techPerDay: 0 })
+			.onConflictDoNothing({ target: funnelSchedules.funnelId });
+	}
+	const skeletonKeys = new Set(ICP_STAGES.map((s) => s.key));
 	for (const f of existing) {
 		const keys = new Set(f.stages.map((s) => s.key));
-		if (![...skeletonKeys].every((k) => keys.has(k))) continue; // not a freight-skeleton funnel
+		if (![...skeletonKeys].every((k) => keys.has(k))) continue; // not a skeleton funnel
 		if (![...keys].every((k) => skeletonKeys.has(k) || LEGACY_STAGE_KEYS.has(k))) continue; // custom stages — leave alone
-		const merged = mergeStages(FREIGHT_STAGES, f.stages);
+		const merged = mergeStages(ICP_STAGES, f.stages);
 		if (JSON.stringify(f.stages) !== JSON.stringify(merged)) {
 			await db.update(funnels).set({ stages: merged }).where(eq(funnels.id, f.id));
 		}
 	}
-}
-
-/** Insert the Made in Indiana funnel + its monthly discovery schedule if
- * missing (same lazy-seed contract as ensureFreightFunnel). Discovery pulls
- * Purdue MEP's manufacturer directory every 30 days; enrichment budgets are
- * 0 — no Prospeo spend. Humans review the funnel board and promote by hand. */
-export async function ensureMepFunnel() {
-	const [existing] = await db.select().from(funnels).where(eq(funnels.name, "Made in Indiana ICP")).limit(1);
-	let funnelId = existing?.id;
-	if (!funnelId) {
-		const [created] = await db
-			.insert(funnels)
-			.values({
-				name: "Made in Indiana ICP",
-				description: "Purdue MEP Made-in-Indiana manufacturers (BCW lookalikes) — monthly directory pull, human-promoted",
-				stages: FREIGHT_STAGES,
-			})
-			.returning({ id: funnels.id });
-		funnelId = created.id;
-	}
-	// schedule row: enabled, mep rail, monthly, zero paid enrichment
-	await db
-		.insert(funnelSchedules)
-		.values({ funnelId, enabled: true, discoverySource: "mep", discoveryIntervalDays: 30, enrichPerDay: 0, techPerDay: 0 })
-		.onConflictDoNothing({ target: funnelSchedules.funnelId });
 }
 
 export async function getFunnel(funnelId: string) {

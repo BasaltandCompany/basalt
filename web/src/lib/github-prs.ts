@@ -6,7 +6,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db } from "~/db";
-import { deliverables, githubInstallations, pullRequests } from "~/db/schema";
+import { deliverables, githubInstallations, issues, pullRequests } from "~/db/schema";
 import { linkComponents } from "~/lib/entity-links";
 
 export type PullRequestPayload = {
@@ -40,6 +40,7 @@ const ACTIONS = new Set(["opened", "reopened", "edited", "synchronize", "closed"
 
 /** \b so "MODEL-12" doesn't match; case-insensitive so humans win. */
 const DELIVERABLE_KEY_RE = /\bDEL-(\d+)\b/gi;
+const ISSUE_KEY_RE = /\bISS-(\d+)\b/gi;
 
 /** All DEL-<n> numbers referenced across branch, title, body, deduped. */
 export function parseDeliverableNumbers(pr: {
@@ -47,9 +48,25 @@ export function parseDeliverableNumbers(pr: {
 	title: string;
 	body: string | null;
 }): number[] {
+	return parseKeyNumbers(DELIVERABLE_KEY_RE, pr);
+}
+
+/** All ISS-<n> numbers referenced across branch, title, body, deduped. */
+export function parseIssueNumbers(pr: {
+	head: { ref: string };
+	title: string;
+	body: string | null;
+}): number[] {
+	return parseKeyNumbers(ISSUE_KEY_RE, pr);
+}
+
+function parseKeyNumbers(
+	re: RegExp,
+	pr: { head: { ref: string }; title: string; body: string | null },
+): number[] {
 	const haystack = `${pr.head.ref}\n${pr.title}\n${pr.body ?? ""}`;
 	const seen = new Set<number>();
-	for (const m of haystack.matchAll(DELIVERABLE_KEY_RE)) {
+	for (const m of haystack.matchAll(re)) {
 		seen.add(Number(m[1]));
 	}
 	return [...seen];
@@ -71,7 +88,23 @@ export function nextDeliverableStatus(
 	return null;
 }
 
-/** Upsert the PR mirror, link every referenced deliverable, move statuses.
+/** Issue status automation — same no-regression rule as deliverables:
+ *  done/canceled/in_review never move; closed-without-merge is a no-op. */
+export function nextIssueStatus(
+	current: string,
+	action: string,
+	merged: boolean,
+): "in_progress" | "in_review" | null {
+	if (action === "opened" || action === "reopened") {
+		return current === "backlog" || current === "todo" ? "in_progress" : null;
+	}
+	if (action === "closed" && merged) {
+		return current === "backlog" || current === "todo" || current === "in_progress" ? "in_review" : null;
+	}
+	return null;
+}
+
+/** Upsert the PR mirror, link every referenced deliverable AND issue, move statuses.
  *  Idempotent: githubId upsert + onConflictDoNothing links, so webhook
  *  redelivery changes nothing. */
 export async function applyPullRequest(
@@ -127,6 +160,24 @@ export async function applyPullRequest(
 		const to = nextDeliverableStatus(d.status, payload.action, pr.merged);
 		if (to && to !== d.status) {
 			await db.update(deliverables).set({ status: to }).where(eq(deliverables.id, d.id));
+			statusChanged++;
+		}
+	}
+	for (const n of parseIssueNumbers(pr)) {
+		const [i] = await db.select().from(issues).where(eq(issues.number, n)).limit(1);
+		if (!i) {
+			console.log(`[github-prs] ISS-${n} not found (${repo}#${pr.number})`);
+			continue;
+		}
+		await linkComponents(
+			{ kind: "issue", id: i.id },
+			{ kind: "pull_request", id: row.id },
+			{ linkType: "pr", createdBy: "agent" },
+		);
+		linked++;
+		const to = nextIssueStatus(i.status, payload.action, pr.merged);
+		if (to && to !== i.status) {
+			await db.update(issues).set({ status: to }).where(eq(issues.id, i.id));
 			statusChanged++;
 		}
 	}

@@ -4,7 +4,7 @@ import { funnelAuthed } from "~/lib/funnel-auth";
 // params replace that stage's tuning numbers (min/max headcount, revenue band,
 // perEmp, maxHits); soft=true makes the stage signal-only: verdicts are
 // recorded but never block later stages or promotion. Code still owns
-// label/gate/method (ensureFreightFunnel merges those back on sync).
+// label/gate/method (ensureIcpFunnel merges those back on sync).
 import type { APIEvent } from "filesystem-routing/api";
 import { eq } from "drizzle-orm";
 import { db } from "~/db";
