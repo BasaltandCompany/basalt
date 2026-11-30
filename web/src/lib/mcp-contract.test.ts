@@ -1,0 +1,185 @@
+// Structural contract tests for the brain MCP fixes from ASPTR-233.
+// The route file is db-bound, so these assert the published contracts by
+// reading the source — schema fields, guard order, and effect placement that
+// pure-helper tests can't see. If one fails, the agent-facing contract broke.
+import { test, expect } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const root = join(import.meta.dir, "..", "..");
+const route = readFileSync(join(root, "src/routes/api/brain-mcp.ts"), "utf8");
+const outbox = readFileSync(join(root, "src/lib/email-outbox.ts"), "utf8");
+const stages = readFileSync(join(root, "src/lib/funnel-stages.ts"), "utf8");
+const registry = readFileSync(join(root, "src/registry/registry.ts"), "utf8");
+const mentions = readFileSync(join(root, "src/lib/entity-links.ts"), "utf8");
+const workspace = readFileSync(join(root, "src/lib/brain/workspace-search.ts"), "utf8");
+
+/** Slice of `source` from the tool definition `name` to the next definition. */
+function toolDef(source: string, name: string): string {
+	const start = source.indexOf(`name: "${name}"`);
+	expect(start).toBeGreaterThan(-1);
+	const next = source.indexOf('\n\tname: "', start + 1);
+	return source.slice(start, next === -1 ? source.length : next);
+}
+
+const LEDGER_DESC = "scopes the read-before-write ledger";
+
+test("every ledger-gated read advertises chat_uuid (F1: same session read satisfies the write)", () => {
+	const reads = [
+		"list_outreach", "list_campaigns", "campaign_stats", "get_due_follow_ups",
+		"get_doc", "get_component", "search_components", "list_links", "list_quotes",
+		"funnel_stats", "list_funnel_items", "list_funnel_schedules", "add_funnel_items",
+		"list_oauth_apps",
+	];
+	for (const name of reads) {
+		expect(toolDef(route, name)).toContain(LEDGER_DESC);
+	}
+});
+
+test("write_doc blocks edits to docs backing non-draft quotes (ASPTR-237)", () => {
+	const writeDoc = route.slice(route.indexOf('case "write_doc"'), route.indexOf('case "set_newsletter_subject"'));
+	expect(writeDoc).toContain("quotes.bodyDocId");
+	expect(writeDoc).toContain('status !== "draft"');
+	expect(writeDoc).toContain("immutable via MCP once sent");
+});
+
+test("update_quote validates and gates everything before mutating, then commits under a draft guard (F2)", () => {
+	const uq = route.slice(route.indexOf('case "update_quote"'), route.indexOf('case "list_quotes"'));
+	const validateAt = uq.indexOf("validateQuoteItems");
+	const lessonsAt = uq.indexOf("gateLessonsForText");
+	const lintAt = uq.indexOf("lintVoiceText(");
+	const txAt = uq.indexOf("db.transaction");
+	expect(validateAt).toBeGreaterThan(-1);
+	expect(txAt).toBeGreaterThan(-1);
+	expect(validateAt).toBeLessThan(lessonsAt);
+	expect(validateAt).toBeLessThan(lintAt);
+	expect(lintAt).toBeLessThan(txAt); // lint preflight runs before the structural tx
+	expect(uq).toContain('for("update")');
+	expect(uq).toContain("QuoteNotDraftError");
+	// agentWrite rejection propagates instead of being overwritten by totals
+	expect(uq).toContain('"error" in write');
+});
+
+test("quote item numbers are validated, not silently zeroed (F15: financial trust boundary)", () => {
+	expect(route).toContain("hours: raw.hours === undefined || raw.hours === \"\" ? 0 : Number(raw.hours)");
+	expect(route).toContain("function validateQuoteItems");
+	expect(route).toContain("!Number.isFinite(hours) || hours < 0");
+});
+
+test("create_quote validates numbers, project ownership, and commits atomically with doc compensation", () => {
+	const cq = route.slice(route.indexOf('case "create_quote"'), route.indexOf('case "update_quote"'));
+	expect(cq).toContain("validateQuoteItems");
+	expect(cq).toContain("valid_days must be a positive whole number");
+	expect(cq).toContain("not found on that company");
+	expect(cq).toContain("db.transaction");
+	expect(cq).toContain("deleteDoc(doc.id)");
+});
+
+test("agent-authored docs, posts, newsletters, and quote bodies start as draft (F12)", () => {
+	for (const name of ["create_doc", "create_post"]) {
+		expect(toolDef(route, name)).toContain("status: \"draft\"");
+	}
+	const createNews = route.slice(route.indexOf('case "create_post"'), route.indexOf('case "list_docs"'));
+	expect(createNews).toContain('status: "draft"');
+});
+
+test("create_email_draft fails closed on attachment errors instead of scheduling (F13)", () => {
+	const caseAt = route.indexOf('case "create_email_draft"');
+	const draft = route.slice(caseAt, route.indexOf("── Short links", caseAt));
+	expect(draft).toContain("hasAttachmentError");
+	expect(draft).toContain("unscheduleOutboxDraft");
+	expect(draft).toContain("fix the attachments and re-schedule");
+});
+
+test("sendOutboxInner persists provider acceptance before mirrors and refuses double-send (F14)", () => {
+	const acceptAt = outbox.indexOf('status: "sent", body, gmailMessageId');
+	const mirrorAt = outbox.indexOf("trackText(\"email_draft\", row.id, row.loroSnapshot, \"human\", body)");
+	expect(acceptAt).toBeGreaterThan(-1);
+	expect(acceptAt).toBeLessThan(mirrorAt);
+	expect(outbox).toContain("row.gmailMessageId && row.status !== \"sent\"");
+	expect(outbox).toContain("do not resend");
+});
+
+test("ai_signal backfill shares the caller's cap instead of doubling it (F15)", () => {
+	expect(stages).toContain("const backfillBudget = Math.max(0, cap - items.length)");
+	expect(stages).toContain(".limit(backfillBudget)");
+});
+
+test("attachment fetch passes Gmail's message id, not the local row id (F16)", () => {
+	const att = route.slice(route.indexOf('case "get_email_attachment"'), route.indexOf('case "search_components"'));
+	expect(att).toContain("gmailId: emailMessages.gmailId");
+	expect(att).toContain("fetchAttachment(account, row.gmailId, attachmentId)");
+	expect(att).toContain("is not on message");
+});
+
+test("search_components reports truncation; search_workspace returns actionable ids (F5)", () => {
+	expect(registry).toContain("truncated: flat.length > 40");
+	const sc = route.slice(route.indexOf('case "search_components"'), route.indexOf('case "link_components"'));
+	expect(sc).toContain("truncated");
+	expect(workspace).toContain("thread_id: emailThreads.id");
+	expect(workspace).toContain("id: documents.id");
+	expect(workspace).toContain("id: projects.id");
+	expect(workspace).toContain("id: docs.id");
+});
+
+test("linksFor flags capped backlink queries (F5)", () => {
+	expect(registry).toContain("truncated: boolean;");
+	expect(registry).toContain("if (rows.length > 50) truncated = true;");
+	expect(registry).toContain("if (rows.length >= (d.ownerQueryLimit ?? 10)) truncated = true;");
+});
+
+test("component discovery exposes real status vocabularies (F8)", () => {
+	expect(registry).toContain('all: ["draft", "final", "scheduled", "publishing", "published", "failed"]');
+	expect(registry).toContain("statuses: d.status?.all ?? Object.keys(d.status?.labels ?? {})");
+});
+
+test("@[kind:id] mentions accept underscore kinds like pull_request", () => {
+	expect(mentions).toContain("[a-z0-9_-]+");
+});
+
+test("knowledge reads no longer auto-run the brain cycle (F4)", () => {
+	expect(route).not.toContain("maybeRunCycle");
+});
+
+test("set_outreach_brain forwards video fields for existing prospects (F10)", () => {
+	const sob = route.slice(route.indexOf('case "set_outreach_brain"'), route.indexOf('case "create_campaign"'));
+	const existing = sob.slice(sob.indexOf("if (existing)"), sob.indexOf("} else {"));
+	expect(existing).toContain("setProspectVideo(existing.id");
+});
+
+test("add_campaign_company validates next_send_at before creating a campaign; \"\" clears (F10)", () => {
+	const acc = route.slice(route.indexOf('case "add_campaign_company"'), route.indexOf('case "list_campaigns"'));
+	const validateAt = acc.indexOf("let nextSendAt: Date | null | undefined");
+	const campaignAt = acc.indexOf("let campaignId");
+	expect(validateAt).toBeGreaterThan(-1);
+	expect(validateAt).toBeLessThan(campaignAt);
+	expect(acc).toContain('raw === ""');
+});
+
+test("list_docs filters in SQL so one full kind page can't empty another (F5)", () => {
+	const ld = route.slice(route.indexOf('case "list_docs"'), route.indexOf('case "get_doc"'));
+	expect(ld).toContain(".from(docs)");
+	expect(ld).toContain("isNull(docs.kind)");
+	expect(ld).not.toContain("listDocs()");
+});
+
+test("list_quotes clamps limit to a positive bounded number (F3)", () => {
+	expect(route).toContain("Math.max(1, Math.min(Number(toolArgs.limit) || 50, 100))");
+});
+
+test("tools/list advertises readOnly annotations for genuinely read-only tools (F4)", () => {
+	const tl = route.slice(route.indexOf('case "tools/list"'), route.indexOf('case "tools/call"'));
+	expect(tl).toContain("readOnlyHint: true");
+	for (const name of ["query", "get_doc", "list_quotes", "run_funnel_stage", "update_quote"]) {
+		const advertised = tl.includes(`"${name}"`);
+		expect(advertised).toBe(name !== "run_funnel_stage" && name !== "update_quote");
+	}
+});
+
+test("get_component rejects malformed uuids before the query and reports row truncation (F3/F8)", () => {
+	const gc = route.slice(route.indexOf('case "get_component"'), route.indexOf('case "get_person"'));
+	expect(gc).toContain("is not a valid");
+	expect(gc).toContain("rowTruncated");
+	expect(gc).toContain("signatureText: rawRow.signatureText");
+	expect(gc).toContain("attachment_id: a.attachmentId");
+});

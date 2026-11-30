@@ -361,31 +361,36 @@ export async function runStageBatch(runId: string, stageKey: string, limit = 50)
 
 	// ai_signal auto-backfill: anything already scored on a partial roster
 	// (legacy page-1 caches, quota-cut pulls) completes its pagination and
-	// re-scores on the next run — queue items first, backfill second, same cap.
-	// Latest-wins upsert + applyVerdictConsequences handle flipped verdicts.
+	// re-scores on the next run — queue items first, backfill second, one shared
+	// budget. Latest-wins upsert + applyVerdictConsequences handle flipped verdicts.
 	if (stageKey === "ai_signal") {
-		const done = items.map((i) => i.id);
-		const partials = await db
-			.select()
-			.from(funnelItems)
-			.where(
-				and(
-					eq(funnelItems.runId, runId),
-					sql`exists (select 1 from ${funnelStageResults} r where r.item_id = ${funnelItems.id} and r.stage = 'ai_signal')`,
-					sql`${funnelItems.rawData} -> 'roster' is not null`,
-					sql`coalesce(${funnelItems.rawData} -> 'roster' ->> 'complete', 'false') <> 'true'`,
-					done.length ? notInArray(funnelItems.id, done) : undefined,
-				),
-			)
-			.limit(cap);
-		for (const item of partials) {
-			try {
-				const { verdict, note } = await aiSignalVerdict(item, stage);
-				await upsert(item.id, verdict, note);
-				okCount++;
-				await applyVerdictConsequences(item.id);
-			} catch (e) {
-				recordError(e);
+		// budget: queue + backfill together must never exceed the caller's cap —
+		// backfill gets only what the queue didn't already spend (F15)
+		const backfillBudget = Math.max(0, cap - items.length);
+		if (backfillBudget > 0) {
+			const done = items.map((i) => i.id);
+			const partials = await db
+				.select()
+				.from(funnelItems)
+				.where(
+					and(
+						eq(funnelItems.runId, runId),
+						sql`exists (select 1 from ${funnelStageResults} r where r.item_id = ${funnelItems.id} and r.stage = 'ai_signal')`,
+						sql`${funnelItems.rawData} -> 'roster' is not null`,
+						sql`coalesce(${funnelItems.rawData} -> 'roster' ->> 'complete', 'false') <> 'true'`,
+						done.length ? notInArray(funnelItems.id, done) : undefined,
+					),
+				)
+				.limit(backfillBudget);
+			for (const item of partials) {
+				try {
+					const { verdict, note } = await aiSignalVerdict(item, stage);
+					await upsert(item.id, verdict, note);
+					okCount++;
+					await applyVerdictConsequences(item.id);
+				} catch (e) {
+					recordError(e);
+				}
 			}
 		}
 	}

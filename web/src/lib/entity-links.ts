@@ -9,8 +9,9 @@ import { entityLinks } from "~/db/schema";
 import { getComponent, linksFor, resolveCard, type ComponentLinks } from "~/registry/registry";
 import type { EntityRef } from "~/registry/types";
 
-/** @[kind:id] — kind is [a-z0-9-]+, id is a uuid or a short-link slug. */
-export const MENTION_RE = /@\[([a-z0-9-]+):([a-z0-9-]+)\]/gi;
+/** @[kind:id] — kind matches every registered kind vocabulary (including
+ *  pull_request/pr_review with underscores), id is a uuid or a short-link slug. */
+export const MENTION_RE = /@\[([a-z0-9_-]+):([a-z0-9-]+)\]/gi;
 
 /** All mentions in a markdown body, deduped. Unknown kinds are skipped
  *  (a future kind removed from the registry degrades to raw text, and link
