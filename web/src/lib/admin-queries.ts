@@ -1,6 +1,6 @@
 import { query, formAction, revalidate } from "@solidjs/router";
 import { redirect } from "@solidjs/web";
-import { eq, and, desc, asc, inArray, isNull, isNotNull, ilike, gt, gte, lte, notInArray, sql } from "drizzle-orm";
+import { eq, and, desc, asc, inArray, isNull, isNotNull, ilike, gt, gte, lte, notInArray, or, sql } from "drizzle-orm";
 import { getTableColumns } from "drizzle-orm";
 import { dateOrNull } from "./queries";
 import { getAuthedClient, getCurrentUser } from "./session";
@@ -1919,18 +1919,34 @@ export const getProjectUpdatesQuery = query(async (projectId: string) => {
 export const getPeopleQuery = query(async () => {
 	"use server";
 	await requireAdmin();
-	const [members, extras, memberships] = await Promise.all([
+	const [members, extras, memberships, prosp] = await Promise.all([
 		db.select().from(clientMembers).orderBy(desc(clientMembers.createdAt)),
 		db.select({ memberId: clientMemberEmails.memberId, email: clientMemberEmails.email }).from(clientMemberEmails),
 		db
 			.select({ memberId: clientCompanyMembers.memberId, companyId: companies.id, companyName: companies.name })
 			.from(clientCompanyMembers)
 			.innerJoin(companies, eq(clientCompanyMembers.companyId, companies.id)),
+		// this person's outreach pipeline rows (contactId), with the CRM company
+		// name when the prospect is linked to one
+		db
+			.select({
+				contactId: outreachProspects.contactId,
+				id: outreachProspects.id,
+				company: outreachProspects.company,
+				companyId: outreachProspects.companyId,
+				companyName: companies.name,
+				stage: outreachProspects.stage,
+			})
+			.from(outreachProspects)
+			.leftJoin(companies, eq(outreachProspects.companyId, companies.id)),
 	]);
 	return members.map((m) => ({
 		...m,
 		extraEmails: extras.filter((e) => e.memberId === m.id).map((e) => e.email),
 		companies: memberships.filter((x) => x.memberId === m.id).map((x) => ({ id: x.companyId, name: x.companyName })),
+		prospects: prosp
+			.filter((pr) => pr.contactId === m.id)
+			.map((pr) => ({ id: pr.id, company: pr.company, companyId: pr.companyId ?? null, companyName: pr.companyName ?? null, stage: pr.stage })),
 	}));
 }, "admin-people");
 
@@ -1965,6 +1981,63 @@ export const createPersonAction = formAction(async (formData: FormData) => {
 		return { error: uniqueEmailError(e) };
 	}
 }, "create-person");
+
+/**
+ * One-click bridge from an outreach prospect's inline contact to the People
+ * system: creates the person (or reuses an existing profile with the same
+ * address), creates/links the CRM company row so company links resolve, and
+ * wires the prospect's contactId/companyId. Idempotent — safe to re-click.
+ */
+export const promoteProspectContactAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const id = String(formData.get("id"));
+	if (!id) return { error: "id is required" };
+	const [p] = await db.select().from(outreachProspects).where(eq(outreachProspects.id, id)).limit(1);
+	if (!p) return { error: "Prospect not found." };
+	if (p.contactId) return { success: "Already a person." };
+	const name = (p.contactName ?? "").trim();
+	const email = (p.email ?? "").trim().toLowerCase();
+	if (!name || !email) return { error: "Add a contact name and email first — people need an email." };
+
+	// person: reuse an existing profile with the same address, else create one
+	// (re-select on the unique-email race so promote never duplicates)
+	let [member] = await db.select().from(clientMembers).where(eq(clientMembers.email, email)).limit(1);
+	if (!member) {
+		try {
+			[member] = await db.insert(clientMembers).values({ name, email }).returning();
+		} catch {
+			[member] = await db.select().from(clientMembers).where(eq(clientMembers.email, email)).limit(1);
+		}
+	}
+	if (!member) return { error: "Could not create the person." };
+
+	// company: use the linked org, else match by exact name or alias (same
+	// conservative rule as reconcileProspectContacts), else create the row
+	let companyId = p.companyId;
+	if (!companyId) {
+		const [hit] = await db
+			.select({ id: companies.id })
+			.from(companies)
+			.where(
+				or(
+					sql`${companies.name} ILIKE ${p.company}`,
+					sql`coalesce(${companies.aliases}, '') ILIKE ${`%"${p.company}"%`}`,
+				),
+			)
+			.limit(1);
+		companyId =
+			hit?.id ??
+			(
+				await db.insert(companies).values({ name: p.company }).returning({ id: companies.id })
+			)[0].id;
+	}
+	await db.insert(clientCompanyMembers).values({ memberId: member.id, companyId }).onConflictDoNothing();
+	await db.update(outreachProspects).set({ contactId: member.id, companyId }).where(eq(outreachProspects.id, id));
+	await revalidate(getOutreachQuery.key);
+	await revalidate(getPeopleQuery.key);
+	return { success: `${member.name} is now a person.` };
+}, "promote-prospect-contact");
 
 export const addPersonEmailAction = formAction(async (formData: FormData) => {
 	"use server";
