@@ -96,7 +96,7 @@ async function loadAttachments(list: OutboxAttachment[]): Promise<MimeAttachment
 }
 
 export type SendResult =
-	| { ok: true; gmailMessageId: string; thread: EmailThread; message: EmailMessage }
+	| { ok: true; gmailMessageId: string; thread: EmailThread | null; message: EmailMessage | null }
 	| { ok: false; error: string }
 	| { ok: false; blocked: "voice_lint"; violations: LintViolation[] };
 
@@ -168,6 +168,11 @@ export async function sendOutboxInner(
 	const [row] = await db.select().from(emailOutbox).where(eq(emailOutbox.id, outboxId));
 	if (!row) return { ok: false, error: "draft not found" };
 	if (row.status === "sent") return { ok: false, error: "already sent" };
+	// Gmail already accepted this send but the local row never settled —
+	// resending would duplicate the email; demand reconciliation instead (F14)
+	if (row.gmailMessageId && row.status !== "sent") {
+		return { ok: false, error: "Gmail already accepted this send (stored id) but the local row never settled — reconcile in the dashboard, do not resend" };
+	}
 	// attachment budget: refusing here keeps a too-big send out of Gmail's reject path
 	if (row.attachments.reduce((s, a) => s + a.size, 0) > MAX_TOTAL_BYTES) {
 		return { ok: false, error: `attachments total ${(row.attachments.reduce((s, a) => s + a.size, 0) / 1048576).toFixed(1)}MB — Gmail rejects sends over 25MB` };
@@ -231,79 +236,91 @@ export async function sendOutboxInner(
 			inReplyToGmailId,
 			attachments: mimeAttachments.length ? mimeAttachments : undefined,
 		});
-		// the sent body lands as its own tracked version (human author).
-		// Best-effort: Gmail already accepted the send, so a version-history
-		// failure must NOT fail the send — a "failed" mark invites a retry that
-		// would duplicate the email.
+		// Gmail accepted the send — persist that FIRST. Everything after is
+		// best-effort mirror repair: a failure must never flip a delivered
+		// email into a retryable "failed" row (F14).
+		try {
+			await db.update(emailOutbox).set({ status: "sent", body, gmailMessageId }).where(eq(emailOutbox.id, outboxId));
+		} catch (persistErr) {
+			console.error(`[email-outbox] delivered but couldn't mark ${outboxId} sent:`, persistErr);
+			return { ok: true, gmailMessageId, thread: null, message: null };
+		}
+		// the sent body lands as its own tracked version (human author)
 		let tracked: Awaited<ReturnType<typeof trackText>> = null;
 		try {
 			tracked = await trackText("email_draft", row.id, row.loroSnapshot, "human", body);
 		} catch (err) {
 			console.error(`[email-outbox] sent but version-tracking failed for ${outboxId}:`, err);
 		}
-		await db
-			.update(emailOutbox)
-			.set({
-				status: "sent",
-				body,
-				gmailMessageId,
-				...(tracked ? { loroSnapshot: tracked.loroSnapshot, version: tracked.version } : {}),
-			})
-			.where(eq(emailOutbox.id, outboxId));
+		if (tracked) {
+			await db
+				.update(emailOutbox)
+				.set({ loroSnapshot: tracked.loroSnapshot, version: tracked.version })
+				.where(eq(emailOutbox.id, outboxId))
+				.catch((err) => console.error(`[email-outbox] sent but snapshot update failed for ${outboxId}:`, err));
+		}
 		// record the sent message locally — the response updates the open thread and
 		// Sent tab without waiting for a Gmail sync. Store only authored body + footer;
 		// the recipient-facing quote is context, not another local copy of the thread.
+		// Mirror failure keeps the sent status; the Gmail sync heals the view later.
 		const sentAt = new Date();
 		const snippet = body.replace(/\s+/g, " ").trim().slice(0, 200);
-		let sentThread: EmailThread;
-		if (!row.threadId) {
-			const [thread] = await db
-				.insert(emailThreads)
+		let sentThread: EmailThread | null = null;
+		let sentMessage: EmailMessage | null = null;
+		try {
+			let thread: EmailThread;
+			if (!row.threadId) {
+				const [insertedThread] = await db
+					.insert(emailThreads)
+					.values({
+						accountId: account.id,
+						gmailThreadId,
+						subject: row.subject,
+						snippet,
+						fromName: "Collin Pfeifer",
+						fromEmail: REPLY_TO,
+						unread: false,
+						archived: true,
+						lastMessageAt: sentAt,
+					})
+					.onConflictDoUpdate({
+						target: emailThreads.gmailThreadId,
+						set: { subject: row.subject, snippet, fromName: "Collin Pfeifer", fromEmail: REPLY_TO, unread: false, lastMessageAt: sentAt },
+					})
+					.returning();
+				thread = insertedThread;
+			} else {
+				const [updatedThread] = await db
+					.update(emailThreads)
+					.set({ snippet, fromName: "Collin Pfeifer", fromEmail: REPLY_TO, unread: false, lastMessageAt: sentAt })
+					.where(eq(emailThreads.id, row.threadId))
+					.returning();
+				thread = updatedThread;
+			}
+			sentThread = thread;
+			const [insertedMessage] = await db
+				.insert(emailMessages)
 				.values({
-					accountId: account.id,
-					gmailThreadId,
-					subject: row.subject,
-					snippet,
+					threadId: thread.id,
+					gmailId: gmailMessageId,
 					fromName: "Collin Pfeifer",
 					fromEmail: REPLY_TO,
-					unread: false,
-					archived: true,
-					lastMessageAt: sentAt,
+					toEmails: row.toEmail,
+					bodyText: deliveredBody,
+					// local record already has the delivered text: '' marks the row
+					// "checked" so open-backfill never refetches
+					bodyHtml: "",
+					date: sentAt,
+					isSent: true,
 				})
-				.onConflictDoUpdate({
-					target: emailThreads.gmailThreadId,
-					set: { subject: row.subject, snippet, fromName: "Collin Pfeifer", fromEmail: REPLY_TO, unread: false, lastMessageAt: sentAt },
-				})
+				.onConflictDoNothing({ target: emailMessages.gmailId })
 				.returning();
-			sentThread = thread;
-		} else {
-			const [thread] = await db
-				.update(emailThreads)
-				.set({ snippet, fromName: "Collin Pfeifer", fromEmail: REPLY_TO, unread: false, lastMessageAt: sentAt })
-				.where(eq(emailThreads.id, row.threadId))
-				.returning();
-			sentThread = thread;
+			sentMessage =
+				insertedMessage ??
+				(await db.select().from(emailMessages).where(eq(emailMessages.gmailId, gmailMessageId)).limit(1))[0] ?? null;
+		} catch (mirrorErr) {
+			console.error(`[email-outbox] sent but local mirror failed for ${outboxId}:`, mirrorErr);
 		}
-		const [insertedMessage] = await db
-			.insert(emailMessages)
-			.values({
-				threadId: sentThread.id,
-				gmailId: gmailMessageId,
-				fromName: "Collin Pfeifer",
-				fromEmail: REPLY_TO,
-				toEmails: row.toEmail,
-				bodyText: deliveredBody,
-				// local record already has the delivered text: '' marks the row
-				// "checked" so open-backfill never refetches
-				bodyHtml: "",
-				date: sentAt,
-				isSent: true,
-			})
-			.onConflictDoNothing({ target: emailMessages.gmailId })
-			.returning();
-		const sentMessage =
-			insertedMessage ??
-			(await db.select().from(emailMessages).where(eq(emailMessages.gmailId, gmailMessageId)).limit(1))[0];
 		return { ok: true, gmailMessageId, thread: sentThread, message: sentMessage };
 	} catch (e) {
 		const error = e instanceof Error ? e.message : String(e);

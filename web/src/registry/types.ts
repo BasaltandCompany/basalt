@@ -58,7 +58,7 @@ export type ComponentDefinition<T extends PgTable = PgTable> = {
 	title: (row: T["$inferSelect"]) => string;
 	subtitle?: (row: T["$inferSelect"]) => string | null;
 	/** raw status value + display labels; null status = no badge */
-	status?: { get: (row: T["$inferSelect"]) => string | null; labels?: Record<string, string> };
+	status?: { get: (row: T["$inferSelect"]) => string | null; labels?: Record<string, string>; all?: string[] };
 	adminPath?: (row: T["$inferSelect"]) => string | null;
 	publicPath?: (row: T["$inferSelect"]) => string | null;
 	/** ILIKE columns searched by searchAll / search_components */

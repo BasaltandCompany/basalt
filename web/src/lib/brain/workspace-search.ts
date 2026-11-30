@@ -23,6 +23,7 @@ export async function searchWorkspace(query: string) {
 
 	const emails = await db
 		.select({
+			thread_id: emailThreads.id,
 			subject: emailThreads.subject,
 			from: emailMessages.fromName,
 			date: emailMessages.date,
@@ -38,6 +39,7 @@ export async function searchWorkspace(query: string) {
 
 	const docHits = await db
 		.select({
+			id: documents.id,
 			title: documents.title,
 			created: documents.createdAt,
 			snippet: sql<string>`left(coalesce(${documents.content}, ${documents.description}), 400)`,
@@ -51,6 +53,7 @@ export async function searchWorkspace(query: string) {
 
 	const proj = await db
 		.select({
+			id: projects.id,
 			name: projects.name,
 			status: projects.status,
 			notes: projects.notes,
@@ -64,6 +67,7 @@ export async function searchWorkspace(query: string) {
 	// workspace docs (markdown, versioned) — includes the Voice lessons corpus
 	const mdDocs = await db
 		.select({
+			id: docs.id,
 			title: docs.title,
 			status: docs.status,
 			updated: docs.updatedAt,

@@ -26,6 +26,7 @@ import {
 	funnelItems,
 	funnelStageResults,
 	outreachProspects,
+	OUTREACH_STAGES,
 	OUTREACH_STAGE_LABELS,
 	videos,
 	shortLinks,
@@ -102,6 +103,7 @@ const doc = defineComponent({
 	subtitle: (r) => [r.kind ?? "doc", r.genre].filter(Boolean).join(" · "),
 	status: {
 		get: (r) => r.status,
+		all: ["draft", "final", "scheduled", "publishing", "published", "failed"],
 		labels: { draft: "draft — awaiting human review" },
 	},
 	adminPath: (r) => `/admin/docs/${r.id}`,
@@ -118,6 +120,7 @@ const emailThread = defineComponent({
 	subtitle: (r) => r.fromEmail,
 	status: {
 		get: (r) => (r.archived ? "archived" : r.unread ? "unread" : "inbox"),
+		all: ["inbox", "unread", "archived"],
 	},
 	adminPath: () => `/admin/email`,
 	search: { columns: [emailThreads.subject, emailThreads.snippet] },
@@ -131,7 +134,10 @@ const emailDraft = defineComponent({
 	table: emailOutbox,
 	title: (r) => r.subject,
 	subtitle: (r) => `to ${r.toEmail}`,
-	status: { get: (r) => r.status },
+	status: {
+		get: (r) => r.status,
+		all: ["draft", "sending", "sent", "failed"],
+	},
 	adminPath: () => `/admin/email`,
 	search: { columns: [emailOutbox.subject, emailOutbox.toEmail] },
 });
@@ -156,7 +162,11 @@ const prospect = defineComponent({
 	table: outreachProspects,
 	title: (r) => r.company,
 	subtitle: (r) => r.contactName ?? r.email,
-	status: { get: (r) => r.stage, labels: OUTREACH_STAGE_LABELS },
+	status: {
+		get: (r) => r.stage,
+		all: [...OUTREACH_STAGES],
+		labels: OUTREACH_STAGE_LABELS,
+	},
 	adminPath: () => `/admin/outreach`,
 	search: {
 		columns: [outreachProspects.company, outreachProspects.contactName, outreachProspects.email, outreachProspects.notes],
@@ -175,7 +185,10 @@ const video = defineComponent({
 	table: videos,
 	title: (r) => r.title,
 	subtitle: (r) => r.url,
-	status: { get: (r) => r.status },
+	status: {
+		get: (r) => r.status,
+		all: ["unwatched", "watching", "watched", "completed"],
+	},
 	adminPath: () => `/admin/videos`,
 	publicPath: (r) => `/v/${r.id}`,
 	search: { columns: [videos.title, videos.description, videos.url] },
@@ -194,6 +207,7 @@ const meeting = defineComponent({
 	subtitle: (r) => r.audioFileName ?? null,
 	status: {
 		get: (r) => r.visibility,
+		all: ["client", "draft"],
 		labels: { client: "published", draft: "draft (unpublished)" },
 	},
 	adminPath: (r) => `/admin/meetings/${r.id}`,
@@ -228,6 +242,7 @@ const secureShare = defineComponent({
 	subtitle: (r) => (r.note ? r.note : null),
 	status: {
 		get: (r) => (r.expiresAt && r.expiresAt.getTime() < Date.now() ? "expired" : r.status),
+		all: ["open", "closed", "expired"],
 		labels: { open: "open — accepting uploads", closed: "closed" },
 	},
 	adminPath: (r) => `/admin/secure-shares/${r.id}`,
@@ -243,7 +258,10 @@ const invoice = defineComponent({
 	table: invoices,
 	title: (r) => `Invoice ${r.number}`,
 	subtitle: (r) => `$${r.amount}`,
-	status: { get: (r) => r.status },
+	status: {
+		get: (r) => r.status,
+		all: ["draft", "sent", "paid"],
+	},
 	adminPath: (r) => `/admin/projects/${r.projectId}`,
 	search: { columns: [invoices.number, invoices.notes] },
 	ownerLinks: [{ key: "projectId", column: invoices.projectId, kind: "project" }],
@@ -258,6 +276,7 @@ const deliverable = defineComponent({
 	subtitle: (r) => r.description || null,
 	status: {
 		get: (r) => r.status,
+		all: ["planned", "in_progress", "review", "completed"],
 		labels: { in_progress: "in progress" },
 	},
 	adminPath: (r) => `/admin/projects/${r.projectId}`,
@@ -278,6 +297,7 @@ const projectUpdate = defineComponent({
 	subtitle: (r) => (r.emailedAt ? "emailed to stakeholders" : "posted — not emailed"),
 	status: {
 		get: (r) => (r.emailedAt ? "emailed" : "posted"),
+		all: ["posted", "emailed"],
 		labels: { posted: "posted — not emailed", emailed: "emailed to stakeholders" },
 	},
 	adminPath: (r) => `/admin/projects/${r.projectId}`,
@@ -298,6 +318,7 @@ const pullRequest = defineComponent({
 	subtitle: (r) => `${r.repo} · ${r.author}`,
 	status: {
 		get: (r) => (r.merged ? "merged" : r.state),
+		all: ["open", "merged", "closed"],
 		labels: { open: "open", merged: "merged", closed: "closed" },
 	},
 	search: { columns: [pullRequests.title, pullRequests.repo, pullRequests.headBranch] },
@@ -322,6 +343,7 @@ const prReview = defineComponent({
 		.join(" · "),
 	status: {
 		get: (r) => r.status,
+		all: ["posted", "failed", "skipped_draft", "skipped_bot", "skipped_unapproved", "skipped_budget", "skipped_too_large", "failed_ledger"],
 		labels: {
 			posted: "posted",
 			failed: "failed",
@@ -377,6 +399,7 @@ const quote = defineComponent({
 	},
 	status: {
 		get: (r) => r.status,
+		all: ["draft", "sent", "accepted", "rejected"],
 		labels: { sent: "sent — awaiting client", accepted: "accepted (signed)", rejected: "rejected" },
 	},
 	adminPath: (r) => `/admin/quotes/${r.id}`,
@@ -397,6 +420,7 @@ const tool = defineComponent({
 	subtitle: (r) => `${usd(r.monthlyCost)}/mo · ${r.cutoverDate ? `cut over ${new Date(r.cutoverDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : "planned"}`,
 	status: {
 		get: (r) => (r.cutoverDate ? "replaced" : "planned"),
+		all: ["replaced", "planned"],
 		labels: { replaced: "replaced — savings accruing", planned: "planned — not yet cut over" },
 	},
 	adminPath: (r) => `/admin/companies/${r.companyId}`,
@@ -460,6 +484,7 @@ const funnelItem = defineComponent({
 	},
 	status: {
 		get: (r) => (r.prospectId ? "promoted" : "pending"),
+		all: ["pending", "promoted"],
 		labels: { promoted: "promoted to outreach", pending: "in funnel" },
 	},
 	adminPath: (r) => `/admin/funnels/${r.runId}`,
@@ -509,7 +534,9 @@ export function listComponentTypes(): ComponentTypeSummary[] {
 		kind: d.kind,
 		label: d.label,
 		description: d.description,
-		statuses: Object.keys(d.status?.labels ?? {}),
+		// real state vocabulary when the component declares one — label keys
+		// alone hide states like published/sent that agents must discover
+		statuses: d.status?.all ?? Object.keys(d.status?.labels ?? {}),
 	}));
 }
 
@@ -578,9 +605,9 @@ function cardFromRow(def: AnyComponentDefinition, row: Record<string, unknown>):
 // ── Search ─────────────────────────────────────────────────────────
 
 /** One query across every registered component (registry-driven union). */
-export async function searchAll(q: string, limitPerKind = 5): Promise<ComponentSearchHit[]> {
+export async function searchAll(q: string, limitPerKind = 5): Promise<{ hits: ComponentSearchHit[]; truncated: boolean }> {
 	const needle = `%${q.trim()}%`;
-	if (!q.trim()) return [];
+	if (!q.trim()) return { hits: [], truncated: false };
 	const results = await Promise.all(
 		Object.values(COMPONENTS)
 			.filter((d) => d.table && d.search?.columns.length)
@@ -606,7 +633,10 @@ export async function searchAll(q: string, limitPerKind = 5): Promise<ComponentS
 				});
 			}),
 	);
-	return results.flat().slice(0, 40);
+	const flat = results.flat();
+	// honest truncation: 5/kind then a global 40 slice means later kinds can
+	// vanish even when strongly relevant — say so instead of implying completeness (F5)
+	return { hits: flat.slice(0, 40), truncated: flat.length > 40 };
 }
 
 // ── Links ──────────────────────────────────────────────────────────
@@ -625,16 +655,18 @@ export type ComponentLinks = {
 	children: { via: string; card: ComponentCard }[];
 	/** entity_links rows, both directions, with resolved cards */
 	links: ResolvedLink[];
+	/** a backlink cap was hit — the picture may be partial (F5) */
+	truncated: boolean;
 };
 
-/** Complete link picture for a component: declared FKs (ownership) both
- *  directions + entity_links (references) both directions. Backlinks are
- *  whole from day one — existing FKs were never migrated into entity_links,
- *  they're reported from the registry instead. */
+/** Link picture for a component: declared FKs (ownership) both directions +
+ *  entity_links (references) both directions. Backlink queries are capped;
+ *  `truncated` says when a cap was hit so callers know it may be partial. */
 export async function linksFor(ref: EntityRef): Promise<ComponentLinks> {
 	const def = getComponent(ref.kind);
-	if (!def) return { owners: [], children: [], links: [] };
+	if (!def) return { owners: [], children: [], links: [], truncated: false };
 	const row = await loadRow(def, ref.id);
+	let truncated = false;
 
 	// declared FK out: this row's owner columns → owner cards
 	const owners: ComponentLinks["owners"] = [];
@@ -660,6 +692,7 @@ export async function linksFor(ref: EntityRef): Promise<ComponentLinks> {
 						.from(d.table!)
 						.where(and(eq(link.column, ref.id), d.where ?? sql`true`))
 						.limit(d.ownerQueryLimit ?? 10);
+					if (rows.length >= (d.ownerQueryLimit ?? 10)) truncated = true;
 					for (const r of rows as Record<string, unknown>[]) {
 						children.push({ via: `${d.kind}.${link.key}`, card: cardFromRow(d, r) });
 					}
@@ -678,9 +711,11 @@ export async function linksFor(ref: EntityRef): Promise<ComponentLinks> {
 				and(eq(entityLinks.toKind, ref.kind), eq(entityLinks.toId, ref.id)),
 			),
 		)
-		.limit(50);
+		.limit(51);
+	if (rows.length > 50) truncated = true;
+	const linkRows = rows.slice(0, 50);
 	const links: ResolvedLink[] = await Promise.all(
-		rows.map(async (r) => {
+		linkRows.map(async (r) => {
 			const outbound = r.fromKind === ref.kind && r.fromId === ref.id;
 			return {
 				direction: outbound ? "out" : "in",
@@ -691,5 +726,5 @@ export async function linksFor(ref: EntityRef): Promise<ComponentLinks> {
 		}),
 	);
 
-	return { owners, children, links };
+	return { owners, children, links, truncated };
 }

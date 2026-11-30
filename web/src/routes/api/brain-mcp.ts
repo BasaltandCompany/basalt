@@ -1,21 +1,20 @@
 import type { APIEvent } from "filesystem-routing/api";
-import { eq, and, desc, inArray, sql, ilike, lte, isNotNull } from "drizzle-orm";
+import { eq, and, desc, inArray, sql, ilike, lte, isNotNull, isNull } from "drizzle-orm";
 import { hashKey } from "~/lib/crypto";
 import { supabaseService } from "~/lib/supabase";
 import { db } from "~/db";
-import { apiKeys, companies, outreachProspects, OUTREACH_STAGES, campaigns, campaignCompanies, videos, funnels, funnelRuns, funnelItems, funnelStageResults, funnelSchedules } from "~/db/schema";
+import { apiKeys, companies, outreachProspects, OUTREACH_STAGES, campaigns, campaignCompanies, videos, funnels, funnelRuns, funnelItems, funnelStageResults, funnelSchedules, projects, brainOpenLoops } from "~/db/schema";
 import { brainQuery, entityFacts } from "~/lib/brain/search";
 import { brainJobs, docs, shortLinks, quotes, quoteItems, clientMembers, clientMemberEmails, emailMessages, emailThreads, emailAccounts } from "~/db/schema";
 import { getPersonDossier } from "~/lib/people";
 import { fetchAttachment } from "~/lib/gmail";
 import { computeQuoteTotals } from "~/lib/quotes";
 import { getProjectActuals } from "~/lib/quote-actuals";
-import { agentWrite, createDoc, getDoc, getDocVersionDiff, listDocVersions, listDocs, renameDoc, setDocAppendix } from "~/lib/docs";
+import { agentWrite, createDoc, deleteDoc, getDoc, getDocVersionDiff, listDocVersions, renameDoc, setDocAppendix } from "~/lib/docs";
 import { getVoiceLessons, hasRecentLessonReview, lintGateError, lintVoiceText, listKnownGenres, recordLessonReview, topLessonsForText } from "~/lib/voice-lint-db";
 import { docSurface, type VoiceScope } from "~/lib/voice-lint";
 import { searchWorkspace, recentActivity } from "~/lib/brain/workspace-search";
 import { randomKey, shortLinkBase, TARGET_RE } from "~/lib/short-links";
-import { maybeRunCycle } from "~/lib/brain/distill";
 import { listComponentTypes, getComponent, resolveCard, searchAll, linksFor, loadRow } from "~/registry/registry";
 import { linkComponents, listLinks, UnknownKindError } from "~/lib/entity-links";
 import { nameKey, noteRead, requireRead, sessionKey } from "~/lib/read-gate";
@@ -77,10 +76,31 @@ function parseQuoteItem(raw: Record<string, unknown>, i: number): ParsedQuoteIte
 		group: raw.group === "optional" ? "optional" : "required",
 		name: String(raw.name ?? `Line ${i + 1}`),
 		detail: raw.detail ? String(raw.detail) : null,
-		hours: Number(raw.hours) || 0,
-		unitRate: Number(raw.rate) || 0,
+		// NaN survives coercion (no `|| 0`) so validateQuoteItems can reject
+		// non-numeric input instead of silently pricing it at zero
+		hours: raw.hours === undefined || raw.hours === "" ? 0 : Number(raw.hours),
+		unitRate: raw.rate === undefined || raw.rate === "" ? 0 : Number(raw.rate),
 		sortOrder: i,
 	};
+}
+
+/** Financial trust boundary: hours/rate must be finite, non-negative, and
+ *  price to a finite number. Returns an error message or null. */
+function validateQuoteItems(items: ParsedQuoteItem[]): string | null {
+	for (let i = 0; i < items.length; i++) {
+		const { hours, unitRate } = items[i];
+		if (!Number.isFinite(hours) || hours < 0 || !Number.isFinite(unitRate) || unitRate < 0 || !Number.isFinite(hours * unitRate)) {
+			return `items[${i}] hours/rate must be finite, non-negative numbers (got hours=${JSON.stringify(hours)}, rate=${JSON.stringify(unitRate)})`;
+		}
+	}
+	return null;
+}
+
+/** Commit-time guard: the quote left draft while the update was in flight. */
+class QuoteNotDraftError extends Error {
+	constructor(public status: string) {
+		super(`quote became ${status}`);
+	}
 }
 
 /** BCW-shaped narrative skeleton when create_quote omits markdown — Collin
@@ -237,7 +257,7 @@ const TOOLS = [
 	{
 		name: "get_entity",
 		description:
-			"Full brain dossier for one client/company: distilled brief, durable facts, conclusions, open loops, and recent timeline. Use for any client-specific question.",
+			"Full brain dossier for one client/company: distilled brief, durable facts, conclusions (takes), and open loops. Use for any client-specific question. Ambiguous names return candidate matches instead of guessing.",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -255,7 +275,7 @@ const TOOLS = [
 	{
 		name: "run_brain_cycle",
 		description:
-			"Start a brain refresh cycle (sync entities, detect loops, extract facts, consolidate takes) in the background. Returns { id } immediately — poll get_brain_cycle with it until status is done.",
+			"Start a brain refresh cycle (sync entities, detect loops, extract facts, consolidate takes) in the background. Returns { id } immediately — poll get_brain_cycle with it until status is done or failed.",
 		inputSchema: { type: "object", properties: {} },
 	},
 	{
@@ -295,7 +315,10 @@ const TOOLS = [
 		name: "list_outreach",
 		description:
 			"List outreach prospects with their brain wiring: brain_url, activity key, and video_url. Use to check which prospect a brain belongs to, to read the current activity key before updating it, or to see which prospects have outreach videos linked.",
-		inputSchema: { type: "object", properties: {} },
+		inputSchema: {
+			type: "object",
+			properties: { chat_uuid: { type: "string", description: "your session id — scopes the read-before-write ledger" } },
+		},
 	},
 	{
 		name: "set_outreach_brain",
@@ -358,7 +381,10 @@ const TOOLS = [
 		name: "list_campaigns",
 		description:
 			"Campaigns with their frozen templates (subject+body per touch, on the campaign — never a doc) and their target companies (step, next_send_at, note) with each company's linked CRM board stage.",
-		inputSchema: { type: "object", properties: {} },
+		inputSchema: {
+			type: "object",
+			properties: { chat_uuid: { type: "string", description: "your session id — scopes the read-before-write ledger" } },
+		},
 	},
 	{
 		name: "set_campaign_templates",
@@ -395,6 +421,7 @@ const TOOLS = [
 			properties: {
 				campaign_id: { type: "string" },
 				campaign_name: { type: "string", description: "resolved case-insensitively" },
+				chat_uuid: { type: "string", description: "your session id — scopes the read-before-write ledger" },
 			},
 		},
 	},
@@ -402,7 +429,10 @@ const TOOLS = [
 		name: "get_due_follow_ups",
 		description:
 			"Campaign companies whose next_send_at is now or past — the daily send queue. Excludes companies whose board stage is replied/meeting/won/shutdown. Each row: campaign, company, contact email, step, note.",
-		inputSchema: { type: "object", properties: {} },
+		inputSchema: {
+			type: "object",
+			properties: { chat_uuid: { type: "string", description: "your session id — scopes the read-before-write ledger" } },
+		},
 	},
 	{
 		name: "mark_campaign_email_sent",
@@ -450,11 +480,11 @@ const TOOLS = [
 	{
 		name: "get_voice_lessons",
 		description:
-			"Collin's voice lessons derived from his real edits. REQUIRED before any doc write: pass chat_uuid (your session id) — doc writes (write_doc/create_doc/create_post/create_newsletter) are REJECTED unless this was called with the same chat_uuid within the last hour AND the write carries lessons_reviewed=true. Also pass surface (email|docs|post|newsletter) and genre to get the rules that apply to exactly what you're writing plus the global ones. Returns the top 10 by confidence — the write-time auto-no returns lessons ranked for your specific text instead. known_genres lists the genre vocabulary — REUSE an existing genre instead of inventing near-duplicates.",
+			"Collin's voice lessons derived from his real edits. REQUIRED before any doc write: pass chat_uuid (your session id) — doc writes (write_doc/create_doc/create_post/create_newsletter) are REJECTED unless this was called with the same chat_uuid within the last hour and the write carries lessons_reviewed=true, OR the write follows the auto-no bounce with lessons_applied=true. Also pass surface (email|docs|post|newsletter) and genre to get the rules that apply to exactly what you're writing plus the global ones. Returns the top 10 by confidence (default; raise with limit) — the write-time auto-no returns lessons ranked for your specific text instead. known_genres lists the genre vocabulary — REUSE an existing genre instead of inventing near-duplicates.",
 		inputSchema: {
 			type: "object",
 			properties: {
-				limit: { type: "number", description: "max lessons returned, default 25" },
+				limit: { type: "number", description: "max lessons returned, default 10" },
 				surface: { type: "string", enum: ["email", "docs", "post", "newsletter"], description: "what you are writing — scopes the lessons" },
 				genre: { type: "string", description: "freeform subtype within the surface, e.g. marketing|informational|casual — match an existing genre spelling" },
 				topic: { type: "string", enum: ["subject", "cta"], description: "fetch only subject- or CTA-learnings — REQUIRED before drafting a newsletter subject or CTA copy" },
@@ -589,7 +619,10 @@ lessons_reviewed: { type: "boolean", description: "true = you called get_voice_l
 			"Get a doc's current markdown. (Collin's voice rules are NOT docs anymore — they live in the brain: query/get_entity surfaces lessons derived from his real edits.)",
 		inputSchema: {
 			type: "object",
-			properties: { doc_id: { type: "string" } },
+			properties: {
+				doc_id: { type: "string" },
+				chat_uuid: { type: "string", description: "your session id — scopes the read-before-write ledger" },
+			},
 			required: ["doc_id"],
 		},
 	},
@@ -716,6 +749,7 @@ chat_uuid: { type: "string" },
 			properties: {
 				kind: { type: "string", description: "component kind — list_component_types" },
 				id: { type: "string", description: "row id (uuid, or slug for short-link)" },
+				chat_uuid: { type: "string", description: "your session id — scopes the read-before-write ledger" },
 			},
 			required: ["kind", "id"],
 		},
@@ -751,7 +785,7 @@ chat_uuid: { type: "string" },
 			"Search every registered component at once (titles, subtitles, searchable columns). Returns kind+id+title hits — feed ids into get_component. workspace-search stays for raw brain retrieval; this is the component-level finder.",
 		inputSchema: {
 			type: "object",
-			properties: { q: { type: "string" } },
+			properties: { q: { type: "string" }, chat_uuid: { type: "string", description: "your session id — scopes the read-before-write ledger" } },
 			required: ["q"],
 		},
 	},
@@ -778,7 +812,11 @@ chat_uuid: { type: "string" },
 		description: "All links for one component with resolved cards — entity_links both directions plus declared FK owners/children.",
 		inputSchema: {
 			type: "object",
-			properties: { kind: { type: "string" }, id: { type: "string" } },
+			properties: {
+				kind: { type: "string" },
+				id: { type: "string" },
+				chat_uuid: { type: "string", description: "your session id — scopes the read-before-write ledger" },
+			},
 			required: ["kind", "id"],
 		},
 	},
@@ -864,6 +902,7 @@ chat_uuid: { type: "string" },
 				status: { type: "string", enum: ["draft", "sent", "accepted", "rejected"] },
 				company_id: { type: "string" },
 				limit: { type: "number", description: "default 50, max 100" },
+				chat_uuid: { type: "string", description: "your session id — scopes the read-before-write ledger" },
 			},
 		},
 	},
@@ -884,7 +923,10 @@ chat_uuid: { type: "string" },
 			"Per-stage pass/fail/unreached counts for one funnel run (defaults to the latest run). THE drop-off table: where ICP companies die between pull and promotion. Pair with list_funnel_items to pull the survivors or fails at any stage.",
 		inputSchema: {
 			type: "object",
-			properties: { run_id: { type: "string", description: "funnel_runs id; omit for the latest run" } },
+			properties: {
+				run_id: { type: "string", description: "funnel_runs id; omit for the latest run" },
+				chat_uuid: { type: "string", description: "your session id — scopes the read-before-write ledger" },
+			},
 		},
 	},
 	{
@@ -900,6 +942,7 @@ chat_uuid: { type: "string" },
 				q: { type: "string", description: "case-insensitive company substring" },
 				limit: { type: "number", description: "default 50, max 100" },
 				offset: { type: "number" },
+				chat_uuid: { type: "string", description: "your session id — scopes the read-before-write ledger" },
 			},
 		},
 	},
@@ -983,6 +1026,7 @@ chat_uuid: { type: "string" },
 						required: ["companyName"],
 					},
 				},
+				chat_uuid: { type: "string", description: "your session id — scopes the read-before-write ledger" },
 			},
 			required: ["run_id", "items"],
 		},
@@ -1006,7 +1050,10 @@ chat_uuid: { type: "string" },
 		name: "list_funnel_schedules",
 		description:
 			"Every funnel with its automation schedule — enabled is the running switch the scheduler obeys (discovery pulls + daily paid enrichment). Call before/after set_funnel_schedule to see what's running.",
-		inputSchema: { type: "object", properties: {} },
+		inputSchema: {
+			type: "object",
+			properties: { chat_uuid: { type: "string", description: "your session id — scopes the read-before-write ledger" } },
+		},
 	},
 	{
 		name: "set_funnel_schedule",
@@ -1169,8 +1216,19 @@ export async function POST(event: APIEvent) {
 		case "notifications/initialized":
 			return new Response(null, { status: 202 });
 
-		case "tools/list":
-			return rpcResponse(id, { tools: TOOLS });
+		case "tools/list": {
+			// truthful readOnly hints for host-side confirmation UX — annotations
+			// describe behavior, they are not an authorization boundary
+			const READ_ONLY = new Set([
+				"query", "get_entity", "list_open_loops", "get_brain_cycle", "search_workspace", "get_recent_activity",
+				"list_clients", "list_outreach", "list_campaigns", "campaign_stats", "get_due_follow_ups",
+				"get_voice_lessons", "lint_voice_text", "lint_voice_check", "list_docs", "get_doc", "list_doc_versions", "get_doc_diff",
+				"list_short_links", "list_emails", "get_email", "list_component_types", "get_component", "get_person",
+				"get_email_attachment", "search_components", "list_links", "list_quotes", "project_actuals",
+				"funnel_stats", "list_funnel_items", "list_funnel_schedules", "list_oauth_apps",
+			]);
+			return rpcResponse(id, { tools: TOOLS.map((t) => (READ_ONLY.has(t.name) ? { ...t, annotations: { readOnlyHint: true } } : t)) });
+		}
 
 		case "tools/call": {
 			const toolName = body.params?.name;
@@ -1180,31 +1238,51 @@ export async function POST(event: APIEvent) {
 				let result: unknown;
 				switch (toolName) {
 					case "query":
-						await maybeRunCycle();
+						// Freshness is reported, refresh is explicit — a knowledge read must
+						// never launch a background (possibly paid) brain cycle (F4).
 						result = await brainQuery(String(toolArgs.query ?? ""));
 						break;
-					case "get_entity": {
-						await maybeRunCycle();
-						const company = await resolveClient(String(toolArgs.client ?? ""));
-						if (!company) {
-							result = { error: `no client matching "${toolArgs.client}" — call list_clients` };
-							break;
-						}
-						const slug = company.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-						const { brainPages, brainTakes } = await import("~/db/schema");
-						const [page] = await db.select().from(brainPages).where(eq(brainPages.slug, slug)).limit(1);
-						const facts = await entityFacts(slug);
-						const takes = page
-							? await db.select({ claim: brainTakes.claim, weight: brainTakes.weight }).from(brainTakes).where(eq(brainTakes.pageId, page.id))
-							: [];
-						result = {
-							entity: company.name,
-							slug,
-							brief: page?.compiledTruth ?? null,
-							takes,
-							facts: facts.map((f) => ({ fact: f.fact, kind: f.kind, notability: f.notability, confidence: f.confidence })),
-							hint: "Use query for full-text brain search, search_workspace for raw records.",
-						};
+						case "get_entity": {
+							// Exact name wins; otherwise one fuzzy match is used, multiple are
+							// returned for disambiguation instead of silently picking one (F6).
+							const needle = String(toolArgs.client ?? "").trim();
+							const matches = await db
+								.select({ id: companies.id, name: companies.name })
+								.from(companies)
+								.where(
+									sql`${companies.name} ILIKE ${"%" + needle + "%"} OR coalesce(${companies.aliases},'') ILIKE ${"%" + needle + "%"}`,
+								)
+								.limit(5);
+							const exact = matches.find((m) => m.name.toLowerCase() === needle.toLowerCase());
+							const company = exact ?? (matches.length === 1 ? matches[0] : null);
+							if (!company) {
+								result = matches.length
+									? { error: `"${needle}" is ambiguous — pass the exact name or use get_component on one of these company ids`, matches }
+									: { error: `no client matching "${toolArgs.client}" — call list_clients` };
+								break;
+							}
+							const slug = company.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+							const { brainPages, brainTakes } = await import("~/db/schema");
+							const [page] = await db.select().from(brainPages).where(eq(brainPages.slug, slug)).limit(1);
+							const facts = await entityFacts(slug);
+							const takes = page
+								? await db.select({ claim: brainTakes.claim, weight: brainTakes.weight }).from(brainTakes).where(eq(brainTakes.pageId, page.id))
+								: [];
+							const openLoops = await db
+								.select({ dedup_key: brainOpenLoops.dedupKey, loop_type: brainOpenLoops.loopType, summary: brainOpenLoops.summary, due_at: brainOpenLoops.dueAt })
+								.from(brainOpenLoops)
+								.where(and(eq(brainOpenLoops.companyId, company.id), eq(brainOpenLoops.status, "open")))
+								.orderBy(desc(brainOpenLoops.openedAt))
+								.limit(20);
+							result = {
+								entity: company.name,
+								slug,
+								brief: page?.compiledTruth ?? null,
+								takes,
+								facts: facts.map((f) => ({ fact: f.fact, kind: f.kind, notability: f.notability, confidence: f.confidence })),
+								open_loops: openLoops,
+								hint: "Use query for full-text brain search, search_workspace for raw records."
+							};
 						break;
 					}
 					case "list_open_loops": {
@@ -1282,9 +1360,6 @@ export async function POST(event: APIEvent) {
 						}
 						const brainUrl = String(toolArgs.brain_url ?? "").trim() || null;
 						const activityKey = String(toolArgs.brain_activity_key ?? "").trim();
-						const videoUrl = toolArgs.video_url !== undefined ? String(toolArgs.video_url).trim() || null : null;
-						const videoDescription =
-							toolArgs.video_description !== undefined ? String(toolArgs.video_description).trim() || null : null;
 						let stage: string | null = null;
 						if (toolArgs.stage !== undefined) {
 							stage = String(toolArgs.stage);
@@ -1320,6 +1395,15 @@ export async function POST(event: APIEvent) {
 									...(toolArgs.source_note !== undefined ? { sourceNote: String(toolArgs.source_note) } : {}),
 								})
 								.where(eq(outreachProspects.id, existing.id));
+							// video_url/video_description were parsed but silently dropped on
+							// existing prospects (F10) — forward them: url="" clears, url=replace,
+							// description-only updates the description (setProspectVideo semantics).
+							if (toolArgs.video_url !== undefined || toolArgs.video_description !== undefined) {
+								await setProspectVideo(existing.id, {
+									...(toolArgs.video_url !== undefined ? { url: String(toolArgs.video_url) } : {}),
+									...(toolArgs.video_description !== undefined ? { description: String(toolArgs.video_description).trim() || null } : {}),
+								});
+							}
 							result = { id: existing.id, company, updated: true };
 						} else {
 							const [created] = await db
@@ -1339,10 +1423,10 @@ export async function POST(event: APIEvent) {
 									...(toolArgs.source_note !== undefined ? { sourceNote: String(toolArgs.source_note) } : {}),
 								})
 								.returning({ id: outreachProspects.id });
-							if (videoUrl) {
+							if (toolArgs.video_url !== undefined || toolArgs.video_description !== undefined) {
 								await setProspectVideo(created.id, {
-									url: videoUrl,
-									...(videoDescription !== null ? { description: videoDescription } : {}),
+									...(toolArgs.video_url !== undefined ? { url: String(toolArgs.video_url) } : {}),
+									...(toolArgs.video_description !== undefined ? { description: String(toolArgs.video_description).trim() || null } : {}),
 								});
 							}
 							noteRead(readSession, [`prospect:${created.id}`, nameKey("prospect", company)]);
@@ -1370,6 +1454,22 @@ export async function POST(event: APIEvent) {
 							result = { error: "company_name is required" };
 							break;
 						}
+						// Validate next_send_at BEFORE campaign resolution so an invalid date
+						// can't lazily create a campaign (F16-audit). "" = clear, omit = keep.
+						let nextSendAt: Date | null | undefined;
+						if (toolArgs.next_send_at !== undefined) {
+							const raw = String(toolArgs.next_send_at).trim();
+							if (raw === "") {
+								nextSendAt = null;
+							} else {
+								const parsed = new Date(raw);
+								if (Number.isNaN(parsed.getTime())) {
+									result = { error: `invalid next_send_at "${raw}" — pass an ISO timestamp, "" to clear, or omit to leave unchanged` };
+									break;
+								}
+								nextSendAt = parsed;
+							}
+						}
 						let campaignId = toolArgs.campaign_id ? String(toolArgs.campaign_id) : null;
 						let campaignCreatedHere = false;
 						if (!campaignId && toolArgs.campaign_name) {
@@ -1394,11 +1494,6 @@ export async function POST(event: APIEvent) {
 								result = rg;
 								break;
 							}
-						}
-						const nextSendAt = toolArgs.next_send_at !== undefined ? new Date(String(toolArgs.next_send_at)) : undefined;
-						if (nextSendAt && Number.isNaN(nextSendAt.getTime())) {
-							result = { error: "invalid next_send_at" };
-							break;
 						}
 						const [row] = await db
 							.insert(campaignCompanies)
@@ -1651,6 +1746,8 @@ export async function POST(event: APIEvent) {
 					}
 					const d = await createDoc(String(toolArgs.title ?? "Untitled"), docMarkdown, {
 						author: "agent",
+						// agent-pushed docs await human review — never silently `final` (F12)
+						status: "draft",
 						chatUuid: toolArgs.chat_uuid ? String(toolArgs.chat_uuid) : undefined,
 						genre: gate.genre,
 					});
@@ -1680,6 +1777,8 @@ export async function POST(event: APIEvent) {
 					}
 					const d = await createDoc(String(toolArgs.title ?? "Untitled"), markdown, {
 						author: "agent",
+						// agent-pushed posts/newsletters await human review — never silently `final` (F12)
+						status: "draft",
 						kind,
 						genre: gate.genre,
 						chatUuid: toolArgs.chat_uuid ? String(toolArgs.chat_uuid) : undefined,
@@ -1688,21 +1787,26 @@ export async function POST(event: APIEvent) {
 					result = { id: d.id, title: d.title, kind, genre: d.genre, version: d.version, status: d.status, lint };
 					break;
 				}
-				case "list_docs": {
-					const kind = toolArgs.kind === "post" || toolArgs.kind === "newsletter" ? toolArgs.kind : null;
-					result = (await listDocs())
-						.filter((d) => (toolArgs.kind === "docs" ? d.kind === null : kind ? d.kind === kind : true))
-						.map((d) => ({
-							id: d.id,
-							title: d.title,
-							kind: d.kind,
-							genre: d.genre,
-							status: d.status,
-							version: d.version,
-							updatedAt: d.updatedAt,
-						}));
-					break;
-				}
+					case "list_docs": {
+						// filter in SQL: fetching the newest 100 then filtering in memory made
+						// 100 recent newsletters hide older posts entirely (false empties)
+						const kindArg = toolArgs.kind;
+						result = await db
+							.select({
+								id: docs.id,
+								title: docs.title,
+								kind: docs.kind,
+								genre: docs.genre,
+								status: docs.status,
+								version: docs.version,
+								updatedAt: docs.updatedAt,
+							})
+							.from(docs)
+								.where(kindArg === "docs" ? isNull(docs.kind) : kindArg === "post" || kindArg === "newsletter" ? eq(docs.kind, kindArg) : undefined)
+							.orderBy(desc(docs.updatedAt))
+							.limit(200);
+						break;
+					}
 					case "get_doc": {
 						const d = await getDoc(String(toolArgs.doc_id ?? ""));
 						if (d) noteRead(readSession, `doc:${d.id}`);
@@ -1715,6 +1819,19 @@ export async function POST(event: APIEvent) {
 						const rg = requireRead(readSession, `doc:${String(toolArgs.doc_id ?? "")}`, 'call get_doc(doc_id) — or get_component(kind="doc")');
 						if (!rg.ok) {
 							result = rg;
+							break;
+						}
+						// ASPTR-237: a quote's legal body is an ordinary docs row — block agent
+						// edits once its quote has left draft (sent/accepted/rejected render
+						// current markdown under the client's signature). Draft quotes still
+						// revise through create_quote/update_quote.
+						const [bodyQuote] = await db
+							.select({ id: quotes.id, status: quotes.status })
+							.from(quotes)
+							.where(eq(quotes.bodyDocId, String(toolArgs.doc_id ?? "")))
+							.limit(1);
+						if (bodyQuote && bodyQuote.status !== "draft") {
+							result = { error: `this doc is the body of a ${bodyQuote.status} quote — immutable via MCP once sent. Collin edits sent quotes in the dashboard.` };
 							break;
 						}
 						const gate = await gateGenre(toolArgs);
@@ -1838,7 +1955,21 @@ export async function POST(event: APIEvent) {
 						// an already-landed draft go through draft_id instead of a new row.
 						const { createEmailDraft, updateEmailDraft } = await import("~/lib/email-outbox");
 						const draftBody = String(toolArgs.body ?? "");
-						// send_at: schedule the landed draft for auto-send via the outbox ticker
+						// send_at: schedule the landed draft for auto-send via the outbox ticker.
+						// Fail-closed on attachment errors (F13): a queued email must never go
+						// out without the file its body promises — the draft stays, the
+						// schedule (existing or requested) is dropped.
+						const { unscheduleOutboxDraft } = await import("~/lib/email-outbox");
+						const hasAttachmentError = (r: unknown) =>
+							!!(r && typeof r === "object" && "attachmentError" in r && (r as { attachmentError?: unknown }).attachmentError);
+						const failClosed = async (outboxId: string, partial: Record<string, unknown>) => {
+							await unscheduleOutboxDraft(outboxId).catch(() => {});
+							result = {
+								...partial,
+								scheduled: false,
+								note: "attachment failed — draft kept but NOT scheduled; fix the attachments and re-schedule with draft_id",
+							};
+						};
 						const scheduleDraftResult = async (outboxId: string) => {
 							const when = new Date(String(toolArgs.send_at));
 							if (Number.isNaN(when.getTime())) {
@@ -1911,6 +2042,10 @@ export async function POST(event: APIEvent) {
 							});
 							result = upd;
 							if (!(upd && typeof upd === "object" && "outboxId" in upd)) break;
+							if (hasAttachmentError(upd)) {
+								await failClosed(String(upd.outboxId), upd as Record<string, unknown>);
+								break;
+							}
 							if (toolArgs.send_at) await scheduleDraftResult(String(upd.outboxId));
 							break;
 						}
@@ -1929,7 +2064,11 @@ export async function POST(event: APIEvent) {
 						});
 						noteRead(readSession, `email-draft:${created.outboxId}`);
 						result = created;
-						if (toolArgs.send_at) await scheduleDraftResult(created.outboxId);
+						if (hasAttachmentError(created)) {
+							await failClosed(created.outboxId, created as unknown as Record<string, unknown>);
+						} else if (toolArgs.send_at) {
+							await scheduleDraftResult(created.outboxId);
+						}
 						break;
 					}
 					// ── Short links ──
@@ -1999,14 +2138,29 @@ export async function POST(event: APIEvent) {
 							result = { error: `unknown kind "${kind}" — call list_component_types` };
 							break;
 						}
+						// uuid-keyed kinds: reject a malformed id before it reaches postgres
+						// (a bad id used to leak raw SQL in the error). short-link is slug-keyed.
+						if (kind !== "short-link" && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+							result = { error: `"${id}" is not a valid ${kind} id (uuid expected; short-link takes its slug)` };
+							break;
+						}
 						const card = await resolveCard({ kind, id });
 						const links = await linksFor({ kind, id });
 						if (!card.deleted && card.title) noteRead(readSession, [`${kind}:${id}`, nameKey(kind, card.title)]);
 						const rawRow = card.deleted ? null : ((await loadRow(def, id)) ?? null);
 						// row subset: scalars only, long strings truncated (bodies never dump)
+						// — `truncated` says when the 200-char cap bit, so callers never
+						// mistake a preview for the whole value (F8)
+						let rowTruncated = false;
 						const row = rawRow ? Object.fromEntries(
 							Object.entries(rawRow).filter(([, v]) => ["string", "number", "boolean"].includes(typeof v))
-								.map(([k, v]) => [k, typeof v === "string" && v.length > 200 ? v.slice(0, 200) + "…" : v]),
+								.map(([k, v]) => {
+									if (typeof v === "string" && v.length > 200) {
+										rowTruncated = true;
+										return [k, v.slice(0, 200) + "..."];
+									}
+									return [k, v];
+								}),
 						) : null;
 						// quotes: the priced lines ARE the payload — row is scalars-only by design,
 						// so attach a compact items + totals view
@@ -2032,13 +2186,15 @@ export async function POST(event: APIEvent) {
 										projects: d.projects.map((p) => ({ name: p.name, status: p.status })),
 										outreach: d.prospects.map((p) => ({ company: p.company, stage: p.stage })),
 										quotes: d.quotes.map((q) => ({ title: q.title, status: q.status })),
-										recent_email: d.messages.slice(0, 10).map((m) => ({
-											subject: m.subject,
-											from: m.fromEmail,
-											sent: m.isSent,
-											date: m.date,
-											attachments: m.attachments.map((a) => a.filename),
-										})),
+											recent_email: d.messages.slice(0, 10).map((m) => ({
+												id: m.id,
+												subject: m.subject,
+												from: m.fromEmail,
+												sent: m.isSent,
+												date: m.date,
+												// full ids so get_email_attachment is reachable from this path (F8)
+												attachments: m.attachments.map((a) => ({ filename: a.filename, attachment_id: a.attachmentId })),
+											})),
 										brain_page: d.brain
 											? { slug: d.brain.slug, facts: d.brain.facts.slice(0, 10).map((f) => f.fact) }
 											: null,
@@ -2060,13 +2216,16 @@ export async function POST(event: APIEvent) {
 								status: rawRow.status,
 								sendAt: rawRow.sendAt,
 								signature: rawRow.signature,
+								// the revise tool tells agents to preserve signature_text — the
+								// read must actually carry it (F8)
+								signatureText: rawRow.signatureText,
 								threadId: rawRow.threadId,
 								campaignCompanyId: rawRow.campaignCompanyId,
 								campaignStep: rawRow.campaignStep,
 								attachments: rawRow.attachments,
 							},
 						} : {};
-						result = { card, row, ...quoteExtras, ...personExtras, ...draftExtras, links };
+						result = { card, row, ...(rowTruncated ? { truncated: true } : {}), ...quoteExtras, ...personExtras, ...draftExtras, links };
 						break;
 					}
 					case "get_person": {
@@ -2125,13 +2284,18 @@ export async function POST(event: APIEvent) {
 						const messageId = String(toolArgs.message_id ?? "");
 						const attachmentId = String(toolArgs.attachment_id ?? "");
 						const [row] = await db
-							.select({ attachments: emailMessages.attachments, accountId: emailThreads.accountId })
+							.select({ attachments: emailMessages.attachments, accountId: emailThreads.accountId, gmailId: emailMessages.gmailId })
 							.from(emailMessages)
 							.innerJoin(emailThreads, eq(emailMessages.threadId, emailThreads.id))
 							.where(eq(emailMessages.id, messageId))
 							.limit(1);
 						if (!row) {
 							result = { error: `no message ${messageId}` };
+							break;
+						}
+						// the tool takes the LOCAL row id, but Gmail wants its own message id (F16)
+						if (!row.gmailId) {
+							result = { error: "message has no Gmail id (unsent local copy?) — no attachment to fetch" };
 							break;
 						}
 						const [account] = await db
@@ -2145,7 +2309,11 @@ export async function POST(event: APIEvent) {
 						}
 						try {
 							const meta = row.attachments.find((a) => a.attachmentId === attachmentId);
-							const att = await fetchAttachment(account, messageId, attachmentId);
+							if (!meta) {
+								result = { error: `attachment ${attachmentId} is not on message ${messageId} — get_person/get_component have the current attachment ids` };
+								break;
+							}
+							const att = await fetchAttachment(account, row.gmailId, attachmentId);
 							result = {
 								filename: meta?.filename ?? att.filename ?? attachmentId,
 								mimeType: meta?.mimeType ?? att.mimeType ?? "application/octet-stream",
@@ -2158,10 +2326,10 @@ export async function POST(event: APIEvent) {
 						break;
 					}
 					case "search_components": {
-						const hits = await searchAll(String(toolArgs.q ?? ""));
-						noteRead(readSession, hits.map((h) => `${h.kind}:${h.id}`));
-						result = { hits };
-						break;
+							const { hits, truncated } = await searchAll(String(toolArgs.q ?? ""));
+							noteRead(readSession, hits.map((h) => `${h.kind}:${h.id}`));
+							result = { hits, truncated };
+							break;
 					}
 					case "link_components": {
 						const fromRef = { kind: String(toolArgs.from_kind ?? ""), id: String(toolArgs.from_id ?? "") };
@@ -2250,6 +2418,24 @@ export async function POST(event: APIEvent) {
 							break;
 						}
 						const items = itemsRaw.map((raw, i) => parseQuoteItem(raw, i));
+						const itemError = validateQuoteItems(items);
+						if (itemError) {
+							result = { error: itemError };
+							break;
+						}
+						const validDays = toolArgs.valid_days !== undefined ? Number(toolArgs.valid_days) : 30;
+						if (!Number.isInteger(validDays) || validDays <= 0) {
+							result = { error: "valid_days must be a positive whole number" };
+							break;
+						}
+						let quotedCapHours: number | null = null;
+						if (toolArgs.quoted_cap_hours !== undefined && toolArgs.quoted_cap_hours !== null) {
+							quotedCapHours = Number(toolArgs.quoted_cap_hours);
+							if (!Number.isFinite(quotedCapHours) || quotedCapHours <= 0) {
+								result = { error: "quoted_cap_hours must be a positive number" };
+								break;
+							}
+						}
 						// company must already exist — never auto-create a client on a financial doc
 						let companyId: string | null = null;
 						if (toolArgs.company_id) {
@@ -2275,6 +2461,16 @@ export async function POST(event: APIEvent) {
 							result = { error: "company or company_id is required" };
 							break;
 						}
+						// a quote linked to a project must link to its OWN project
+						let projectId: string | null = null;
+						if (toolArgs.project_id) {
+							const [proj] = await db.select({ id: projects.id, companyId: projects.companyId }).from(projects).where(eq(projects.id, String(toolArgs.project_id))).limit(1);
+							if (!proj || proj.companyId !== companyId) {
+								result = { error: "project_id not found on that company — list that company's projects first" };
+								break;
+							}
+							projectId = proj.id;
+						}
 						const markdown = toolArgs.markdown ? String(toolArgs.markdown) : skeletonQuoteMarkdown(items);
 						const lessons = await gateLessonsForText(toolArgs, markdown, { surface: "docs", genre: gate.genre ?? "quote" });
 						if (!lessons.ok) {
@@ -2287,25 +2483,38 @@ export async function POST(event: APIEvent) {
 							break;
 						}
 						const title = String(toolArgs.title ?? "Untitled quote");
+						// agent-created quote body starts as draft (awaiting human review)
 						const doc = await createDoc(title, markdown, {
 							author: "agent",
+							status: "draft",
 							chatUuid: toolArgs.chat_uuid ? String(toolArgs.chat_uuid) : undefined,
 							genre: gate.genre ?? "quote",
 						});
-						const [row] = await db
-							.insert(quotes)
-							.values({
-								companyId: companyId!,
-								projectId: toolArgs.project_id ? String(toolArgs.project_id) : null,
-								bodyDocId: doc.id,
-								title,
-								validDays: Number(toolArgs.valid_days) || 30,
-								quotedCapHours: toolArgs.quoted_cap_hours ? Number(toolArgs.quoted_cap_hours) : null,
-							})
-							.returning({ id: quotes.id });
-						await db.insert(quoteItems).values(items.map((it) => ({ ...it, quoteId: row.id })));
+						// quote + line items commit atomically; a failure here must not
+						// leave an orphaned body doc behind
+						let row: { id: string };
+						try {
+							await db.transaction(async (tx) => {
+								const [created] = await tx
+									.insert(quotes)
+									.values({
+										companyId: companyId!,
+										projectId,
+										bodyDocId: doc.id,
+										title,
+										validDays,
+										quotedCapHours,
+									})
+									.returning({ id: quotes.id });
+								row = created;
+								await tx.insert(quoteItems).values(items.map((it) => ({ ...it, quoteId: created.id })));
+							});
+						} catch (e) {
+							await deleteDoc(doc.id).catch(() => {});
+							throw e;
+						}
 						result = {
-							id: row.id,
+							id: row!.id,
 							doc_id: doc.id,
 							status: "draft",
 							totals: computeQuoteTotals(items),
@@ -2320,15 +2529,15 @@ export async function POST(event: APIEvent) {
 							result = { error: "quote_id not found" };
 							break;
 						}
-							if (q.status !== "draft") {
-								result = { error: `quote is ${q.status} — immutable via MCP once sent. Collin edits sent quotes in the dashboard.` };
-								break;
-							}
-							const rg = requireRead(readSession, [`quote:${quoteId}`, nameKey("quote", q.title)], 'call get_component(kind="quote", id) or list_quotes first');
-							if (!rg.ok) {
-								result = rg;
-								break;
-							}
+						if (q.status !== "draft") {
+							result = { error: `quote is ${q.status} — immutable via MCP once sent. Collin edits sent quotes in the dashboard.` };
+							break;
+						}
+						const rg = requireRead(readSession, [`quote:${quoteId}`, nameKey("quote", q.title)], 'call get_component(kind="quote", id) or list_quotes first');
+						if (!rg.ok) {
+							result = rg;
+							break;
+						}
 						if (!toolArgs.title && !Array.isArray(toolArgs.items) && !toolArgs.markdown) {
 							result = { error: "nothing to update — pass title, items, and/or markdown" };
 							break;
@@ -2338,21 +2547,22 @@ export async function POST(event: APIEvent) {
 							result = gate;
 							break;
 						}
-						if (toolArgs.title) {
-							const title = String(toolArgs.title).trim();
-							if (title) {
-								await db.update(quotes).set({ title }).where(eq(quotes.id, quoteId));
-								await renameDoc(q.bodyDocId, title);
-							}
-						}
+
+						// Validate and gate EVERYTHING before any mutation — a rejected
+						// request must leave title/items/body exactly as they were (F2).
+						const newTitle = toolArgs.title !== undefined ? String(toolArgs.title).trim() : undefined;
+						let newItems: ParsedQuoteItem[] | null = null;
 						if (Array.isArray(toolArgs.items)) {
-							const items = (toolArgs.items as Record<string, unknown>[]).map((raw, i) => parseQuoteItem(raw, i));
-							if (items.length === 0) {
+							newItems = (toolArgs.items as Record<string, unknown>[]).map((raw, i) => parseQuoteItem(raw, i));
+							if (newItems.length === 0) {
 								result = { error: "items[] cannot be empty — use get_component/list_quotes to inspect instead" };
 								break;
 							}
-							await db.delete(quoteItems).where(eq(quoteItems.quoteId, quoteId));
-							await db.insert(quoteItems).values(items.map((it) => ({ ...it, quoteId })));
+							const itemError = validateQuoteItems(newItems);
+							if (itemError) {
+								result = { error: itemError };
+								break;
+							}
 						}
 						if (toolArgs.markdown) {
 							const content = String(toolArgs.markdown);
@@ -2361,11 +2571,47 @@ export async function POST(event: APIEvent) {
 								result = lessons;
 								break;
 							}
-							// agentWrite runs the hard lint gate itself and lands as an agent version
-							result = await agentWrite({ docId: q.bodyDocId, content, chatUuid: String(toolArgs.chat_uuid ?? ""), mode: "replace", genre: gate.genre ?? undefined });
+							// Preflight the lint agentWrite enforces, then write the body
+							// BEFORE touching title/items — a rejected body can never arrive
+							// after structural changes, and its rejection propagates verbatim.
+							const lint = await lintVoiceText(content, { surface: "docs", genre: gate.genre ?? "quote" });
+							if (lint.avoidCount > 0) {
+								result = lintGateError(lint);
+								break;
+							}
+							const write = await agentWrite({ docId: q.bodyDocId, content, chatUuid: String(toolArgs.chat_uuid ?? ""), mode: "replace", genre: gate.genre ?? undefined });
+							if (write && typeof write === "object" && "error" in write) {
+								result = write; // lint changed between preflight and save — nothing structural was touched
+								break;
+							}
 						}
+						// Title/items land in one transaction with a commit-time draft guard,
+						// so a concurrent dashboard send can't be followed by MCP edits.
+						try {
+							await db.transaction(async (tx) => {
+								const [guard] = await tx.select({ status: quotes.status }).from(quotes).where(eq(quotes.id, quoteId)).for("update");
+								if (!guard || guard.status !== "draft") throw new QuoteNotDraftError(guard?.status ?? "missing");
+								if (newTitle) await tx.update(quotes).set({ title: newTitle }).where(eq(quotes.id, quoteId));
+								if (newItems) {
+									await tx.delete(quoteItems).where(eq(quoteItems.quoteId, quoteId));
+									await tx.insert(quoteItems).values(newItems.map((it) => ({ ...it, quoteId })));
+								}
+							});
+						} catch (e) {
+							if (e instanceof QuoteNotDraftError) {
+								result = { error: `quote became ${e.status} during the update — no title/item changes were applied` };
+								break;
+							}
+							throw e;
+						}
+						if (newTitle) await renameDoc(q.bodyDocId, newTitle);
 						const items = await db.select().from(quoteItems).where(eq(quoteItems.quoteId, quoteId)).orderBy(quoteItems.sortOrder);
-						result = { id: quoteId, status: q.status, totals: computeQuoteTotals(items) };
+						result = {
+							id: quoteId,
+							status: "draft",
+							totals: computeQuoteTotals(items),
+							...(toolArgs.markdown ? { body: "replaced" } : {}),
+						};
 						break;
 					}
 					case "list_quotes": {
@@ -2384,7 +2630,7 @@ export async function POST(event: APIEvent) {
 							.from(quotes)
 							.where(conditions.length > 0 ? and(...conditions) : undefined)
 							.orderBy(desc(quotes.createdAt))
-							.limit(Math.min(Number(toolArgs.limit) || 50, 100));
+								.limit(Math.max(1, Math.min(Number(toolArgs.limit) || 50, 100)));
 						noteRead(readSession, rows.flatMap((r) => [`quote:${r.id}`, nameKey("quote", r.title)]));
 						result = await Promise.all(
 							rows.map(async (r) => ({
