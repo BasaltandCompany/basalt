@@ -43,6 +43,7 @@ export default function Issues() {
 	const createIssue = useAction(createIssueAction);
 	const deleteIssue = useAction(deleteIssueAction);
 	const [filter, setFilter] = createSignal<string>("all");
+	const [projectFilter, setProjectFilter] = createSignal<string>("");
 
 	// sync pool: the list renders from the pool once seeded, so status moves and
 	// agent edits appear here instantly
@@ -60,9 +61,13 @@ export default function Issues() {
 	const list = () => (poolSeeded("issue") ? poolRows<IssueRow>("issue") : issues() ?? []);
 	const filtered = () => {
 		const all = list();
-		if (filter() === "all") return all;
-		if (filter() === "open") return all.filter((i) => !["done", "canceled"].includes(i.status));
-		return all.filter((i) => i.status === filter());
+		let rows = all;
+		if (filter() === "open") rows = rows.filter((i) => !["done", "canceled"].includes(i.status));
+		else if (filter() !== "all") rows = rows.filter((i) => i.status === filter());
+		const pf = projectFilter();
+		if (pf === "none") rows = rows.filter((i) => !i.projectId);
+		else if (pf) rows = rows.filter((i) => i.projectId === pf);
+		return rows;
 	};
 
 	async function handleStatus(issue: IssueRow, status: string) {
@@ -128,18 +133,29 @@ export default function Issues() {
 			</div>
 
 			<div style={{ display: "flex", gap: "6px", "margin-bottom": "16px", "flex-wrap": "wrap" }}>
-				<For each={["all", "open", ...ISSUE_STATUSES]}>
-					{(f) => (
-						<button
-							class={`badge ${filter() === f ? "badge-active" : "badge-paused"}`}
-							style={{ cursor: "pointer", border: "none", "text-transform": "capitalize" }}
-							onClick={() => setFilter(f)}
-						>
-							{f.replace("_", " ")}
-						</button>
-					)}
-				</For>
-			</div>
+			<For each={["all", "open", ...ISSUE_STATUSES]}>
+				{(f) => (
+					<button
+						class={`badge ${filter() === f ? "badge-active" : "badge-paused"}`}
+						style={{ cursor: "pointer", border: "none", "text-transform": "capitalize" }}
+						onClick={() => setFilter(f)}
+					>
+						{f.replace("_", " ")}
+					</button>
+				)}
+			</For>
+			<SelectField
+				aria-label="Filter by project"
+				value={projectFilter() || null}
+				options={() => [
+					{ value: "", label: "All projects" },
+					{ value: "none", label: "No project" },
+					...(projects() ?? []).map((p) => ({ value: p.id, label: p.name })),
+				]}
+				onChange={(v) => setProjectFilter(v)}
+				style={{ "max-width": "200px" }}
+			/>
+		</div>
 
 			<Loading fallback={<p class="muted">Loading…</p>}>
 				<Show when={issues()} fallback={<p class="muted">Loading…</p>}>

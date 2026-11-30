@@ -492,7 +492,7 @@ export const getDeliverablesQuery = query(async (projectId: string) => {
 			url: pullRequests.url,
 		})
 		.from(entityLinks)
-		.innerJoin(pullRequests, eq(pullRequests.id, entityLinks.toId))
+		.innerJoin(pullRequests, sql`${entityLinks.toId} = ${pullRequests.id}::text`)
 		.where(
 			and(
 				eq(entityLinks.fromKind, "deliverable"),
@@ -637,7 +637,7 @@ export const getIssueQuery = query(async (issueId: string) => {
 				url: pullRequests.url,
 			})
 			.from(entityLinks)
-			.innerJoin(pullRequests, eq(pullRequests.id, entityLinks.toId))
+				.innerJoin(pullRequests, sql`${entityLinks.toId} = ${pullRequests.id}::text`)
 			.where(
 				and(
 					eq(entityLinks.fromKind, "issue"),
