@@ -6,7 +6,7 @@ import type { APIEvent } from "filesystem-routing/api";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "~/db";
 import { funnelItems, funnelRuns, funnelStageResults } from "~/db/schema";
-import { ensureFreightFunnel, getRunStages, getSummary } from "~/lib/funnels";
+import { ensureIcpFunnel, getRunStages, getSummary } from "~/lib/funnels";
 import { funnelAuthed } from "~/lib/funnel-auth";
 
 function json(body: unknown, status = 200) {
@@ -15,7 +15,7 @@ function json(body: unknown, status = 200) {
 
 export const GET = async (event: APIEvent) => {
 	if (!(await (event.request))) return json({ error: "Unauthorized" }, 401);
-	await ensureFreightFunnel(); // sync stage-definition changes (e.g. new stages)
+	await ensureIcpFunnel(); // sync stage-definition changes (e.g. new stages)
 	const info = await getRunStages(event.params!.id);
 	if (!info) return json({ error: "Run not found" }, 404);
 	const items = await db

@@ -41,6 +41,19 @@ export const deliverableStatus = pgEnum("deliverable_status", [
 	"completed",
 	"blocked",
 ]);
+export const issueStatus = pgEnum("issue_status", [
+	"backlog",
+	"todo",
+	"in_progress",
+	"in_review",
+	"done",
+	"canceled",
+]);
+
+// Linear-shaped vocab for the internal tracker; enumValues feeds the sync
+// whitelist validator and UI selects (single source of truth).
+export const ISSUE_STATUSES = issueStatus.enumValues;
+
 
 export const documentType = pgEnum("document_type", [
 	"link",
@@ -707,6 +720,56 @@ export const projectUpdates = pgTable(
 		createdAt: timestamp("created_at").notNull().defaultNow(),
 	},
 	(t) => [index("idx_project_updates_project").on(t.projectId)],
+);
+
+// ── Issues (internal tracker — never exposed to the portal) ────────
+// Linear-lite for Collin + agents: status pipeline, priority, comments,
+// ISS-<n> GitHub PR linking. Deliverables stay the client-visible contract
+// work; issues are internal. projectId is a reference (SET NULL on delete)
+// — an issue survives the project it was about.
+export const issues = pgTable(
+	"issues",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		// ISS-<n> key — humans put it in branch names / PR titles; the GitHub
+		// webhook matches it (see lib/github-prs.ts). Fresh table, so drizzle can
+		// emit the identity directly (deliverables needed a companion migration
+		// only because it was already populated).
+		number: integer("number").generatedByDefaultAsIdentity().notNull().unique(),
+		title: text("title").notNull(),
+		description: text("description").default(""),
+		status: issueStatus("status").notNull().default("backlog"),
+		// Linear's priority scale: 0=none, 1=urgent, 2=high, 3=medium, 4=low
+		priority: integer("priority").notNull().default(0),
+		// free text: "collin" | "agent:<name>" — no auth wiring (solo shop)
+		assignee: text("assignee"),
+		projectId: uuid("project_id").references(() => projects.id, {
+			onDelete: "set null",
+		}),
+		createdAt: timestamp("created_at").notNull().defaultNow(),
+		updatedAt: timestamp("updated_at")
+			.notNull()
+			.defaultNow()
+			.$onUpdate(() => new Date()),
+	},
+	(t) => [
+		index("idx_issues_project").on(t.projectId),
+		index("idx_issues_status").on(t.status),
+	],
+);
+
+export const issueComments = pgTable(
+	"issue_comments",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		issueId: uuid("issue_id")
+			.notNull()
+			.references(() => issues.id, { onDelete: "cascade" }),
+		author: text("author").notNull(), // same vocabulary as issues.assignee
+		body: text("body").notNull(),
+		createdAt: timestamp("created_at").notNull().defaultNow(),
+	},
+	(t) => [index("idx_issue_comments_issue").on(t.issueId)],
 );
 
 // ── Pull requests (GitHub App webhook mirror) ─────────────────────
@@ -1659,6 +1722,8 @@ export type Invoice = typeof invoices.$inferSelect;
 export type ApiKey = typeof apiKeys.$inferSelect;
 export type Deliverable = typeof deliverables.$inferSelect;
 export type DeliverableUpdate = typeof deliverableUpdates.$inferSelect;
+export type Issue = typeof issues.$inferSelect;
+export type IssueComment = typeof issueComments.$inferSelect;
 export type Timer = typeof timer.$inferSelect;
 export type Quote = typeof quotes.$inferSelect;
 export type QuoteItem = typeof quoteItems.$inferSelect;
@@ -1670,6 +1735,7 @@ export type SecurityReport = typeof securityReports.$inferSelect;
 export type EngagementType = Project["engagementType"];
 export type ProjectStatus = Project["status"];
 export type DeliverableStatus = Deliverable["status"];
+export type IssueStatus = Issue["status"];
 export type DocumentType = Document["type"];
 export type DocumentVisibility = Document["visibility"];
 export type InvoiceStatus = Invoice["status"];

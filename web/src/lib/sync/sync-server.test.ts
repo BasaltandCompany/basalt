@@ -33,7 +33,7 @@ describe("validateTx", () => {
 	});
 
 	test("rejects unknown kinds and non-whitelisted fields", () => {
-		expect(validateTx({ ...ok, kind: "issue" })).toMatch(/unknown kind/);
+		expect(validateTx({ ...ok, kind: "nonsense" })).toMatch(/unknown kind/);
 		expect(validateTx({ ...ok, kind: "email-thread" })).toMatch(/read-only/); // Gmail workflow kind
 		expect(validateTx({ ...ok, kind: "email-draft" })).toMatch(/read-only/);
 		expect(validateTx({ ...ok, changes: { company: { from: 1, to: 2 } } })).toMatch(/not writable/);
@@ -47,6 +47,30 @@ describe("validateTx", () => {
 		expect(
 			validateTx({ ...ok, kind: "project", changes: { status: { from: "active", to: "exploded" } } }),
 		).toMatch(/unknown status/);
+	});
+
+	test("prospect table-edit fields: notes/sourceNote strings, nextActionAt date-or-null", () => {
+		expect(
+			validateTx({ ...ok, changes: { notes: { from: null, to: "invited 11/14" }, sourceNote: { from: null, to: "mep-madefit" } } }),
+		).toBeNull();
+		expect(validateTx({ ...ok, changes: { notes: { from: null, to: 42 } } })).toMatch(/notes must be a string/);
+		expect(validateTx({ ...ok, changes: { sourceNote: { from: null, to: {} } } })).toMatch(/sourceNote must be a string/);
+		expect(validateTx({ ...ok, changes: { nextActionAt: { from: null, to: new Date() } } })).toBeNull();
+		expect(validateTx({ ...ok, changes: { nextActionAt: { from: null, to: null } } })).toBeNull();
+		expect(validateTx({ ...ok, changes: { nextActionAt: { from: null, to: 7 } } })).toMatch(/nextActionAt must be a date/);
+	});
+
+	test("issue txs: whitelisted fields, status vocab, priority range", () => {
+		expect(
+			validateTx({ ...ok, kind: "issue", changes: { status: { from: "backlog", to: "in_progress" } } }),
+		).toBeNull();
+		expect(
+			validateTx({ ...ok, kind: "issue", changes: { priority: { from: 0, to: 3 }, assignee: { from: null, to: "collin" } } }),
+		).toBeNull();
+		expect(validateTx({ ...ok, kind: "issue", changes: { number: { from: 1, to: 2 } } })).toMatch(/not writable/);
+		expect(validateTx({ ...ok, kind: "issue", changes: { status: { from: "backlog", to: "exploded" } } })).toMatch(/unknown status/);
+		expect(validateTx({ ...ok, kind: "issue", changes: { priority: { from: 0, to: 9 } } })).toMatch(/priority must be 0-4/);
+		expect(validateTx({ ...ok, kind: "issue", changes: { priority: { from: 0, to: 2.5 } } })).toMatch(/priority must be 0-4/);
 	});
 
 	test("create requires a row id; delete needs nothing more", () => {
