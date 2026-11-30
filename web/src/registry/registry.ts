@@ -42,6 +42,8 @@ import {
 	quoteSignatures,
 	secureShares,
 	tools,
+	users,
+	type User,
 } from "~/db/schema";
 import { computeQuoteTotals, type QuoteTotals } from "~/lib/quotes";
 import {
@@ -296,6 +298,21 @@ const issue = defineComponent({
 	ownerLinks: [{ key: "projectId", column: issues.projectId, kind: "project" }],
 });
 
+// Internal dashboard users — the issue-assignee vocabulary (Collin + agents).
+const user = defineComponent({
+	kind: "user",
+	label: "User",
+	description:
+		"An internal dashboard user (human or agent) — the vocabulary for issue assignment. issues.assignee stores the name string, so renaming a user orphans past assignments — names are stable.",
+	table: users,
+	title: (r) => r.name,
+	subtitle: (r) => (r.kind === "agent" ? "agent" : null),
+	status: { get: (r) => (r.active ? "active" : "inactive") },
+	adminPath: () => `/admin/users`,
+	search: { columns: [users.name] },
+});
+
+
 // Project status updates: Collin's client-facing broadcast posts. Emailing
 // the company's stakeholders goes through lib/notify.ts (Resend); emailedAt
 // marks the broadcast as sent.
@@ -529,6 +546,7 @@ export const COMPONENTS: Record<string, AnyComponentDefinition> = {
 	"funnel-run": funnelRun as AnyComponentDefinition,
 	"funnel-item": funnelItem as AnyComponentDefinition,
 	"secure-share": secureShare as AnyComponentDefinition,
+	user: user as AnyComponentDefinition,
 };
 
 export function getComponent(kind: string): AnyComponentDefinition | undefined {

@@ -5,7 +5,7 @@ import { useAction, revalidate } from "@solidjs/router";
 import CreateDialog from "~/components/CreateDialog";
 import Layout from "~/components/Layout";
 import ConfirmButton from "~/components/ConfirmButton";
-import { createIssueAction, deleteIssueAction, getIssuesQuery, getProjectsForSelectQuery } from "~/lib/admin-queries";
+import { createIssueAction, deleteIssueAction, getIssuesQuery, getProjectsForSelectQuery, getUsersQuery } from "~/lib/admin-queries";
 import { getUserQuery } from "~/lib/queries";
 import { Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@basaltac/ui";
 import SelectField from "~/components/select-field";
@@ -40,6 +40,7 @@ export default function Issues() {
 	const user = createMemo(() => getUserQuery(), { deferStream: true });
 	const issues = createMemo(() => getIssuesQuery(), { deferStream: true });
 	const projects = createMemo(() => getProjectsForSelectQuery(), { deferStream: true });
+	const users = createMemo(() => getUsersQuery(), { deferStream: true });
 	const createIssue = useAction(createIssueAction);
 	const deleteIssue = useAction(deleteIssueAction);
 	const [filter, setFilter] = createSignal<string>("all");
@@ -117,7 +118,12 @@ export default function Issues() {
 					<div class="form-row">
 						<div class="form-group">
 							<label for="issue_assignee">Assignee</label>
-							<input type="text" id="issue_assignee" name="assignee" placeholder="collin or agent:pi" />
+							<SelectField
+								id="issue_assignee"
+								name="assignee"
+								placeholder="Unassigned"
+								options={() => (users() ?? []).filter((u) => u.active).map((u) => ({ value: u.name, label: u.kind === "agent" ? `${u.name} (agent)` : u.name }))}
+							/>
 						</div>
 						<div class="form-group">
 							<label for="issue_project">Project (optional)</label>
