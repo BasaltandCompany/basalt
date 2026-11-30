@@ -74,11 +74,12 @@ const contact = defineComponent({
 	kind: "contact",
 	label: "Contact",
 	description:
-		"A client-side person (portal login). Member of one or more companies; standalone admin page is future work.",
+		"A person — one profile per human (outreach targets and client-side people). Member of one or more companies; dossier at /admin/contacts/:id.",
 	table: clientMembers,
 	title: (r) => r.name,
 	subtitle: (r) => r.email,
 	status: { get: (r) => (r.isActive ? "active" : "inactive") },
+	adminPath: (r) => `/admin/contacts/${r.id}`,
 	search: { columns: [clientMembers.name, clientMembers.email] },
 });
 
