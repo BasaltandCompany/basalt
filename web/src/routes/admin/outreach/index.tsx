@@ -58,7 +58,7 @@ const ADVANCE: Partial<Record<OutreachStage, { next: OutreachStage; label: strin
 };
 
 /** datetime-local value for an existing date (local wall clock). */
-function toInputValue(d: Date | null): string {
+function toInputValue(d: Date | string | null): string {
 	if (!d) return "";
 	const p = (n: number) => String(n).padStart(2, "0");
 	const x = new Date(d);
@@ -66,15 +66,31 @@ function toInputValue(d: Date | null): string {
 }
 
 /** datetime-local submits wall clock; pin it to an instant (ISO+Z) in the
- * browser's tz so the server (which may run UTC) stores what was meant. */
+ *  browser's tz so the server (which may run UTC) stores what was meant. */
 function withInstantIso(fd: FormData): FormData {
 	const v = String(fd.get("next_action_at") || "");
 	fd.set("next_action_at", v ? new Date(v).toISOString() : "");
 	return fd;
 }
 
+/** Local-day window for the Due today queue — computed client-side so the
+ *  day boundary follows the user, not the server's UTC clock. */
+function startOfToday(): Date {
+	const d = new Date();
+	d.setHours(0, 0, 0, 0);
+	return d;
+}
+function endOfToday(): Date {
+	const d = new Date();
+	d.setHours(23, 59, 59, 999);
+	return d;
+}
+
+/** board card shape — a prospect row plus the email/video joins. */
+type ProspectCard = OutreachProspect & { emailStatus?: ProspectEmailStatus | null; video?: Video | null };
+
 /** Due first, then by next action (no date sinks to bottom), then newest. */
-function sortCards(a: OutreachProspect, b: OutreachProspect, dueIds: Set<string>): number {
+function sortCards(a: ProspectCard, b: ProspectCard, dueIds: Set<string>): number {
 	const d = Number(dueIds.has(b.id)) - Number(dueIds.has(a.id));
 	if (d) return d;
 	const an = a.nextActionAt?.getTime() ?? Infinity;
@@ -370,7 +386,7 @@ function VideoSection(props: { videoUrl?: string | null; videoId: string; descri
 }
 
 function BoardCard(props: {
-		prospect: OutreachProspect & { emailStatus?: ProspectEmailStatus | null; video?: Video | null };
+		prospect: ProspectCard;
 		due: boolean;
 		overdue?: boolean;
 		onDragStart?: (id: string | undefined) => void;
@@ -593,6 +609,13 @@ function BoardCard(props: {
 				→ {fmtDate(p().nextActionAt)}
 				<Show when={p().nextActionNote}> — {p().nextActionNote}</Show>
 			</div>
+			{/* the daily queue is one-click: the advance button lives on the card face
+			    whenever the row is due, not only inside the detail dialog */}
+			<Show when={props.due && ADVANCE[p().stage as OutreachStage]}>
+				<Button size="sm" type="button" style={{ margin: "4px 0" }} onClick={() => void advance()}>
+					{ADVANCE[p().stage as OutreachStage]!.label}
+				</Button>
+			</Show>
 
 			{/* email status — matched by the prospect's address against the synced
 		    corpus; "view" opens the Email tab pre-filtered to that address */}
@@ -734,48 +757,25 @@ function BoardCard(props: {
 	);
 }
 
-function Board() {
-	const outreach = createMemo(() => getOutreachQuery(), { deferStream: true });
-	const setStage = useAction(setOutreachStageAction);
+function Board(props: { all: ProspectCard[]; dueIds: Set<string>; campaigns: { id: string; name: string }[] }) {
 	const [hoverStage, setHoverStage] = createSignal<string | undefined>();
 	const [error, setError] = createSignal("");
-	// drag-to-stage is a transaction now — the pool applies it instantly and the
-	// engine reverts + toasts on failure; the old overrides signal is gone.
-	createEffect(
-		() => outreach()?.all,
-		(all) => {
-			if (!all) return;
-			ingestKind("prospect", all as unknown as PoolRow[], {
-				reconcile: true,
-				refetch: () => void revalidate("admin-outreach"),
-			});
-		},
-	);
-
-	const dueIds = createMemo(() => new Set((outreach()?.due ?? []).map((p) => p.id)));
 
 	const columns = createMemo(() => {
-		const all = poolSeeded("prospect") ? poolRows<OutreachProspect>("prospect") : outreach()?.all ?? [];
-		return OUTREACH_STAGES.map((stage) => {
-			const cards = all.filter((p) => p.stage === stage).sort((a, b) => sortCards(a, b, dueIds()));
-			return { stage, cards };
-		});
+		return OUTREACH_STAGES.map((stage) => ({
+			stage,
+			cards: props.all.filter((p) => p.stage === stage).sort((a, b) => sortCards(a, b, props.dueIds)),
+		}));
 	});
 
 	async function handleDrop(stage: OutreachStage, id: string) {
 		setHoverStage(undefined);
-		const p = poolRow<OutreachProspect>("prospect", id) ?? outreach()?.all.find((x) => x.id === id);
+		const p = props.all.find((x) => x.id === id);
 		if (!p || p.stage === stage) return;
 		await transact({ kind: "prospect", rowId: id, patch: { stage }, label: "Stage change" });
 		setError("");
 	}
 
-	// overdue = due before today started (red tint in the Today queue)
-	const overdueIds = createMemo(() => {
-		const start = new Date();
-		start.setHours(0, 0, 0, 0);
-		return new Set((outreach()?.due ?? []).filter((p) => p.nextActionAt && p.nextActionAt < start).map((p) => p.id));
-	});
 
 	return (
 		<div>
@@ -783,29 +783,7 @@ function Board() {
 				<p class="login-error">{error()}</p>
 			</Show>
 			<Loading fallback={<p class="muted">Loading…</p>}>
-				<Show when={outreach()?.all.length} fallback={<p class="muted">No prospects yet — add one above.</p>}>
-					{/* pinned Today queue — everything due now, overdue first */}
-					<Show when={outreach()?.due.length}>
-						<h2 style={{ "font-size": "15px", margin: "20px 0 10px" }}>
-							Today <span class="board-col-count">{outreach()?.due.length}</span>
-						</h2>
-						<div style={{ display: "flex", gap: "10px", "flex-wrap": "wrap", "margin-bottom": "20px" }}>
-							<For each={outreach()?.due}>
-								{(p) => (
-									<div style={{ width: "230px" }}>
-										<BoardCard
-											prospect={p}
-											due={true}
-											overdue={overdueIds().has(p.id)}
-											onHoverStage={setHoverStage}
-											onDrop={handleDrop}
-											campaigns={outreach()?.campaigns}
-										/>
-									</div>
-								)}
-							</For>
-						</div>
-					</Show>
+				<Show when={props.all.length} fallback={<p class="muted">No prospects yet — add one above.</p>}>
 					<div class="board">
 						<For each={columns()}>
 							{(col) => (
@@ -823,10 +801,10 @@ function Board() {
 											{(p) => (
 												<BoardCard
 													prospect={p}
-													due={dueIds().has(p.id)}
+													due={props.dueIds.has(p.id)}
 													onHoverStage={setHoverStage}
 													onDrop={handleDrop}
-												campaigns={outreach()?.campaigns}
+													campaigns={props.campaigns}
 												/>
 											)}
 										</For>
@@ -844,18 +822,182 @@ function Board() {
 	);
 }
 
+/** Due today — the daily execution list: every row whose next action falls
+ *  before end of today and isn't won/shutdown, oldest first. Cards carry a
+ *  one-click advance button; click anywhere else for the detail dialog. */
+function DueTab(props: { rows: ProspectCard[]; overdueIds: Set<string>; campaigns: { id: string; name: string }[] }) {
+	return (
+		<Show when={props.rows.length} fallback={<p class="muted">Nothing due — the queue is clear.</p>}>
+			<div style={{ display: "grid", gap: "10px", "max-width": "640px" }}>
+				<For each={props.rows}>
+					{(p) => <BoardCard prospect={p} due={true} overdue={props.overdueIds.has(p.id)} campaigns={props.campaigns} />}
+				</For>
+			</div>
+		</Show>
+	);
+}
+
+/** One editable table row — stage/next-action/notes/source commit per change
+ *  via transact(); contact name + email stay in the detail dialog (they live
+ *  in the notes column's company cell here, one row per company). */
+function ProspectRow(props: { p: ProspectCard }) {
+	const p = () => props.p;
+	const save = (patch: Record<string, unknown>, label: string) =>
+		transact({ kind: "prospect", rowId: p().id, patch, label });
+	return (
+		<tr>
+			<td>
+				<div style={{ "font-weight": "600", "font-size": "13px" }}>{p().company}</div>
+				<Show when={p().contactName || p().email}>
+					<div class="muted" style={{ "font-size": "12px" }}>
+						<Show when={p().contactName}>{p().contactName}<Show when={p().email}> · </Show></Show>
+						<Show when={p().email}><a href={`mailto:${p().email}`}>{p().email}</a></Show>
+					</div>
+				</Show>
+			</td>
+			<td>
+				<select
+					value={p().stage}
+					style={{ "font-size": "12px" }}
+					onChange={(e) => void save({ stage: e.currentTarget.value }, "Stage change")}
+				>
+					<For each={OUTREACH_STAGES}>{(s) => <option value={s}>{stageLabel(s)}</option>}</For>
+				</select>
+			</td>
+			<td>
+				<input
+					type="datetime-local"
+					value={toInputValue(p().nextActionAt)}
+					style={{ "font-size": "12px" }}
+					onChange={(e) => {
+						const v = e.currentTarget.value;
+						void save({ nextActionAt: v ? new Date(v) : null }, "Next action");
+					}}
+				/>
+			</td>
+			<td>
+				<input
+					type="text"
+					value={p().notes ?? ""}
+					placeholder="notes — contact details, thread log"
+					style={{ width: "100%", "min-width": "200px", "font-size": "12px" }}
+					onChange={(e) => void save({ notes: e.currentTarget.value }, "Notes")}
+				/>
+			</td>
+			<td>
+				<input
+					type="text"
+					value={p().sourceNote ?? ""}
+					placeholder="source tag"
+					style={{ width: "100%", "min-width": "150px", "font-size": "12px" }}
+					onChange={(e) => void save({ sourceNote: e.currentTarget.value }, "Source")}
+				/>
+			</td>
+		</tr>
+	);
+}
+
+/** All people + companies as one editable table (one row per company,
+ *  contact lives in the company cell / notes). Native inputs keep it
+ *  keyboard-first; edits are optimistic txs. */
+function TableTab(props: { rows: ProspectCard[] }) {
+	const [q, setQ] = createSignal("");
+	const rows = () => {
+		const t = q().trim().toLowerCase();
+		if (!t) return props.rows;
+		return props.rows.filter((p) =>
+			[p.company, p.contactName, p.email, p.notes, p.sourceNote, p.stage].some((v) => v?.toLowerCase().includes(t)),
+		);
+	};
+	return (
+		<div>
+			<div style={{ display: "flex", gap: "8px", "align-items": "baseline", "margin-bottom": "8px" }}>
+				<input
+					type="search"
+					placeholder="Filter company, contact, notes, source…"
+					value={q()}
+					onInput={(e) => setQ(e.currentTarget.value)}
+					style={{ "max-width": "340px", width: "100%" }}
+				/>
+				<span class="muted" style={{ "font-size": "12px" }}>{rows().length} of {props.rows.length}</span>
+			</div>
+			<Show when={rows().length} fallback={<p class="muted">No matches.</p>}>
+				<div style={{ "overflow-x": "auto" }}>
+				<table class="table">
+					<thead>
+						<tr><th>Company / contact</th><th>Stage</th><th>Next action</th><th>Notes</th><th>Source</th></tr>
+					</thead>
+					<tbody>
+						<For each={rows()}>{(p) => <ProspectRow p={p} />}</For>
+					</tbody>
+				</table>
+				</div>
+			</Show>
+		</div>
+	);
+}
+
+const TABS = [
+	{ key: "due", label: "Due today" },
+	{ key: "table", label: "All companies" },
+	{ key: "board", label: "Funnel board" },
+] as const;
+type TabKey = (typeof TABS)[number]["key"];
+
 export default function AdminOutreach() {
 	const user = createMemo(() => getUserQuery(), { deferStream: true });
 	const createProspect = useAction(createOutreachAction);
+	const outreach = createMemo(() => getOutreachQuery(), { deferStream: true });
+	const [tab, setTab] = createSignal<TabKey>("due");
+
+	// pool seed moved out of Board — every tab reads the same pool; drag-to-stage
+	// and table edits are txs (pool applies instantly, server syncs in background)
+	createEffect(
+		() => outreach()?.all,
+		(all) => {
+			if (!all) return;
+			ingestKind("prospect", all as unknown as PoolRow[], {
+				reconcile: true,
+				refetch: () => void revalidate("admin-outreach"),
+			});
+		},
+	);
+
+	const all = () => (poolSeeded("prospect") ? poolRows<ProspectCard>("prospect") : outreach()?.all ?? []);
+
+	// due = next action before end of local today, stage not won/shutdown.
+	// Computed from the pool so advancing a row pulls it off the queue instantly.
+	const dueIds = createMemo(
+		() => {
+			const end = endOfToday();
+			return new Set(
+				all()
+					.filter((p) => p.nextActionAt && new Date(p.nextActionAt) <= end && p.stage !== "won" && p.stage !== "shutdown")
+					.map((p) => p.id),
+			);
+		},
+	);
+	const overdueIds = createMemo(
+		() => {
+			const start = startOfToday();
+			return new Set(all().filter((p) => p.nextActionAt && new Date(p.nextActionAt) < start && dueIds().has(p.id)).map((p) => p.id));
+		},
+	);
+	// oldest first — the spec of the daily list
+	const dueRows = createMemo(() =>
+		all()
+			.filter((p) => dueIds().has(p.id))
+			.sort((a, b) => new Date(a.nextActionAt!).getTime() - new Date(b.nextActionAt!).getTime()),
+	);
 
 	return (
 		<Layout user={user()}>
 			<Title>Outreach — Basalt</Title>
-			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", "gap": "16px", "margin-bottom": "32px" }}>
+			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", "gap": "16px", "margin-bottom": "16px" }}>
 				<div>
 					<h1 class="page-title">Outreach Pipeline</h1>
 					<p class="page-subtitle" style={{ "margin-bottom": "0" }}>
-						Drag cards between stages. Manual follow-ups for company-brain outreach — no email is sent from here.
+						Work the queue, edit the table, or drag the board. Manual follow-ups — no email is sent from here.
 					</p>
 				</div>
 				<CreateDialog
@@ -911,7 +1053,26 @@ export default function AdminOutreach() {
 				</CreateDialog>
 			</div>
 
-			<Board />
+			<div style={{ display: "flex", gap: "6px", "margin-bottom": "16px" }}>
+				<For each={TABS}>
+					{(t) => (
+						<Button variant={tab() === t.key ? "default" : "outline"} size="sm" type="button" onClick={() => setTab(t.key)}>
+							{t.label}
+							<Show when={t.key === "due" && dueRows().length}> · {dueRows().length}</Show>
+						</Button>
+					)}
+				</For>
+			</div>
+
+			<Show when={tab() === "due"}>
+				<DueTab rows={dueRows()} overdueIds={overdueIds()} campaigns={outreach()?.campaigns ?? []} />
+			</Show>
+			<Show when={tab() === "table"}>
+				<TableTab rows={all()} />
+			</Show>
+			<Show when={tab() === "board"}>
+				<Board all={all()} dueIds={dueIds()} campaigns={outreach()?.campaigns ?? []} />
+			</Show>
 		</Layout>
 	);
 }

@@ -49,6 +49,17 @@ describe("validateTx", () => {
 		).toMatch(/unknown status/);
 	});
 
+	test("prospect table-edit fields: notes/sourceNote strings, nextActionAt date-or-null", () => {
+		expect(
+			validateTx({ ...ok, changes: { notes: { from: null, to: "invited 11/14" }, sourceNote: { from: null, to: "mep-madefit" } } }),
+		).toBeNull();
+		expect(validateTx({ ...ok, changes: { notes: { from: null, to: 42 } } })).toMatch(/notes must be a string/);
+		expect(validateTx({ ...ok, changes: { sourceNote: { from: null, to: {} } } })).toMatch(/sourceNote must be a string/);
+		expect(validateTx({ ...ok, changes: { nextActionAt: { from: null, to: new Date() } } })).toBeNull();
+		expect(validateTx({ ...ok, changes: { nextActionAt: { from: null, to: null } } })).toBeNull();
+		expect(validateTx({ ...ok, changes: { nextActionAt: { from: null, to: 7 } } })).toMatch(/nextActionAt must be a date/);
+	});
+
 	test("issue txs: whitelisted fields, status vocab, priority range", () => {
 		expect(
 			validateTx({ ...ok, kind: "issue", changes: { status: { from: "backlog", to: "in_progress" } } }),

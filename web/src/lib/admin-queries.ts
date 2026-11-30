@@ -1043,23 +1043,13 @@ export const getOutreachQuery = query(async () => {
 		}
 		all.push({ ...p, emailStatus: status, video: p.id ? (videoByProspect.get(p.id) ?? null) : null });
 	}
-	const now = new Date();
-	const due = all
-		.filter(
-			(p) =>
-				p.nextActionAt &&
-				p.nextActionAt <= now &&
-				p.stage !== "won" &&
-				p.stage !== "shutdown",
-		)
-		.sort(
-			(a, b) => a.nextActionAt!.getTime() - b.nextActionAt!.getTime(),
-		);
+	// due list is computed client-side from pooled rows (local-day boundary),
+	// so the query only ships the corpus
 	const campaignList = await db
 		.select({ id: campaigns.id, name: campaigns.name })
 		.from(campaigns)
 		.orderBy(asc(campaigns.name));
-	return { all, due, campaigns: campaignList };
+	return { all, campaigns: campaignList };
 }, "admin-outreach");
 
 export const createOutreachAction = formAction(async (formData: FormData) => {
