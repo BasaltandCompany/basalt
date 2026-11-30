@@ -19,6 +19,7 @@ import {
 	deliverableUpdates,
 	issues,
 	issueComments,
+	users,
 	projectUpdates,
 	timeEntries,
 	tools,
@@ -492,7 +493,7 @@ export const getDeliverablesQuery = query(async (projectId: string) => {
 			url: pullRequests.url,
 		})
 		.from(entityLinks)
-		.innerJoin(pullRequests, eq(pullRequests.id, entityLinks.toId))
+		.innerJoin(pullRequests, sql`${entityLinks.toId} = ${pullRequests.id}::text`)
 		.where(
 			and(
 				eq(entityLinks.fromKind, "deliverable"),
@@ -637,7 +638,7 @@ export const getIssueQuery = query(async (issueId: string) => {
 				url: pullRequests.url,
 			})
 			.from(entityLinks)
-			.innerJoin(pullRequests, eq(pullRequests.id, entityLinks.toId))
+				.innerJoin(pullRequests, sql`${entityLinks.toId} = ${pullRequests.id}::text`)
 			.where(
 				and(
 					eq(entityLinks.fromKind, "issue"),
@@ -696,7 +697,41 @@ export const deleteIssueAction = formAction(async (formData: FormData) => {
 	}
 }, "deleteIssue");
 
-// ── Meeting drafts (Anarlog publisher) ─────────────────────────────────
+// ── Users (issue-assignee vocabulary) ─────────────────────────────
+
+export const getUsersQuery = query(async () => {
+	"use server";
+	await requireAdmin();
+	return db.select().from(users).orderBy(asc(users.name));
+}, "admin-users");
+
+export const createUserAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const name = String(formData.get("name") || "").trim();
+	if (!name) return { error: "Name is required" };
+	const kind = String(formData.get("kind") || "human") === "agent" ? "agent" : "human";
+	try {
+		await db.insert(users).values({ name, kind });
+	} catch {
+		return { error: `A user named "${name}" already exists.` };
+	}
+	await revalidate(getUsersQuery.key);
+	return { success: `User ${name} added.` };
+}, "createUser");
+
+export const toggleUserActiveAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const id = String(formData.get("id"));
+	const [row] = await db.select({ active: users.active }).from(users).where(eq(users.id, id)).limit(1);
+	if (!row) return { error: "User not found" };
+	await db.update(users).set({ active: !row.active }).where(eq(users.id, id));
+	await revalidate(getUsersQuery.key);
+	return { success: row.active ? "User deactivated." : "User reactivated." };
+}, "toggleUserActive");
+
+// ── Meeting drafts (Anarlog publisher) ─────────────────────────────
 
 export interface TranscriptBlock {
 	speaker: string;
