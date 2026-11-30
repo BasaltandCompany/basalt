@@ -50,6 +50,11 @@ export const issueStatus = pgEnum("issue_status", [
 	"canceled",
 ]);
 
+// Internal dashboard users — the issue-assignee vocabulary. Solo shop: one
+// human + the agents that work for it. issues.assignee stores the NAME (text)
+// so historical rows keep matching without a backfill.
+export const userKind = pgEnum("user_kind", ["human", "agent"]);
+
 // Linear-shaped vocab for the internal tracker; enumValues feeds the sync
 // whitelist validator and UI selects (single source of truth).
 export const ISSUE_STATUSES = issueStatus.enumValues;
@@ -771,6 +776,20 @@ export const issueComments = pgTable(
 	},
 	(t) => [index("idx_issue_comments_issue").on(t.issueId)],
 );
+
+// Internal users (registry kind "user") — who issues get assigned to.
+export const users = pgTable(
+	"users",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		// the string stored in issues.assignee — stable, human-readable
+		name: text("name").notNull().unique(),
+		kind: userKind("kind").notNull().default("human"),
+		active: boolean("active").notNull().default(true),
+		createdAt: timestamp("created_at").notNull().defaultNow(),
+	},
+);
+
 
 // ── Pull requests (GitHub App webhook mirror) ─────────────────────
 // Rows mirror GitHub PRs; githubId is the stable API id so webhook
@@ -1728,6 +1747,7 @@ export type Deliverable = typeof deliverables.$inferSelect;
 export type DeliverableUpdate = typeof deliverableUpdates.$inferSelect;
 export type Issue = typeof issues.$inferSelect;
 export type IssueComment = typeof issueComments.$inferSelect;
+export type User = typeof users.$inferSelect;
 export type Timer = typeof timer.$inferSelect;
 export type Quote = typeof quotes.$inferSelect;
 export type QuoteItem = typeof quoteItems.$inferSelect;

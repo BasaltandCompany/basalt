@@ -4,7 +4,7 @@ import { useAction, useParams, revalidate } from "@solidjs/router";
 
 import Layout from "~/components/Layout";
 import ConfirmButton from "~/components/ConfirmButton";
-import { createIssueCommentAction, deleteIssueAction, getIssueQuery } from "~/lib/admin-queries";
+import { createIssueCommentAction, deleteIssueAction, getIssueQuery, getUsersQuery } from "~/lib/admin-queries";
 import { getUserQuery } from "~/lib/queries";
 import { Button, Card } from "@basaltac/ui";
 import SelectField from "~/components/select-field";
@@ -38,6 +38,7 @@ const statusBadge: Record<string, string> = {
 export default function IssueDetail() {
 	const params = useParams();
 	const user = createMemo(() => getUserQuery(), { deferStream: true });
+	const users = createMemo(() => getUsersQuery(), { deferStream: true });
 	const issue = createMemo(() => getIssueQuery(params.id!), { deferStream: true });
 	const postComment = useAction(createIssueCommentAction);
 	const deleteIssue = useAction(deleteIssueAction);
@@ -213,15 +214,17 @@ export default function IssueDetail() {
 									</div>
 									<div class="form-group">
 										<label for="d_assignee">Assignee</label>
-										<input
-											type="text"
+										<SelectField
 											id="d_assignee"
-											value={i().assignee ?? ""}
-											placeholder="collin or agent:pi"
-											onBlur={(e) => {
-											const v = e.currentTarget.value.trim();
-											if (v !== (i().assignee ?? "")) handleEdit(one("assignee", v || null), "Issue assignee");
-											}}
+											aria-label="Assignee"
+											value={i().assignee ?? "unassigned"}
+											options={() => [
+												{ value: "unassigned", label: "Unassigned" },
+												...(users() ?? [])
+													.filter((u) => u.active || u.name === i().assignee)
+													.map((u) => ({ value: u.name, label: u.kind === "agent" ? `${u.name} (agent)` : u.name })),
+											]}
+											onChange={(v) => handleEdit(one("assignee", v === "unassigned" ? null : v), "Issue assignee")}
 										/>
 									</div>
 									<div class="form-group">
