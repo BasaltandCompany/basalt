@@ -8,6 +8,10 @@ import Layout from "~/components/Layout";
 import { getUserQuery } from "~/lib/queries";
 import {
 	getOutreachQuery,
+	getCompaniesQuery,
+	getPeopleQuery,
+	createPersonAction,
+	promoteProspectContactAction,
 	createOutreachAction,
 	setOutreachStageAction,
 	setOutreachIcpAction,
@@ -401,6 +405,7 @@ function BoardCard(props: {
 	const setVideo = useAction(setOutreachVideoAction);
 	const setNextAction = useAction(setOutreachNextActionAction);
 	const setContact = useAction(setOutreachContactAction);
+	const promote = useAction(promoteProspectContactAction);
 	const setCampaign = useAction(setProspectCampaignAction);
 	const [editing, setEditing] = createSignal(false);
 	const [error, setError] = createSignal("");
@@ -492,6 +497,21 @@ function BoardCard(props: {
 			label: "Stage change",
 		});
 	}
+	// one-click promote of the inline contact into the People system (idempotent)
+	async function makePerson() {
+		setError("");
+		const ok = await appConfirm({
+			title: `Make ${p().contactName ?? "this contact"} a person?`,
+			description: "Creates their profile and links/creates the company so the People tab can link them.",
+			confirmLabel: "Make person",
+		});
+		if (!ok) return;
+		const fd = new FormData();
+		fd.set("id", p().id);
+		const r = (await promote(fd)) as { error?: string } | undefined;
+		if (r?.error) setError(r.error);
+	}
+
 
 	// candidate review: the fit gate the connect automation checks
 	async function approveIcp() {
@@ -666,6 +686,13 @@ function BoardCard(props: {
 								<a href={`mailto:${p().email}`}>{p().email}</a>
 							</Show>
 						</p>
+					</Show>
+					<Show when={p().contactId} fallback={
+						<Show when={p().contactName && p().email}>
+							<Button variant="outline" size="sm" type="button" onClick={() => void makePerson()}>Make person</Button>
+						</Show>
+					}>
+						<span class="muted" style={{ "font-size": "12px" }}>person ✓</span>
 					</Show>
 					<Show when={p().email}>
 						<EmailSection prospect={p()} />
@@ -937,9 +964,130 @@ function TableTab(props: { rows: ProspectCard[] }) {
 	);
 }
 
+
+/** All people, one row per person — a company can hold many. Company cell
+ *  links to the CRM org; Outreach cell shows the prospect stage(s) they're
+ *  the contact for. Add/link/unlink edits reuse the people actions; deep
+ *  editing lives on the dossier page. */
+
+function PeopleTab() {
+	const people = createMemo(() => getPeopleQuery(), { deferStream: true });
+	const companies = createMemo(() => getCompaniesQuery(), { deferStream: true });
+	const createPerson = useAction(createPersonAction);
+	const [q, setQ] = createSignal("");
+	const list = () => {
+		const all = people() ?? [];
+		const t = q().trim().toLowerCase();
+		if (!t) return all;
+		return all.filter((m) =>
+			[m.name, m.email, ...m.companies.map((c) => c.name), ...m.prospects.map((pr) => pr.company)].some((v) =>
+				v?.toLowerCase().includes(t),
+			),
+		);
+	};
+	return (
+		<div>
+			<div style={{ display: "flex", gap: "8px", "align-items": "baseline", "margin-bottom": "8px" }}>
+				<input
+					type="search"
+					placeholder="Filter person, company, stage…"
+					value={q()}
+					onInput={(e) => setQ(e.currentTarget.value)}
+					style={{ "max-width": "340px", width: "100%" }}
+				/>
+				<span class="muted" style={{ "font-size": "12px" }}>
+					{list().length} of {(people() ?? []).length}
+				</span>
+				<span style={{ "margin-left": "auto" }}>
+					<CreateDialog
+						label="New person"
+						title="Add a person"
+						submitLabel="Add"
+						onSubmit={(fd) => createPerson(fd) as Promise<{ error?: string } | undefined>}
+					>
+						<div class="form-group">
+							<label for="new_person_name">Name</label>
+							<input type="text" id="new_person_name" name="name" required placeholder="Eric Brownell" />
+						</div>
+						<div class="form-group">
+							<label for="new_person_email">Email</label>
+							<input type="email" id="new_person_email" name="email" required spellcheck={false} />
+						</div>
+						<div class="form-group">
+							<label for="new_person_company">Company (optional)</label>
+							<select id="new_person_company" name="company_id">
+								<option value="">None</option>
+								<For each={companies() ?? []}>{(c) => <option value={c.id}>{c.name}</option>}</For>
+							</select>
+						</div>
+						<p class="muted" style={{ "font-size": "12px" }}>
+							No portal invite is sent — invite from the company page when they need portal access.
+						</p>
+					</CreateDialog>
+				</span>
+			</div>
+			<Show when={list().length} fallback={<p class="muted">No people yet. Add one, or promote a contact from the board.</p>}>
+				<div style={{ "overflow-x": "auto" }}>
+				<table class="table">
+					<thead>
+						<tr>
+							<th>Person</th>
+							<th>Company</th>
+							<th>Email</th>
+							<th>Outreach</th>
+						</tr>
+					</thead>
+					<tbody>
+						<For each={list()}>
+							{(m) => (
+								<tr>
+									<td style={{ "font-size": "13px" }}>
+										<a href={`/admin/contacts/${m.id}`}>{m.name}</a>
+									</td>
+									<td style={{ "font-size": "12px" }}>
+										<Show when={m.companies.length} fallback={<span class="muted">—</span>}>
+											<For each={m.companies}>
+												{(c, i) => (
+													<>
+														<Show when={i() > 0}> · </Show>
+														<a href={`/admin/companies/${c.id}`}>{c.name}</a>
+													</>
+												)}
+											</For>
+										</Show>
+									</td>
+									<td class="muted" style={{ "font-size": "12px" }}>
+										<a href={`mailto:${m.email}`}>{m.email}</a>
+									</td>
+									<td style={{ "font-size": "12px" }}>
+										<Show when={m.prospects.length} fallback={<span class="muted">—</span>}>
+											<For each={m.prospects}>
+												{(pr) => (
+													<div>
+													<Show when={pr.companyId} fallback={<span>{pr.company}</span>}>
+														<a href={`/admin/companies/${pr.companyId}`}>{pr.companyName ?? pr.company}</a>
+													</Show>
+														<span class="badge" style={{ "margin-left": "6px", color: "var(--muted-foreground)" }}>{stageLabel(pr.stage)}</span>
+													</div>
+												)}
+											</For>
+										</Show>
+									</td>
+								</tr>
+							)}
+						</For>
+					</tbody>
+				</table>
+				</div>
+			</Show>
+		</div>
+	);
+}
+
 const TABS = [
 	{ key: "due", label: "Due today" },
 	{ key: "table", label: "All companies" },
+	{ key: "people", label: "People" },
 	{ key: "board", label: "Funnel board" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
@@ -1069,6 +1217,9 @@ export default function AdminOutreach() {
 			</Show>
 			<Show when={tab() === "table"}>
 				<TableTab rows={all()} />
+			</Show>
+			<Show when={tab() === "people"}>
+				<PeopleTab />
 			</Show>
 			<Show when={tab() === "board"}>
 				<Board all={all()} dueIds={dueIds()} campaigns={outreach()?.campaigns ?? []} />
