@@ -22,7 +22,10 @@ function playableUrl(url: string): string | null {
 export default function WatchVideo() {
 	const params = useParams();
 	const [searchParams] = useSearchParams();
-	const video = createMemo(() => getTrackedVideo(params.id ?? ""));
+	// deferStream: hold the SSR flush until the lookup resolves — splitting the
+	// stream (shell first, fragment later) hits a Solid 2 hydration-claim race
+	// that half-hydrates or crashes the keyed <Match> tree (see /v page bug).
+	const video = createMemo(() => getTrackedVideo(params.id ?? ""), { deferStream: true });
 	const [copied, setCopied] = createSignal(false);
 	// plyr's types are CJS (export =); type the two things we use structurally.
 	type PlyrInstance = { destroy(): void };
