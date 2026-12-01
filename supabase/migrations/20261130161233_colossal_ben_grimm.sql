@@ -1,4 +1,8 @@
-CREATE TYPE "public"."user_kind" AS ENUM('human', 'agent');--> statement-breakpoint
+-- Enum has no IF NOT EXISTS in Postgres; prod snapshot drift already created
+-- user_kind, so replay must tolerate it (same guard style as 20260908213612).
+DO $$ BEGIN
+	CREATE TYPE "public"."user_kind" AS ENUM('human', 'agent');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "users" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"name" text NOT NULL,
