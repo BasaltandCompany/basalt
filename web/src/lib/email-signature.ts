@@ -23,13 +23,13 @@ export const SIGNATURES: Record<"full" | "plain", { html: string; plain: string 
 <img src="${siteUrl()}/logo-email.png" width="48" height="48" alt="Basalt" style="max-width:100%;margin:0.7em 0;display:block;width:48px;height:48px;border-radius:2px;" />
 <div style="font-family:Georgia,'Times New Roman',serif;font-size:14px;font-weight:bold;color:#111111;margin-top:12px;">Collin Pfeifer</div>
 <div style="font-size:12px;color:#6b6455;margin-top:3px;">Technology &middot; <a href="https://basalt.ac" style="color:#6b6455;text-decoration:underline;">Basalt &amp; Company</a></div>
-<div style="font-size:12px;color:#6b6455;margin-top:3px;">cpfeifer@basalt.ac &middot; (317) 995-5114</div>
+<div style="font-size:12px;color:#6b6455;margin-top:3px;">cpfeifer@basalt.ac &middot; (317) 995-5114 &middot; <a href="https://www.linkedin.com/in/collin-pfeifer/" style="color:#6b6455;text-decoration:underline;">LinkedIn</a></div>
 <hr style="border:none;border-top:1px solid #d8d2c4;margin:12px 0 10px;" />
 <div style="font-size:11px;color:#8a8375;line-height:1.5;max-width:480px;">${DISCLAIMER}</div>
 </td></tr>
 </table>
 </div>`,
-		plain: `-- \nCollin Pfeifer\nTechnology \u00b7 Basalt & Company\ncpfeifer@basalt.ac \u00b7 (317) 995-5114\n\n${DISCLAIMER}`,
+		plain: `-- \nCollin Pfeifer\nTechnology \u00b7 Basalt & Company\ncpfeifer@basalt.ac \u00b7 (317) 995-5114 \u00b7 linkedin.com/in/collin-pfeifer\n\n${DISCLAIMER}`,
 	},
 	plain: {
 		html: `<div style="margin-top:24px;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#6b6455;">Collin</div>`,
