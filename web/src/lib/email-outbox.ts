@@ -5,7 +5,7 @@
 // Every consumer here is server-side (API routes, scheduler, brain MCP);
 // "use server" stays on the previously-marked fns as a tripwire — a future
 // client import gets RPC stubs instead of a db-in-browser crash.
-import { and, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "~/db";
 import { emailMessages, emailOutbox, emailThreads, type EmailMessage, type EmailThread } from "~/db/schema";
 import { buildReplyQuote, getPrimaryAccount, resolveFooter, threadWithMessages, sendGmail } from "~/lib/gmail";
@@ -97,7 +97,7 @@ async function loadAttachments(list: OutboxAttachment[]): Promise<MimeAttachment
 
 export type SendResult =
 	| { ok: true; gmailMessageId: string; thread: EmailThread | null; message: EmailMessage | null }
-	| { ok: false; error: string }
+	| { ok: false; error: string; skipped?: true }
 	| { ok: false; blocked: "voice_lint"; violations: LintViolation[] };
 
 /**
@@ -114,6 +114,7 @@ export async function scheduleOutboxDraft(
 	const [row] = await db.select().from(emailOutbox).where(eq(emailOutbox.id, outboxId));
 	if (!row) return { ok: false, error: "draft not found" };
 	if (row.status === "sent") return { ok: false, error: "already sent" };
+	if (row.status === "sending") return { ok: false, error: "currently sending — wait for it to finish" };
 	if (Number.isNaN(when.getTime())) return { ok: false, error: "invalid sendAt" };
 
 	const body = opts.body ?? row.body;
@@ -173,6 +174,11 @@ export async function sendOutboxInner(
 	if (row.gmailMessageId && row.status !== "sent") {
 		return { ok: false, error: "Gmail already accepted this send (stored id) but the local row never settled — reconcile in the dashboard, do not resend" };
 	}
+	// Atomic send claim (TLA+ EmailOutbox.tla fix): flip draft/failed -> sending
+	// in one conditional UPDATE. Only the writer that wins this claim proceeds
+	// to sendGmail, so a double-clicked Send or a manual send racing the
+	// scheduler tick can never deliver the same email twice. The row re-check
+	// happens under the row lock: the losing claimer matches zero rows.
 	// attachment budget: refusing here keeps a too-big send out of Gmail's reject path
 	if (row.attachments.reduce((s, a) => s + a.size, 0) > MAX_TOTAL_BYTES) {
 		return { ok: false, error: `attachments total ${(row.attachments.reduce((s, a) => s + a.size, 0) / 1048576).toFixed(1)}MB — Gmail rejects sends over 25MB` };
@@ -220,6 +226,27 @@ export async function sendOutboxInner(
 	const footer = resolveFooter(sig, row.signatureText);
 	const deliveredBody = footer ? `${body}\n\n${footer.plain}` : body;
 
+	// claim: draft/failed -> sending, re-checked atomically under the row lock.
+	// The token marks ownership: the sent/failed writes below only land while
+	// it still matches, so a stale-reclaimed send can never settle over a
+	// newer claim (TLA+ EmailOutbox.tla fix). Losers get skipped=true so the
+	// scheduler leaves the winner's row alone.
+	const dispatchToken = crypto.randomUUID();
+	const claimed = await db
+		.update(emailOutbox)
+		.set({ status: "sending", error: null, dispatchToken })
+		.where(
+			and(
+				eq(emailOutbox.id, outboxId),
+				inArray(emailOutbox.status, ["draft", "failed"]),
+				isNull(emailOutbox.gmailMessageId),
+			),
+		)
+		.returning({ id: emailOutbox.id });
+	if (claimed.length === 0) {
+		return { ok: false, error: "send already in flight or draft already sent", skipped: true };
+	}
+
 	try {
 		// a missing/corrupt attachment file fails the send — never deliver the
 		// email without what it promises (the row lands as failed, retryable)
@@ -240,7 +267,7 @@ export async function sendOutboxInner(
 		// best-effort mirror repair: a failure must never flip a delivered
 		// email into a retryable "failed" row (F14).
 		try {
-			await db.update(emailOutbox).set({ status: "sent", body, gmailMessageId }).where(eq(emailOutbox.id, outboxId));
+			await db.update(emailOutbox).set({ status: "sent", body, gmailMessageId }).where(and(eq(emailOutbox.id, outboxId), eq(emailOutbox.dispatchToken, dispatchToken)));
 		} catch (persistErr) {
 			console.error(`[email-outbox] delivered but couldn't mark ${outboxId} sent:`, persistErr);
 			return { ok: true, gmailMessageId, thread: null, message: null };
@@ -324,7 +351,10 @@ export async function sendOutboxInner(
 		return { ok: true, gmailMessageId, thread: sentThread, message: sentMessage };
 	} catch (e) {
 		const error = e instanceof Error ? e.message : String(e);
-		await db.update(emailOutbox).set({ status: "failed", error }).where(eq(emailOutbox.id, outboxId));
+		await db
+			.update(emailOutbox)
+			.set({ status: "failed", error })
+			.where(and(eq(emailOutbox.id, outboxId), eq(emailOutbox.dispatchToken, dispatchToken)));
 		return { ok: false, error };
 	}
 }
