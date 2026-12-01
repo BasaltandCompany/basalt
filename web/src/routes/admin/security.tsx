@@ -1,0 +1,180 @@
+import { Title } from "@solidjs/meta";
+import { createMemo, createSignal } from "solid-js";
+import { useAction } from "@solidjs/router";
+import { For, Show, Loading, createMemo as memo } from "solid-js";
+import Layout from "~/components/Layout";
+import { getUserQuery } from "~/lib/queries";
+import { getSecurityFindingsQuery, updateSecurityFindingStatusAction, createFixRequestAction } from "~/lib/admin-queries";
+import { Button, Card } from "@basaltac/ui";
+
+/** Weekly security audit — every deduped finding from the scan workflow,
+ *  grouped by company, severity-first. Human decisions (accepted /
+ *  false-positive) survive future scans; repo-scoped findings can open a
+ *  fix PR with one click. */
+export default function AdminSecurity() {
+	const user = createMemo(() => getUserQuery(), { deferStream: true });
+	const data = createMemo(() => getSecurityFindingsQuery(), { deferStream: true });
+	const setStatus = useAction(updateSecurityFindingStatusAction);
+	const fix = useAction(createFixRequestAction);
+	// company filter — "all" or a company id
+	const [company, setCompany] = createSignal("all");
+
+	const companies = memo(() => {
+		const seen = new Map<string, string>();
+		for (const r of data()?.findings ?? []) if (r.companyName && r.finding.companyId) seen.set(r.finding.companyId, r.companyName);
+		return [...seen.entries()].map(([id, name]) => ({ id, name }));
+	});
+
+	const visible = memo(() => {
+		const rows = data()?.findings ?? [];
+		return company() === "all" ? rows : rows.filter((r) => r.finding.companyId === company());
+	});
+
+	const SEV_ICON: Record<string, string> = { critical: "🔴", high: "🟠", medium: "🟡", low: "🟢", info: "⚪" };
+
+	async function submitStatus(findingId: string, status: string) {
+		const fd = new FormData();
+		fd.set("finding_id", findingId);
+		fd.set("status", status);
+		return setStatus(fd);
+	}
+
+	async function submitFix(findingId: string) {
+		const fd = new FormData();
+		fd.set("finding_id", findingId);
+		return fix(fd);
+	}
+
+	return (
+		<Layout user={user()}>
+			<Title>Security — Basalt</Title>
+			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", gap: "16px", "margin-bottom": "32px", "flex-wrap": "wrap" }}>
+				<div>
+					<h1 class="page-title">Security</h1>
+					<p class="page-subtitle" style={{ "margin-bottom": "0" }}>
+						Weekly audit findings across all client repos, sites, and infra.
+						KEV = actively exploited in the wild — treat as critical.
+					</p>
+				</div>
+				<select value={company()} onChange={(e) => setCompany(e.currentTarget.value)} style={{ "font-size": "13px", padding: "6px 10px" }} aria-label="Filter by company">
+					<option value="all">All companies</option>
+					<For each={companies()}>{(c) => <option value={c.id}>{c.name}</option>}</For>
+				</select>
+			</div>
+
+			<Loading fallback={<p class="muted">Loading…</p>}>
+				<Show
+					when={visible().length}
+					fallback={
+						<p class="muted">
+							No findings yet — the weekly workflow (Mondays 13:00 UTC) POSTs each
+							client's scan results here. Trigger one from Actions → weekly-security-report.
+						</p>
+					}
+				>
+					<div style={{ display: "flex", "flex-direction": "column", gap: "8px" }}>
+						<For each={visible()}>
+							{(row) => (
+								<Card style={{ padding: "14px 20px", display: "flex", "flex-direction": "column", gap: "8px" }}>
+									<div style={{ display: "flex", "align-items": "center", gap: "10px", "flex-wrap": "wrap" }}>
+										<span>{SEV_ICON[row.finding.severity] ?? "⚪"}</span>
+										<strong style={{ "font-size": "14px" }}>{row.finding.title}</strong>
+										<Show when={row.finding.kev}>
+											<span class="badge">KEV — actively exploited</span>
+										</Show>
+										<span class="badge">{row.finding.tool}</span>
+										<span class="badge">{row.finding.severity}</span>
+										<Show when={row.companyName}>
+											<span class="muted" style={{ "font-size": "13px" }}>{row.companyName}</span>
+										</Show>
+										<span class="muted" style={{ "font-size": "12px", "margin-left": "auto" }}>
+											{row.finding.where} · seen {new Date(row.finding.lastSeenAt).toLocaleDateString()}
+										</span>
+									</div>
+									<details>
+										<summary style={{ cursor: "pointer", "font-size": "13px" }} class="muted">
+											What this is and how to fix it
+										</summary>
+										<div style={{ "font-size": "13px", "white-space": "pre-wrap", "margin-top": "8px", display: "flex", "flex-direction": "column", gap: "8px" }}>
+											<Show when={row.finding.detail}>
+												<p style={{ margin: 0 }}>{row.finding.detail}</p>
+											</Show>
+											<Show when={row.finding.fixText}>
+												<div>
+													<p class="muted" style={{ margin: "0 0 4px", "font-size": "12px" }}>FIX</p>
+													<pre class="mono" style={{ margin: 0, "white-space": "pre-wrap", background: "rgba(128,128,128,0.08)", padding: "8px 12px", "border-radius": "6px", "font-size": "12px" }}>{row.finding.fixText}</pre>
+												</div>
+											</Show>
+										</div>
+									</details>
+									<div style={{ display: "flex", gap: "8px", "align-items": "center", "flex-wrap": "wrap" }}>
+										<select
+											value={row.finding.status}
+											onChange={(e) => submitStatus(row.finding.id, e.currentTarget.value)}
+											style={{ "font-size": "13px", padding: "4px 8px" }}
+											aria-label={`Status for ${row.finding.title}`}
+										>
+											<For each={data()!.statuses}>
+												{(s) => <option value={s}>{s === "new" ? "new this week" : s === "false_positive" ? "false positive" : s}</option>}
+											</For>
+										</select>
+										<Show when={row.finding.prUrl}>
+											<a href={row.finding.prUrl!} target="_blank" rel="noreferrer" class="mono" style={{ "font-size": "12px" }}>
+												fix PR →
+											</a>
+										</Show>
+										<Button size="sm" onClick={() => submitFix(row.finding.id)} style={{ "margin-left": "auto" }}>
+											Open fix PR
+										</Button>
+									</div>
+								</Card>
+							)}
+						</For>
+					</div>
+				</Show>
+			</Loading>
+
+			<Show when={data()?.reports.length}>
+				<div class="section-heading" style={{ "margin-top": "32px" }}>Latest client reports</div>
+				<div style={{ display: "flex", "flex-direction": "column", gap: "8px" }}>
+					<For each={data()!.reports}>
+						{(r) => (
+							<Card style={{ padding: "12px 20px", display: "flex", "align-items": "center", gap: "12px", "flex-wrap": "wrap" }}>
+								<strong style={{ "font-size": "13px" }}>{r.companyName}</strong>
+								<span class="muted" style={{ "font-size": "12px" }}>{r.report.weekOf}</span>
+								<Show when={r.report.verdict}>
+									<span class="muted" style={{ "font-size": "12px" }}>{r.report.verdict}</span>
+								</Show>
+								<span style={{ "margin-left": "auto", display: "flex", gap: "12px", "font-size": "12px" }}>
+												<a href={`/api/security-report?path=${encodeURIComponent(r.report.htmlPath)}`}>HTML</a>
+												<a href={`/api/security-report?path=${encodeURIComponent(r.report.pdfPath)}&download=1`}>PDF</a>
+								</span>
+							</Card>
+						)}
+					</For>
+				</div>
+			</Show>
+
+			<Show when={data()?.fixRequests.length}>
+				<div class="section-heading" style={{ "margin-top": "32px" }}>Recent fix PRs</div>
+				<div style={{ display: "flex", "flex-direction": "column", gap: "8px" }}>
+					<For each={data()!.fixRequests}>
+						{(j) => (
+							<Card style={{ padding: "12px 20px", display: "flex", "align-items": "center", gap: "12px", "flex-wrap": "wrap" }}>
+								<span class="mono" style={{ "font-weight": "600", "font-size": "13px" }}>{j.repo}</span>
+								<span class="badge">{j.status}</span>
+								<Show when={j.prUrl}>
+									<a href={j.prUrl!} target="_blank" rel="noreferrer" style={{ "font-size": "12px" }}>view PR →</a>
+								</Show>
+								<Show when={j.error}>
+									<span class="muted" style={{ "font-size": "12px" }}>{j.error}</span>
+								</Show>
+								<span class="muted" style={{ "font-size": "12px", "margin-left": "auto" }}>{new Date(j.createdAt).toLocaleString()}</span>
+							</Card>
+						)}
+					</For>
+				</div>
+			</Show>
+		</Layout>
+	);
+}

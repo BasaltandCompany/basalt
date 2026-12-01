@@ -36,9 +36,21 @@ COPY --from=builder /app/web/node_modules ./web/node_modules
 COPY --from=builder /app/web/dist ./web/dist
 COPY --from=builder /app/packages/ui ./packages/ui
 
-EXPOSE 3000
 # web/scripts holds bun-server.ts (the production entry) and prerender.ts
 COPY --from=builder /app/web/scripts ./web/scripts
+
+# pi (headless review brain for the reviewer lanes): installed in a node
+# stage exactly like the proven basalt-reviewer image, then the binary +
+# runtime copied over. Its minimal agent dir (OpenCode Zen provider, key
+# from env at runtime) is baked in from sandbox/pi-config.
+FROM node:24-bookworm-slim AS pi
+RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent
+
+COPY --from=pi /usr/local/bin/node /usr/local/bin/node
+COPY --from=pi /usr/local/bin/pi /usr/local/bin/pi
+COPY --from=pi /usr/local/lib/node_modules/@earendil-works/pi-coding-agent /usr/local/lib/node_modules/@earendil-works/pi-coding-agent
+COPY --from=builder /app/sandbox/pi-config ./sandbox/pi-config
+ENV PI_CODING_AGENT_DIR=/app/sandbox/pi-config
 
 EXPOSE 3000
 ENV HOST=0.0.0.0 PORT=3000 NODE_ENV=production

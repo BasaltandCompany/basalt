@@ -1,0 +1,109 @@
+import type { APIEvent } from "filesystem-routing/api";
+import { isBotAuthor, type CheckSuiteEvent, type InstallationEvent, type IssueCommentEvent, type PullRequestEvent, verifySignature } from "~/lib/reviewer/github";
+import { reviewerDeps } from "~/lib/reviewer/deps";
+import { deleteInstallation, upsertInstallation } from "~/lib/reviewer/ledger";
+import { runFastLane } from "~/lib/reviewer/review";
+import { markStopped1h, maybeFixConflict, runFixLane } from "~/lib/reviewer/steward";
+import { runDeepLane, stopFixFor } from "~/lib/reviewer/sandbox";
+import { getAuthedClient } from "~/lib/session";
+
+// Basalt Reviewer GitHub App webhook (moved from BasaltandCompany/reviewer —
+// the Fly app is gone; this is the only receiver now). Setup: webhook URL
+// <host>/api/reviewer/webhook, secret in REVIEWER_WEBHOOK_SECRET, events:
+// pull_request, issue_comment, installation, check_suite.
+// Setup URL ("Redirect after install"): <host>/api/reviewer/install
+function json(body: unknown, status = 200) {
+	return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+export const POST = async (event: APIEvent) => {
+	const d = (() => {
+		try {
+			return reviewerDeps();
+		} catch (e) {
+			console.error("[reviewer-webhook] not configured:", e);
+			return null;
+		}
+	})();
+	if (!d) return json({ error: "Not configured" }, 503);
+	const env = d.env;
+	const raw = await event.request.text();
+	if (!verifySignature(env.webhookSecret, raw, event.request.headers.get("x-hub-signature-256"))) {
+		return json({ error: "Unauthorized" }, 401);
+	}
+	let payload: unknown;
+	try {
+		payload = JSON.parse(raw);
+	} catch {
+		return json({ error: "Bad JSON" }, 400);
+	}
+	const eventName = event.request.headers.get("x-github-event");
+
+	if (eventName === "installation") {
+		const p = payload as InstallationEvent;
+		if (p.action === "created") await upsertInstallation(p.installation.id, p.installation.account?.login ?? "");
+		else if (p.action === "deleted") await deleteInstallation(p.installation.id);
+		return json({ ok: true });
+	}
+
+	if (eventName === "pull_request") {
+		const p = payload as PullRequestEvent;
+		if (["opened", "reopened", "synchronize"].includes(p.action)) {
+			void runFastLane(d, p).catch((err) => console.error("[fast]", err));
+			if (p.action === "synchronize") void maybeFixConflict(d, p).catch((err) => console.error("[steward]", err));
+		}
+		return json({ ok: true, queued: ["opened", "reopened", "synchronize"].includes(p.action) });
+	}
+
+	if (eventName === "check_suite") {
+		const p = payload as CheckSuiteEvent;
+		const failed = p.action === "completed" && (p.check_suite.conclusion === "failure" || p.check_suite.conclusion === "timed_out");
+		const installationId = p.installation?.id;
+		if (failed && installationId) {
+			for (const pr of p.check_suite.pull_requests ?? []) {
+				void runFixLane(d, { installationId, repo: p.repository.full_name, prNumber: pr.number, trigger: "checks" }).catch((err) => console.error("[steward]", err));
+			}
+		}
+		return json({ ok: true });
+	}
+
+	if (eventName === "issue_comment") {
+		const p = payload as IssueCommentEvent;
+		const body = p.comment.body.trimStart();
+		const bot = isBotAuthor(p.comment.user?.login); // the bot's own comments never trigger lanes
+		if (p.action === "created" && p.issue.pull_request && !bot) {
+			const repo = p.repository.full_name;
+			const prNumber = p.issue.number;
+			const installationId = p.installation?.id;
+			if (body.startsWith("/review")) {
+				void runDeepLane(d, p).catch((err) => console.error("[deep]", err));
+				return json({ ok: true, queued: true });
+			}
+			if (body.startsWith("/ship")) {
+				// the loop demo: deep review → (if problems) one fix → approvals
+				void runDeepLane(d, p, { chainFix: true }).catch((err) => console.error("[deep]", err));
+				return json({ ok: true, queued: true });
+			}
+			if (body.startsWith("/fix") || /^@basalt stop\b/i.test(body)) {
+				const stop = /^@basalt stop\b/i.test(body) || /^\/fix\s+stop\b/i.test(body);
+				const instruction = stop ? null : body.replace(/^\/fix\b\s*/, "").trim() || null;
+				void (async () => {
+					if (!installationId) return;
+					const token = await d.gh.installToken(installationId);
+					if (!stop && p.comment.user?.login && !(await d.gh.hasWriteAccess(repo, p.comment.user.login, token))) return; // no push rights, no lane
+					if (stop) {
+						const stopped = stopFixFor(repo, prNumber);
+						markStopped1h(repo, prNumber);
+						if (stopped) await d.gh.comment(repo, prNumber, "🪨 Basalt steward stepping back — the in-flight fix will not push.", token);
+						return;
+					}
+					await runFixLane(d, { installationId, repo, prNumber, trigger: "manual", instruction });
+				})().catch((err) => console.error("[steward]", err));
+				return json({ ok: true, queued: true });
+			}
+		}
+		return json({ ok: true, ignored: true });
+	}
+
+	return json({ ok: true, ignored: true });
+};
