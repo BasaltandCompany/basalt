@@ -1,16 +1,16 @@
 import { Title } from "@solidjs/meta";
+import { Show, Errored, Loading } from "solid-js";
 import "./app.css";
-import { Errored, Loading } from "solid-js";
 import { httpStatus, isServer } from "@solidjs/web";
+import { waking } from "~/lib/wake-retry";
 import { paths, Router } from "./router";
 
-// Stale-bundle recovery: after a deploy the cached page still references old
-// chunk hashes, so the first SPA navigation to a route whose chunk isn't in
-// memory dies to a dynamic-import failure ("Uncaught Client Exception" in the
-// desktop webview). One silent reload picks up the fresh deploy. The 30s
-// guard keeps a genuine broken chunk from reload-looping — after it, the
-// fallback shows and the next user click may retry the reload.
-const CHUNK_FAIL = /dynamically imported module|module script failed|Importing a module/i;
+// Transient-failure recovery: the desktop webview (and any long-lived tab)
+// hits client errors a reload fixes — a deploy swapped the chunk hashes under
+// a running session, or the Fly machine was cold when a request fired and
+// returned a 502. One silent reload on ANY boundary error; the 30s guard
+// keeps a genuine bug from reload-looping — after it, the fallback shows with
+// the actual error message.
 function hardReloadOnce(): boolean {
 	if (isServer) return false;
 	try {
@@ -50,17 +50,29 @@ if (!isServer) {
 
 export default function App() {
 	return (
-		<Errored
+		<>
+			{/* Retry-in-flight pill — cold-server retries can take a few seconds; */}
+			{/* without it the app just looks frozen. */}
+			<Show when={waking()}>
+				<div
+					style="position:fixed;top:12px;right:12px;z-index:9999;padding:6px 12px;border-radius:6px;background:#1a1a1a;color:#eee;font-size:13px;opacity:0.9;box-shadow:0 2px 8px rgb(0 0 0 / 0.3)"
+				>
+					Server waking…
+				</div>
+			</Show>
+			<Errored
 			fallback={(error) => {
 				console.error(error());
 				httpStatus(500);
 				const e = error() as Error | null;
-				if (!isServer && e instanceof Error && CHUNK_FAIL.test(e.message) && hardReloadOnce()) {
-					location.reload();
-				}
+				if (!isServer && hardReloadOnce()) location.reload();
 				return (
 					<span style="font-size:1.5em;text-align:center;position:fixed;left:0;bottom:55%;width:100%">
 						{isServer ? "500 | Internal Server Error" : "Error | Uncaught Client Exception"}
+						{!isServer && e?.message ? (
+							// The desktop app has no devtools — the message is the diagnosis.
+							<span style={{ display: "block", "font-size": "0.5em", opacity: 0.7 }}>{e.message}</span>
+						) : null}
 					</span>
 				);
 			}}
@@ -73,6 +85,7 @@ export default function App() {
 					</>
 				)}
 			</Router>
-		</Errored>
+			</Errored>
+		</>
 	);
 }
