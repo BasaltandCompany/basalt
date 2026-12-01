@@ -1,4 +1,4 @@
-DROP INDEX "idx_quote_signatures_quote";--> statement-breakpoint
+DROP INDEX IF EXISTS "idx_quote_signatures_quote";--> statement-breakpoint
 ALTER TABLE "docs" ADD COLUMN IF NOT EXISTS "dispatch_token" text;--> statement-breakpoint
 ALTER TABLE "email_outbox" ADD COLUMN IF NOT EXISTS "dispatch_token" text;--> statement-breakpoint
 -- Backfill: prod accumulated duplicate stale 'running' cycle rows while the
