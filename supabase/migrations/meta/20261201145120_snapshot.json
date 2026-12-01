@@ -1,6 +1,6 @@
 {
-  "id": "bf127e43-7650-436c-b92c-2c941ab382c3",
-  "prevId": "2351340e-e08e-45ea-ad4d-c8cc4bdc755b",
+  "id": "59a31fc1-f996-4610-b074-319017437837",
+  "prevId": "9542c09c-7901-4bd1-b526-f712a7be2587",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -472,6 +472,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "brain_jobs_one_running_cycle": {
+          "name": "brain_jobs_one_running_cycle",
+          "columns": [
+            {
+              "expression": "phase",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "phase = 'cycle' and status = 'running'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -2150,6 +2166,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "dispatch_token": {
+          "name": "dispatch_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "chat_uuid": {
           "name": "chat_uuid",
           "type": "text",
@@ -2624,6 +2646,12 @@
         },
         "gmail_message_id": {
           "name": "gmail_message_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "dispatch_token": {
+          "name": "dispatch_token",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -4174,18 +4202,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "sequence_template_id": {
-          "name": "sequence_template_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sequence_step": {
-          "name": "sequence_step",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -4266,19 +4282,6 @@
           "tableTo": "companies",
           "columnsFrom": [
             "company_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "outreach_prospects_sequence_template_id_sequence_templates_id_fk": {
-          "name": "outreach_prospects_sequence_template_id_sequence_templates_id_fk",
-          "tableFrom": "outreach_prospects",
-          "tableTo": "sequence_templates",
-          "columnsFrom": [
-            "sequence_template_id"
           ],
           "columnsTo": [
             "id"
@@ -4782,17 +4785,23 @@
         }
       },
       "indexes": {
-        "idx_quote_signatures_quote": {
-          "name": "idx_quote_signatures_quote",
+        "quote_signatures_quote_member_key": {
+          "name": "quote_signatures_quote_member_key",
           "columns": [
             {
               "expression": "quote_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "member_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
-          "isUnique": false,
+          "isUnique": true,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -5740,67 +5749,6 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.sequence_templates": {
-      "name": "sequence_templates",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "description": {
-          "name": "description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "steps": {
-          "name": "steps",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "sequence_templates_name_unique": {
-          "name": "sequence_templates_name_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "name"
-          ]
-        }
-      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

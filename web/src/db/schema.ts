@@ -682,7 +682,7 @@ export const quoteSignatures = pgTable(
 		userAgent: text("user_agent"),
 		createdAt: timestamp("created_at").notNull().defaultNow(),
 	},
-	(t) => [index("idx_quote_signatures_quote").on(t.quoteId)],
+	(t) => [uniqueIndex("quote_signatures_quote_member_key").on(t.quoteId, t.memberId)],
 );
 
 // ── API Keys (per member — grants access to all their companies' projects) ─
@@ -1048,6 +1048,10 @@ export const docs = pgTable(
 		scheduledFor: timestamp("scheduled_for", { withTimezone: true }),
 		publishedAt: timestamp("published_at", { withTimezone: true }),
 		publishError: text("publish_error"),
+		// token stamped by the publish scheduler at claim time — completion/failure
+		// writes only land while this still matches, so a stale-reclaimed or
+		// re-scheduled doc can't be overwritten by a dead dispatch (see tick())
+		dispatchToken: text("dispatch_token"),
 		chatUuid: text("chat_uuid"),
 		// set = publicly viewable at /share/<token>
 		shareToken: text("share_token").unique(),
@@ -1383,7 +1387,12 @@ export const brainJobs = pgTable(
 			.defaultNow()
 			.$onUpdate(() => new Date()),
 	},
-	(t) => [index("idx_brain_jobs_phase_status").on(t.phase, t.status)],
+	(t) => [
+		index("idx_brain_jobs_phase_status").on(t.phase, t.status),
+		// one running brain cycle at a time — a second startCycle insert hits this
+		// and returns the existing job's id instead (idempotent start)
+		uniqueIndex("brain_jobs_one_running_cycle").on(t.phase).where(sql`phase = 'cycle' and status = 'running'`),
+	],
 );
 
 // cycle cursors + key/value state (mirrors gbrain's config + ingest_log)
@@ -1486,6 +1495,10 @@ export const emailOutbox = pgTable(
 		// set + status=draft = scheduled send — ticker fires via sendOutboxDraft
 		sendAt: timestamp("send_at", { withTimezone: true }),
 		gmailMessageId: text("gmail_message_id"),
+		// token stamped by sendOutboxInner's atomic claim — the sent/failed
+		// writes only land while it still matches, so a stale-reclaimed send
+		// can never settle over a newer claim (same pattern as docs)
+		dispatchToken: text("dispatch_token"),
 		error: text("error"),
 		// campaign linkage: every campaign send is a real outbox row pointing at
 		// its campaign_companies row — stats and reply detection join through here

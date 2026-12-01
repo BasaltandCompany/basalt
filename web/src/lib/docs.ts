@@ -168,20 +168,25 @@ export async function setDocAppendix(id: string, channel: "email" | "web", conte
 }
 
 /** Queue a doc for the scheduler. Any status is allowed — rescheduling a
- *  failed or already-published doc is a normal correction. channel replaces
- *  the stored publishChannel only when provided (undefined = keep). */
+ *  failed or already-published doc is a normal correction — except
+ *  "publishing": the scheduler owns that row, and a reschedule mid-dispatch
+ *  would race the completion write (TLA+ DocPublish.tla fix). channel
+ *  replaces the stored publishChannel only when provided (undefined = keep). */
 export async function scheduleDoc(
 	id: string,
 	when: Date,
 	firstComment?: string | null,
 	channel?: "email+web" | "web",
 ) {
+	const [doc] = await db.select({ status: docs.status }).from(docs).where(eq(docs.id, id));
+	if (doc?.status === "publishing") throw new Error("doc is publishing right now — wait for the scheduler to finish");
 	await db
 		.update(docs)
 		.set({
 			status: "scheduled",
 			scheduledFor: when,
 			publishError: null,
+			dispatchToken: null,
 			...(firstComment !== undefined ? { firstComment: firstComment?.trim() || null } : {}),
 			...(channel !== undefined ? { publishChannel: channel } : {}),
 		})
@@ -199,6 +204,8 @@ export async function republishWebDoc(id: string, markdown: string) {
 }
 
 export async function unscheduleDoc(id: string) {
+	const [doc] = await db.select({ status: docs.status }).from(docs).where(eq(docs.id, id));
+	if (doc?.status === "publishing") throw new Error("doc is publishing right now — wait for the scheduler to finish");
 	await db.update(docs).set({ status: "final", scheduledFor: null }).where(eq(docs.id, id));
 }
 
