@@ -10,6 +10,7 @@ import {
 import { usd } from "~/lib/value";
 import { Button, Card } from "@basaltac/ui";
 import type { DeliverableStatus } from "~/db/schema";
+import { projectProgress } from "~/lib/project-progress";
 
 const statusBadge: Record<DeliverableStatus, string> = {
 	planned: "badge-paused",
@@ -67,23 +68,38 @@ export default function PortalHome() {
 							<div class="section-heading">Projects</div>
 							<div style={{ display: "flex", "flex-direction": "column", gap: "12px" }}>
 								<For each={d().projects} fallback={<Card class="empty">No projects yet.</Card>}>
-										{(proj) => (
-												<a href={`/portal/projects/${proj.id}`} style={{ "text-decoration": "none", color: "inherit", display: "block" }}>
-												<Card style={{ padding: "20px" }}>
-													<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center" }}>
-														<div>
-															<span style={{ "font-size": "15px", "font-weight": "500" }}>{proj.name}</span>
-															<span class="muted" style={{ "font-size": "13px", "margin-left": "8px" }}>{proj.companyName}</span>
-														</div>
-														<span style={{ "text-transform": "capitalize", "font-size": "13px" }} class="muted">
-															{proj.engagementType === "project"
-																? `$${(proj.fixedPrice ?? 0).toLocaleString()} fixed`
-																: `$${proj.hourlyRate}/hr`}
-														</span>
+								{(proj) => {
+									const p = projectProgress(
+										d().deliverables.filter((x) => x.projectId === proj.id),
+									);
+									return (
+										<a href={`/portal/projects/${proj.id}`} style={{ "text-decoration": "none", color: "inherit", display: "block" }}>
+											<Card style={{ padding: "20px" }}>
+											<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center" }}>
+												<div>
+													<span style={{ "font-size": "15px", "font-weight": "500" }}>{proj.name}</span>
+													<span class="muted" style={{ "font-size": "13px", "margin-left": "8px" }}>{proj.companyName}</span>
+												</div>
+												<span style={{ "text-transform": "capitalize", "font-size": "13px" }} class="muted">
+													{proj.engagementType === "project"
+														? `$${(proj.fixedPrice ?? 0).toLocaleString()} fixed`
+														: `$${proj.hourlyRate}/hr`}
+												</span>
+											</div>
+											<Show when={p.total > 0}>
+												<div style={{ "margin-top": "12px", display: "flex", "align-items": "center", gap: "10px" }}>
+													<div style={{ flex: "1", height: "4px", background: "rgba(128,128,128,0.2)", "border-radius": "2px", overflow: "hidden" }}>
+														<div style={{ height: "100%", width: `${p.percent}%`, background: "rgba(188,156,92,1)" }} />
 													</div>
-												</Card>
-												</a>
-										)}
+													<span class="muted" style={{ "font-size": "11px", "white-space": "nowrap" }}>
+														{p.completed}/{p.total} · {p.percent}%
+													</span>
+												</div>
+											</Show>
+											</Card>
+										</a>
+									);
+								}}
 								</For>
 							</div>
 						</div>

@@ -30,6 +30,7 @@ import {
 } from "~/db/schema";
 import type { DocumentType, QuoteStatus } from "~/db/schema";
 import { computeQuoteTotals, composeQuoteMarkdown } from "~/lib/quotes";
+import { acceptanceImportNote, importQuoteDeliverables } from "~/lib/quote-import";
 import { marked } from "marked";
 import { sql, asc } from "drizzle-orm";
 import { grossSavedForCompany, grossSavedForTool, cumulativeSavingsSeries } from "~/lib/value";
@@ -341,6 +342,31 @@ export const getClientProjectQuery = query(async (projectId: string) => {
 			: Promise.resolve([] as { deliverableId: string | null; hours: number }[]),
 	]);
 
+	// One pane of glass: everything else client-visible about this project.
+	// Scope rides on projectId (the project itself is already member-scoped).
+	const [relatedQuotes, projectInvoices, projectDocs, projectUpdateRows] = await Promise.all([
+		db
+			.select({ id: quotes.id, title: quotes.title, status: quotes.status, updatedAt: quotes.updatedAt })
+			.from(quotes)
+			.where(and(eq(quotes.projectId, projectId), ne(quotes.status, "draft")))
+			.orderBy(desc(quotes.updatedAt)),
+		db
+			.select({ id: invoices.id, number: invoices.number, amount: invoices.amount, status: invoices.status, dueDate: invoices.dueDate })
+			.from(invoices)
+			.where(eq(invoices.projectId, projectId))
+			.orderBy(desc(invoices.createdAt)),
+		db
+			.select({ id: documents.id, title: documents.title, type: documents.type, url: documents.url })
+			.from(documents)
+			.where(and(eq(documents.projectId, projectId), eq(documents.visibility, "client")))
+			.orderBy(desc(documents.createdAt)),
+		db
+			.select({ id: projectUpdates.id, title: projectUpdates.title, body: projectUpdates.body, createdAt: projectUpdates.createdAt })
+			.from(projectUpdates)
+			.where(eq(projectUpdates.projectId, projectId))
+			.orderBy(desc(projectUpdates.createdAt)),
+	]);
+
 	const updatesByDeliverable = new Map<string, (typeof deliverableUpdates.$inferSelect)[]>();
 	for (const u of updates) {
 		const arr = updatesByDeliverable.get(u.deliverableId) ?? [];
@@ -360,6 +386,10 @@ export const getClientProjectQuery = query(async (projectId: string) => {
 			updates: updatesByDeliverable.get(d.id) ?? [],
 			hours: hoursByDeliverable.get(d.id) ?? 0,
 		})),
+		quotes: relatedQuotes,
+		invoices: projectInvoices,
+		documents: projectDocs,
+		updates: projectUpdateRows,
 	};
 }, "client-project");
 
@@ -826,11 +856,12 @@ export const signQuoteAction = formAction(async (formData: FormData) => {
 			itemsJson: items,
 			subtotal: totals.total,
 		});
-		await tx.update(quotes).set({ status: "accepted" }).where(eq(quotes.id, quoteId));
+		let imported = 0;
 		if (quote.projectId) {
 			await tx.update(projects).set({ fixedPrice: totals.total }).where(eq(projects.id, quote.projectId));
+			imported = await importQuoteDeliverables(tx, quoteId, quote.projectId);
 		}
-		return { success: `Signed by ${signerName}. The quote is now accepted.` } as
+		return { success: `Signed by ${signerName}. The quote is now accepted.${acceptanceImportNote(imported, Boolean(quote.projectId))}` } as
 			| { success: string }
 			| { error: string };
 	});

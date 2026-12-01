@@ -2,6 +2,7 @@ import { query, formAction, revalidate } from "@solidjs/router";
 import { redirect } from "@solidjs/web";
 import { eq, and, desc, asc, inArray, isNull, isNotNull, ilike, gt, gte, lte, notInArray, or, sql } from "drizzle-orm";
 import { getTableColumns } from "drizzle-orm";
+import { acceptanceImportNote, importQuoteDeliverables } from "~/lib/quote-import";
 import { dateOrNull } from "./queries";
 import { getAuthedClient, getCurrentUser } from "./session";
 import { exchangeGithubCode, verifyGithubAuthState } from "./github-prs";
@@ -1788,21 +1789,7 @@ export const importQuoteToProjectAction = formAction(async (formData: FormData) 
 		await db.update(projects).set(projectValues).where(eq(projects.id, projectId));
 	}
 
-	const items = await db
-		.select()
-		.from(quoteItems)
-		.where(and(eq(quoteItems.quoteId, quoteId), eq(quoteItems.group, "required")));
-	const existing = await db
-		.select({ title: deliverables.title })
-		.from(deliverables)
-		.where(eq(deliverables.projectId, projectId));
-	const taken = new Set(existing.map((d) => d.title.toLowerCase()));
-	const fresh = items.filter((i) => !taken.has(i.name.toLowerCase()));
-	if (fresh.length) {
-		await db.insert(deliverables).values(
-			fresh.map((i) => ({ projectId, title: i.name, description: i.detail ?? "", sortOrder: i.sortOrder })),
-		);
-	}
+	const imported = await importQuoteDeliverables(db, quoteId, projectId);
 	await revalidate([
 		getQuoteQuery.keyFor(quoteId),
 		getQuotesQuery.key,
@@ -1811,7 +1798,7 @@ export const importQuoteToProjectAction = formAction(async (formData: FormData) 
 		getProjectsQuery.key,
 		getDeliverablesQuery.key,
 	]);
-	return { success: fresh.length ? `Attached — imported ${fresh.length} deliverable(s).` : "Attached." };
+	return { success: imported ? `Attached — imported ${imported} deliverable(s).` : "Attached." };
 }, "importQuoteToProject");
 
 export const upsertQuoteItemAction = formAction(async (formData: FormData) => {
@@ -1873,9 +1860,18 @@ export const setQuoteStatusAction = formAction(async (formData: FormData) => {
 		subtotal: totals.total,
 	});
 	await db.update(quotes).set({ status }).where(eq(quotes.id, id));
-	// accepted → sync the project's fixed price to the everything-in total
-	if (status === "accepted" && q.projectId) {
-		await db.update(projects).set({ fixedPrice: totals.total }).where(eq(projects.id, q.projectId));
+	// accepted → sync the project's fixed price to the everything-in total,
+	// and auto-import its required line items as deliverables (idempotent).
+	let importNote = "";
+	if (status === "accepted") {
+		if (q.projectId) {
+			await db.update(projects).set({ fixedPrice: totals.total }).where(eq(projects.id, q.projectId));
+			const imported = await importQuoteDeliverables(db, id, q.projectId);
+			importNote = acceptanceImportNote(imported, true);
+			if (imported > 0) await revalidate(getDeliverablesQuery.key);
+		} else {
+			importNote = acceptanceImportNote(0, false);
+		}
 	}
 	await revalidate([getQuoteQuery.keyFor(id), getQuotesQuery.key, getProjectQuotesQuery.key, getProjectQuery.key, getProjectsQuery.key]);
 	// draft → sent ("ready for review") notifies the company's portal members.
@@ -1894,7 +1890,7 @@ export const setQuoteStatusAction = formAction(async (formData: FormData) => {
 			console.error("[quote-notify]", e);
 		}
 	}
-	return { success: `Status → ${status}.${notifyNote}` };
+	return { success: `Status → ${status}.${notifyNote}${importNote}` };
 }, "setQuoteStatus");
 
 // Post a client-facing status update on a project; optionally broadcast it
