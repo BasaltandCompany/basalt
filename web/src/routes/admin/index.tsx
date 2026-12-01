@@ -96,6 +96,10 @@ export default function Home() {
 			const result = (await createEntry(fd)) as { error?: string } | undefined;
 			if (result?.error) setEntryError(result.error);
 			else form.reset();
+		} catch (e) {
+			// A failed action (cold server, network flap) must surface inline, not
+			// escape to the error boundary — the request may still have landed.
+			setEntryError(e instanceof Error && e.message ? e.message : "Couldn't reach the server — try again.");
 		} finally {
 			setLogging(false);
 		}

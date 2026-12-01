@@ -19,6 +19,7 @@ export const BRAND = {
 	serif: "Georgia,'Times New Roman',serif",
 	sans: "Arial,Helvetica,sans-serif",
 	calendarUrl: "https://cal.com/cpfeifer/info-meeting",
+	linkedinUrl: "https://www.linkedin.com/in/collin-pfeifer/",
 };
 
 /** Full-bleed background → centered 520px white card with ink top/bottom rules. */
@@ -139,8 +140,8 @@ export function EmailFooter() {
 						Email
 					</a>{" "}
 					·{" "}
-					<a href={BRAND.calendarUrl} style={`color:${BRAND.faint};text-decoration:none;`}>
-						Calendar
+					<a href={BRAND.linkedinUrl} style={`color:${BRAND.faint};text-decoration:none;`}>
+						LinkedIn
 					</a>
 				</p>
 			</td>

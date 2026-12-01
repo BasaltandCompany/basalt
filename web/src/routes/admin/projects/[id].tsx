@@ -137,6 +137,10 @@ export default function ProjectDetail() {
 			const result = (await createEntry(fd)) as { error?: string } | undefined;
 			if (result?.error) setError(result.error);
 			else form.reset();
+		} catch (e) {
+			// A failed action (cold server, network flap) must surface inline, not
+			// escape to the error boundary — the request may still have landed.
+			setError(e instanceof Error && e.message ? e.message : "Couldn't reach the server — try again.");
 		} finally {
 			setLogging(false);
 		}
