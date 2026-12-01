@@ -800,26 +800,41 @@ export const signQuoteAction = formAction(async (formData: FormData) => {
 		.limit(1);
 	if (!quote) return { error: "Quote not found." };
 	if (quote.status !== "sent") return { error: `This quote is ${quote.status} — only sent quotes can be signed.` };
-	const items = await db.select().from(quoteItems).where(eq(quoteItems.quoteId, quoteId));
-	const totals = computeQuoteTotals(items);
-	const [last] = await db
-		.select({ version: quoteVersions.version })
-		.from(quoteVersions)
-		.where(eq(quoteVersions.quoteId, quoteId))
-		.orderBy(desc(quoteVersions.version))
-		.limit(1);
-	await db.insert(quoteSignatures).values({ quoteId, memberId: member.id, signerName });
-	await db.insert(quoteVersions).values({
-		quoteId,
-		version: (last?.version ?? 0) + 1,
-		status: "accepted" as QuoteStatus,
-		itemsJson: items,
-		subtotal: totals.total,
+	// Serialize concurrent signers (TLA+ QuoteSign.tla fix): the row lock means
+	// a second click (or a second member) re-reads the status AFTER the first
+	// sign committed and gets a clean "already accepted" instead of racing the
+	// signature/version inserts. The unique index on (quote_id, member_id) is
+	// the belt-and-suspenders backstop.
+	const result = await db.transaction(async (tx) => {
+		const [locked] = await tx.select({ status: quotes.status }).from(quotes).where(eq(quotes.id, quoteId)).for("update");
+		if (!locked || locked.status !== "sent") {
+			return { error: `This quote is ${locked?.status ?? "unavailable"} — only sent quotes can be signed.` };
+		}
+		const items = await tx.select().from(quoteItems).where(eq(quoteItems.quoteId, quoteId));
+		const totals = computeQuoteTotals(items);
+		const [last] = await tx
+			.select({ version: quoteVersions.version })
+			.from(quoteVersions)
+			.where(eq(quoteVersions.quoteId, quoteId))
+			.orderBy(desc(quoteVersions.version))
+			.limit(1);
+		await tx.insert(quoteSignatures).values({ quoteId, memberId: member.id, signerName });
+		await tx.insert(quoteVersions).values({
+			quoteId,
+			version: (last?.version ?? 0) + 1,
+			status: "accepted" as QuoteStatus,
+			itemsJson: items,
+			subtotal: totals.total,
+		});
+		await tx.update(quotes).set({ status: "accepted" }).where(eq(quotes.id, quoteId));
+		if (quote.projectId) {
+			await tx.update(projects).set({ fixedPrice: totals.total }).where(eq(projects.id, quote.projectId));
+		}
+		return { success: `Signed by ${signerName}. The quote is now accepted.` } as
+			| { success: string }
+			| { error: string };
 	});
-	await db.update(quotes).set({ status: "accepted" }).where(eq(quotes.id, quoteId));
-	if (quote.projectId) {
-		await db.update(projects).set({ fixedPrice: totals.total }).where(eq(projects.id, quote.projectId));
-	}
+	if ("error" in result) return result;
 	await revalidate([getClientQuoteQuery.keyFor(quoteId), getClientQuotesQuery.key]);
-	return { success: `Signed by ${signerName}. The quote is now accepted.` };
+	return result;
 }, "clientSignQuote");
