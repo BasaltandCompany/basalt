@@ -70,6 +70,13 @@ pub fn run() {
         .initialization_script(
           "(function(){document.addEventListener('keydown',function(e){if(e.key==='Escape')e.preventDefault();},true)})();",
         )
+        // Mouse side buttons: wry synthesizes mousedown with button 3 (back) /
+        // 4 (forward) into the page but never navigates, so map them to history.
+        // SPA pushState entries live in the webview's back/forward list, so
+        // history.back()/forward() step through in-app page transitions.
+        .initialization_script(
+          "(function(){document.addEventListener('mousedown',function(e){if(e.button===3){e.preventDefault();history.back()}else if(e.button===4){e.preventDefault();history.forward()}},true)})();",
+        )
         .on_navigation(move |nav| {
           let keep = nav.host_str() == Some(host.as_str()) || nav.scheme() == "about";
           if !keep {
