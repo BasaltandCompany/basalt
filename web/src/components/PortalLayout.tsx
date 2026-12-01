@@ -4,6 +4,9 @@ import { useLocation } from "@solidjs/router";
 import Toaster from "~/components/Toaster";
 import { ConfirmHost } from "~/components/ConfirmDialog";
 import Brand from "~/components/Brand";
+import { createMemo } from "solid-js";
+import { getImpersonatingQuery } from "~/lib/impersonation";
+import { SIGNAL_RED } from "~/brand/logo";
 
 const links = [
 	{ href: "/portal", label: "Overview" },
@@ -28,8 +31,37 @@ const PortalLayout: ParentComponent<{ user?: { id?: string; name?: string; email
 	function handleLogoutForm(e: Event) {
 		(window as any).posthog?.reset?.();
 	}
+	const impersonating = createMemo(() => getImpersonatingQuery());
+
 	return (
-		<div class="layout">
+		<>
+			<Show when={impersonating()}>
+				<div
+					style={{
+						background: SIGNAL_RED,
+						color: "#fff",
+						padding: "8px 20px",
+						"font-size": "13px",
+						display: "flex",
+						"justify-content": "space-between",
+						"align-items": "center",
+						gap: "12px",
+					}}
+				>
+					<span>
+						Impersonation — viewing the portal as {props.user?.name || props.user?.email || "a client member"}
+					</span>
+					<form method="post" action="/portal/stop-impersonating">
+						<button
+							type="submit"
+							style={{ background: "transparent", color: "#fff", border: "1px solid rgba(255,255,255,0.5)", padding: "3px 10px", cursor: "pointer" }}
+						>
+							Exit impersonation
+						</button>
+					</form>
+				</div>
+			</Show>
+			<div class="layout">
 			<aside class="sidebar">
 				<div class="sidebar-logo">
 					<div class="sidebar-logo-text">
@@ -66,6 +98,7 @@ const PortalLayout: ParentComponent<{ user?: { id?: string; name?: string; email
 			<Toaster />
 			<ConfirmHost />
 		</div>
+		</>
 	);
 };
 
