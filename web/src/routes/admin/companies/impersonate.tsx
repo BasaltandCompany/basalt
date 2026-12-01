@@ -4,7 +4,7 @@ import type { APIEvent, APIHandler } from "filesystem-routing/api";
 import { redirect } from "@solidjs/web";
 import { requireAdmin } from "~/lib/admin-queries";
 import { getCurrentUser } from "~/lib/session";
-import { startImpersonation } from "~/lib/impersonation";
+import { startImpersonation } from "~/lib/impersonation-server";
 
 export const POST: APIHandler = async ({ request }: APIEvent) => {
 	await requireAdmin();

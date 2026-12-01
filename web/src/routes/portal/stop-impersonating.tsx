@@ -3,7 +3,7 @@
 // session is untouched, so exiting lands back in the dashboard.
 import type { APIEvent, APIHandler } from "filesystem-routing/api";
 import { redirect } from "@solidjs/web";
-import { stopImpersonation } from "~/lib/impersonation";
+import { stopImpersonation } from "~/lib/impersonation-server";
 
 export const POST: APIHandler = async (_: APIEvent) => {
 	stopImpersonation();
