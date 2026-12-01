@@ -139,6 +139,10 @@ export const outreachProspects = pgTable(
 		// set once the connect automation sent the invite — never invite twice
 		invitedAt: timestamp("invited_at", { withTimezone: true }),
 		notes: text("notes"),
+		// multi-touch cadence position: which template is running and the
+		// 1-based step; both null = no sequence applied (manual scheduling)
+		sequenceTemplateId: uuid("sequence_template_id").references(() => sequenceTemplates.id, { onDelete: "set null" }),
+		sequenceStep: integer("sequence_step"),
 		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp("updated_at", { withTimezone: true })
 			.notNull()
@@ -372,6 +376,45 @@ export const campaignCompanies = pgTable(
 	},
 	(t) => [uniqueIndex("campaign_company_uq").on(t.campaignId, t.companyName)],
 );
+
+// ── Sequence templates (multi-touch outreach cadences) ────────────
+// An ordered touch list (channel, day offset from the previous touch,
+// subject/note stub). Applying one to a prospect row stamps nextActionAt;
+// completing a touch advances sequenceStep and re-stamps. The last step
+// repeats monthly — cadences never silently end.
+export const TOUCH_CHANNELS = [
+	"call",
+	"voicemail",
+	"email",
+	"linkedin-connect",
+	"linkedin-comment",
+	"on-thread",
+	"loom",
+	"quiet",
+] as const;
+export type TouchChannel = (typeof TOUCH_CHANNELS)[number];
+export type SequenceTouch = {
+	channel: TouchChannel;
+	/** days after the previous touch completes (0 = same day) */
+	dayOffset: number;
+	/** email subject / short stub shown on the card */
+	subject?: string;
+	/** what to actually do/say — the stub that lands in nextActionNote */
+	note?: string;
+};
+
+export const sequenceTemplates = pgTable("sequence_templates", {
+	id: uuid("id").primaryKey().defaultRandom(),
+	name: text("name").notNull().unique(),
+	description: text("description"),
+	steps: jsonb("steps").$type<SequenceTouch[]>().notNull().default([]),
+	createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	updatedAt: timestamp("updated_at", { withTimezone: true })
+		.notNull()
+		.defaultNow()
+		.$onUpdate(() => new Date()),
+});
+export type SequenceTemplate = typeof sequenceTemplates.$inferSelect;
 
 // ── Client members (the person / portal login) ─────────────────────
 

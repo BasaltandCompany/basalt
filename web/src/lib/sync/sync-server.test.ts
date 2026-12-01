@@ -1,7 +1,8 @@
 // Self-checks for the tx trust boundary (sync-server.validateTx — pure, no DB).
 // Run: cd web && bun run test src/lib/sync/sync-server.test.ts
 import { describe, expect, test } from "bun:test";
-import { validateTx } from "./sync-server";
+import { outreachProspects } from "~/db/schema";
+import { reviveDateFields, validateTx } from "./sync-server";
 
 const ok = {
 	id: "tx-1",
@@ -77,5 +78,33 @@ describe("validateTx", () => {
 		expect(validateTx({ ...ok, op: "create" })).toMatch(/row.id/);
 		expect(validateTx({ ...ok, op: "create", row: { id: "0f0e0d0c-0b0a-4948-8476-21143210fedc" } })).toBeNull();
 		expect(validateTx({ ...ok, op: "delete", changes: undefined })).toBeNull();
+	});
+
+	test("sequence fields validate on prospect", () => {
+		expect(
+			validateTx({
+				...ok,
+				changes: {
+					sequenceTemplateId: { from: null, to: "0f0e0d0c-0b0a-4948-8476-21143210fedc" },
+					sequenceStep: { from: null, to: 3 },
+					nextActionNote: { from: null, to: "Email 2" },
+				},
+			}),
+		).toBeNull();
+		expect(validateTx({ ...ok, changes: { sequenceStep: { from: 1, to: 0 } } })).toMatch(/positive integer/);
+		expect(validateTx({ ...ok, changes: { sequenceStep: { from: 1, to: 1.5 } } })).toMatch(/positive integer/);
+		expect(validateTx({ ...ok, changes: { sequenceTemplateId: { from: null, to: "nope" } } })).toMatch(/uuid/);
+	});
+
+	test("reviveDateFields converts ISO strings on date columns only", () => {
+		const out = reviveDateFields(outreachProspects, {
+			nextActionAt: "2026-12-05T09:00:00.000Z",
+			notes: "plain text",
+			stage: null,
+		});
+		expect(out.nextActionAt).toBeInstanceOf(Date);
+		expect((out.nextActionAt as Date).toISOString()).toBe("2026-12-05T09:00:00.000Z");
+		expect(out.notes).toBe("plain text");
+		expect(out.stage).toBeNull();
 	});
 });

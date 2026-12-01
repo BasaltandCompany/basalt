@@ -25,6 +25,7 @@ import {
 	tools,
 	apiKeys,
 	outreachProspects,
+	sequenceTemplates,
 	videos,
 	campaigns,
 	campaignCompanies,
@@ -1049,7 +1050,12 @@ export const getOutreachQuery = query(async () => {
 		.select({ id: campaigns.id, name: campaigns.name })
 		.from(campaigns)
 		.orderBy(asc(campaigns.name));
-	return { all, campaigns: campaignList };
+	// sequence templates for apply/advance UIs (read-only here — seeded, rarely edited)
+	const templates = await db
+		.select({ id: sequenceTemplates.id, name: sequenceTemplates.name, steps: sequenceTemplates.steps })
+		.from(sequenceTemplates)
+		.orderBy(asc(sequenceTemplates.name));
+	return { all, campaigns: campaignList, templates };
 }, "admin-outreach");
 
 export const createOutreachAction = formAction(async (formData: FormData) => {
@@ -1143,6 +1149,13 @@ export const setOutreachIcpAction = formAction(async (formData: FormData) => {
 	await revalidate(getOutreachQuery.key);
 	return { success: "ICP fields saved." };
 }, "setOutreachIcp");
+
+// ── Sequence templates (multi-touch cadences) ─────────────────────
+export const getSequenceTemplatesQuery = query(async () => {
+	"use server";
+	await requireAdmin();
+	return db.select().from(sequenceTemplates).orderBy(asc(sequenceTemplates.name));
+}, "admin-sequences");
 
 // Sidebar badge: prospects whose next action is due now (excludes terminal stages).
 export const getDueOutreachCountQuery = query(async () => {
