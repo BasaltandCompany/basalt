@@ -8,7 +8,7 @@ import {
 	getClientValueQuery,
 } from "~/lib/client-queries";
 import { usd } from "~/lib/value";
-import { Button, Card } from "@basaltac/ui";
+import { Button, Card, Progress } from "@basaltac/ui";
 import type { DeliverableStatus } from "~/db/schema";
 import { projectProgress } from "~/lib/project-progress";
 
@@ -88,9 +88,7 @@ export default function PortalHome() {
 											</div>
 											<Show when={p.total > 0}>
 												<div style={{ "margin-top": "12px", display: "flex", "align-items": "center", gap: "10px" }}>
-													<div style={{ flex: "1", height: "4px", background: "rgba(128,128,128,0.2)", "border-radius": "2px", overflow: "hidden" }}>
-														<div style={{ height: "100%", width: `${p.percent}%`, background: "rgba(188,156,92,1)" }} />
-													</div>
+													<Progress value={p.percent} class="h-1 flex-1" />
 													<span class="muted" style={{ "font-size": "11px", "white-space": "nowrap" }}>
 														{p.completed}/{p.total} · {p.percent}%
 													</span>

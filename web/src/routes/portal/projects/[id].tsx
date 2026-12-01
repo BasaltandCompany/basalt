@@ -6,7 +6,7 @@ import PortalLayout from "~/components/PortalLayout";
 import { getClientProjectQuery, getClientUserQuery } from "~/lib/client-queries";
 import { projectProgress, DELIVERABLE_WEIGHTS } from "~/lib/project-progress";
 import { usd } from "~/lib/value";
-import { Card } from "@basaltac/ui";
+import { Card, Progress, ProgressTracker, type ProgressTrackerItem } from "@basaltac/ui";
 import type { DeliverableStatus } from "~/db/schema";
 
 const statusBadge: Record<DeliverableStatus, string> = {
@@ -17,17 +17,13 @@ const statusBadge: Record<DeliverableStatus, string> = {
 	blocked: "badge-paused",
 };
 
-const GOLD = "rgba(188,156,92,1)";
-const RED = "#c0392b";
-
-// Shipment-tracker node styling by stage weight: filled gold → partial →
-// outlined. Blocked breaks the line in red instead of reading as "not started".
-function nodeStyle(status: DeliverableStatus): { bg: string; border: string } {
-	if (status === "blocked") return { bg: RED, border: RED };
-	if (status === "planned") return { bg: "transparent", border: "rgba(128,128,128,0.5)" };
-	const w = DELIVERABLE_WEIGHTS[status];
-	return { bg: w >= 1 ? GOLD : `rgba(188,156,92,${w})`, border: GOLD };
-}
+// Blocked is attention, not progress — destructive variant on the tracker node.
+const trackerItems = (deliverables: { title: string; status: DeliverableStatus }[]): ProgressTrackerItem[] =>
+	deliverables.map((d) => ({
+		label: d.title,
+		value: DELIVERABLE_WEIGHTS[d.status] * 100,
+		variant: d.status === "blocked" ? ("destructive" as const) : undefined,
+	}));
 
 export default function PortalProject() {
 	const params = useParams();
@@ -65,48 +61,21 @@ export default function PortalProject() {
 											</div>
 											<div style={{ "font-size": "14px", "margin-top": "2px" }}>
 												{progress().completed} of {progress().total} complete
-												<Show when={progress().blocked > 0}>
-													<span class="badge badge-paused" style={{ "margin-left": "8px", color: RED }}>
-														{progress().blocked} blocked
-													</span>
-												</Show>
+											<Show when={progress().blocked > 0}>
+												<span class="badge badge-paused text-destructive" style={{ "margin-left": "8px" }}>
+													{progress().blocked} blocked
+												</span>
+											</Show>
 											</div>
-										</div>
-										<div style={{ "font-size": "34px", "font-weight": "600", "line-height": "1" }}>
+											</div>
+											<div style={{ "font-size": "34px", "font-weight": "600", "line-height": "1" }}>
 											{progress().percent}%
 										</div>
 									</div>
 
-									{/* the track: fill bar + one node per deliverable in plan order */}
-									<div style={{ "margin-top": "18px", position: "relative" }}>
-										<div style={{ height: "4px", background: "rgba(128,128,128,0.2)", "border-radius": "2px", overflow: "hidden" }}>
-											<div style={{ height: "100%", width: `${progress().percent}%`, background: GOLD, transition: "width 0.4s ease" }} />
-										</div>
-										<div style={{ display: "flex", "margin-top": "10px", gap: "4px" }}>
-											<For each={d().deliverables}>
-												{(delv) => {
-													const s = nodeStyle(delv.status);
-													return (
-														<div style={{ flex: "1", "min-width": "0", display: "flex", "flex-direction": "column", "align-items": "center", gap: "6px" }} title={`${delv.title} — ${delv.status.replace("_", " ")}`}>
-															<div
-																style={{
-																	width: "12px",
-																	height: "12px",
-																	"border-radius": "50%",
-																	background: s.bg,
-																	border: `2px solid ${s.border}`,
-																	"box-sizing": "border-box",
-																}}
-															/>
-															<div class="muted" style={{ "font-size": "11px", "white-space": "nowrap", overflow: "hidden", "text-overflow": "ellipsis", "max-width": "100%" }}>
-																{delv.title}
-															</div>
-														</div>
-													);
-												}}
-											</For>
-										</div>
-									</div>
+									{/* fill bar + one node per deliverable in plan order */}
+									<Progress value={progress().percent} class="mt-4" />
+									<ProgressTracker items={trackerItems(d().deliverables)} class="mt-2.5" />
 								</Card>
 							</Show>
 
