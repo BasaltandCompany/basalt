@@ -336,10 +336,10 @@ export const getClientProjectQuery = query(async (projectId: string) => {
 			: Promise.resolve([] as (typeof deliverableUpdates.$inferSelect)[]),
 		delIds.length > 0
 			? db
-					.select({ deliverableId: timeEntries.deliverableId, hours: timeEntries.hours })
+					.select({ deliverableId: timeEntries.deliverableId, hours: timeEntries.hours, entryDate: timeEntries.entryDate, description: timeEntries.description, createdAt: timeEntries.createdAt })
 					.from(timeEntries)
 					.where(inArray(timeEntries.deliverableId, delIds))
-			: Promise.resolve([] as { deliverableId: string | null; hours: number }[]),
+		: Promise.resolve([] as { deliverableId: string | null; hours: number; entryDate: string; description: string; createdAt: string }[]),
 	]);
 
 	// One pane of glass: everything else client-visible about this project.
@@ -386,6 +386,7 @@ export const getClientProjectQuery = query(async (projectId: string) => {
 			updates: updatesByDeliverable.get(d.id) ?? [],
 			hours: hoursByDeliverable.get(d.id) ?? 0,
 		})),
+		timeEntries: hourRows,
 		quotes: relatedQuotes,
 		invoices: projectInvoices,
 		documents: projectDocs,

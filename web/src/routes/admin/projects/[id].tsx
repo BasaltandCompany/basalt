@@ -307,12 +307,21 @@ export default function ProjectDetail() {
 																<form method="post" action="/admin/projects/update-deliverable" style={{ display: "inline-flex", gap: "0" }} ref={(f) => (statusForms[delv.id] = f)}>
 																	<input type="hidden" name="id" value={delv.id} />
 																	<input type="hidden" name="_referer" value={`/admin/projects/${params.id}`} />
+																	<input type="hidden" name="status" value={delv.status} />
 																	<SelectField
-																		name="status"
 																		value={delv.status}
 																		style={{ padding: "6px 12px", "font-size": "13px" }}
 																		options={STATUS_OPTIONS.map((opt) => ({ value: opt, label: opt.replace("_", " ") }))}
-																		onChange={() => statusForms[delv.id]?.requestSubmit()}
+																		onChange={(v) => {
+																			// ponytail: Kobalte's controlled value pins its hidden select, so the posted
+																			// status rides this input; upgrade path = move section to transact().
+																			if (!v) return;
+																			const f = statusForms[delv.id];
+																			const input = f?.querySelector<HTMLInputElement>('input[name="status"]');
+																			if (!f || !input) return;
+																			input.value = v;
+																			f.requestSubmit();
+																		}}
 																	/>
 																</form>
 															</div>

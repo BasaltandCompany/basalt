@@ -17,13 +17,35 @@ const statusBadge: Record<DeliverableStatus, string> = {
 	blocked: "badge-paused",
 };
 
-// Blocked is attention, not progress — destructive variant on the tracker node.
+// Status reads from the fill itself: full = complete, 3/4 = review, 1/2 = in
+// progress, empty = planned. Red ring is reserved for blocked — attention,
+// not progress.
 const trackerItems = (deliverables: { title: string; status: DeliverableStatus }[]): ProgressTrackerItem[] =>
 	deliverables.map((d) => ({
 		label: d.title,
 		value: DELIVERABLE_WEIGHTS[d.status] * 100,
 		variant: d.status === "blocked" ? ("destructive" as const) : undefined,
 	}));
+
+type ActivityItem = { at: number; kind: "update" | "time"; title: string; text: string; when: string };
+
+function ActivityRow(props: { a: ActivityItem }) {
+	return (
+		<div style={{ "margin-top": "12px" }}>
+			<div style={{ display: "flex", gap: "8px", "align-items": "center", "flex-wrap": "wrap" }}>
+				<span
+					class={`badge ${props.a.kind === "update" ? "badge-active" : "badge-paused"}`}
+					style={{ "font-size": "11px" }}
+				>
+					{props.a.kind === "update" ? "update" : "time logged"}
+				</span>
+				<span style={{ "font-size": "13px", "font-weight": "500" }}>{props.a.title}</span>
+				<span class="muted" style={{ "font-size": "12px" }}>{props.a.when}</span>
+			</div>
+			<div style={{ "font-size": "13px", "line-height": "1.5", "margin-top": "4px" }}>{props.a.text}</div>
+		</div>
+	);
+}
 
 export default function PortalProject() {
 	const params = useParams();
@@ -36,6 +58,29 @@ export default function PortalProject() {
 			<Show when={data()} fallback={<p class="muted">Loading…</p>}>
 				{(d) => {
 					const progress = () => projectProgress(d().deliverables);
+					// Newest-first feed of deliverable notes + time marked to a deliverable.
+					const activity = (): ActivityItem[] => {
+						const titles = new Map(d().deliverables.map((x) => [x.id, x.title]));
+						const items: ActivityItem[] = [];
+						for (const delv of d().deliverables)
+							for (const u of delv.updates)
+								items.push({
+									at: +new Date(u.createdAt),
+									kind: "update",
+									title: titles.get(u.deliverableId) ?? "Deliverable",
+									text: u.body,
+									when: new Date(u.createdAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }),
+								});
+						for (const t of d().timeEntries)
+							items.push({
+								at: +new Date(t.entryDate),
+								kind: "time",
+								title: titles.get(t.deliverableId ?? "") ?? "Deliverable",
+								text: t.description?.trim() ? `${t.hours}h — ${t.description}` : `${t.hours}h logged`,
+								when: new Date(t.entryDate).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+							});
+						return items.sort((a, b) => b.at - a.at);
+					};
 					return (
 						<div style={{ "max-width": "820px", margin: "0 auto" }}>
 							<a href="/portal" class="muted" style={{ "font-size": "13px", "text-decoration": "none" }}>
@@ -76,6 +121,21 @@ export default function PortalProject() {
 									{/* fill bar + one node per deliverable in plan order */}
 									<Progress value={progress().percent} class="mt-4" />
 									<ProgressTracker items={trackerItems(d().deliverables)} class="mt-2.5" />
+								</Card>
+							</Show>
+
+							{/* ── Activity: latest at a glance, scrollable history under it ── */}
+							<Show when={activity().length > 0}>
+								<Card style={{ padding: "24px", "margin-top": "12px" }}>
+									<div class="muted" style={{ "font-size": "12px", "text-transform": "uppercase", "letter-spacing": "0.05em" }}>
+										Latest update
+									</div>
+									<ActivityRow a={activity()[0]} />
+									<Show when={activity().length > 1}>
+										<div style={{ "margin-top": "20px", "padding-top": "16px", "border-top": "1px solid rgba(250,250,250,0.1)", "max-height": "260px", "overflow-y": "auto", "padding-right": "4px" }}>
+											<For each={activity().slice(1)}>{(a) => <ActivityRow a={a} />}</For>
+										</div>
+									</Show>
 								</Card>
 							</Show>
 
