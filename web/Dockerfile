@@ -1,7 +1,10 @@
 # ═══ Builder: install + compile ═══
 # Build context is the REPO ROOT (ci.yml + fly.yml pass --dockerfile
 # web/Dockerfile): the app imports the @basaltac/ui workspace package
-# from packages/ui.
+# from packages/ui. Deploys only go through PRs (fly.yml auto-deploys
+# main after CI). To verify a build without releasing, run this from the
+# repo root — from web/ the COPY of packages/ui/package.json fails:
+#   flyctl deploy --build-only --push --config web/fly.toml --dockerfile web/Dockerfile
 FROM oven/bun:1.4 AS builder
 WORKDIR /app
 
