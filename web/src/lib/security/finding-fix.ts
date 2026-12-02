@@ -10,6 +10,7 @@ import { flySpawn, makeJobToken, verifyJobToken } from "~/lib/reviewer/sandbox";
 import { ladderFor } from "~/lib/reviewer/caps";
 import { getInstallation, installCounts, globalRequests, linkEntity } from "~/lib/reviewer/ledger";
 import type { ReviewerDeps } from "~/lib/reviewer/review";
+import { revalidate } from "@solidjs/router";
 
 export type FixRequestSource =
 	| { kind: "security_finding"; findingId: string }
@@ -187,6 +188,7 @@ export async function handleFindingFixResult(secret: string, body: FindingFixRes
 		if (row.reviewId) {
 			await linkEntity("pr_review", row.reviewId, "pull_request", `pr:${row.repo}#${body.prNumber ?? "?"}`, body.prUrl);
 		}
+		nudgeOpenTabs();
 		return { ok: true };
 	}
 	const status = body.status === "cant_fix" ? "cant_fix" : body.status === "stopped" ? "stopped" : "failed";
@@ -194,5 +196,17 @@ export async function handleFindingFixResult(secret: string, body: FindingFixRes
 		.update(fixRequests)
 		.set({ status, error: (body.summary ?? body.error ?? "no fix produced").slice(0, 500) })
 		.where(eq(fixRequests.id, row.id));
+	nudgeOpenTabs();
 	return { ok: true };
+}
+
+/** Push the outcome to any open /admin/security tab. Key of
+ *  getSecurityFindingsQuery — literal to avoid a circular import. No-op
+ *  when not in a router request context. */
+function nudgeOpenTabs() {
+	try {
+		revalidate("security-findings");
+	} catch {
+		// outside a request context — harmless
+	}
 }

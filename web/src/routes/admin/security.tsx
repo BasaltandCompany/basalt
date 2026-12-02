@@ -37,11 +37,30 @@ export default function AdminSecurity() {
 		return setStatus(fd);
 	}
 
+	const [busyId, setBusyId] = createSignal<string | null>(null);
+
 	async function submitFix(findingId: string) {
-		const fd = new FormData();
-		fd.set("finding_id", findingId);
-		return fix(fd);
+		setBusyId(findingId);
+		try {
+			const fd = new FormData();
+			fd.set("finding_id", findingId);
+			return await fix(fd);
+		} finally {
+			setBusyId(null);
+		}
 	}
+
+	// Fix-request state for this finding, from the recent-requests list the
+	// query already loads. Live: the sandbox callback revalidates the page.
+	const fixState = (findingId: string): string | undefined => {
+		const j = (data()?.fixRequests ?? []).find((r) => r.findingId === findingId);
+		if (!j) return undefined;
+		if (j.status === "queued" || j.status === "running") return "fix running…";
+		if (j.status === "failed") return `fix failed — ${(j.error ?? "sandbox error").slice(0, 80)}`;
+		if (j.status === "cant_fix") return "agent couldn't fix — needs a human";
+		if (j.status === "stopped") return "fix stopped";
+		return undefined; // opened → the PR link shows instead
+	};
 
 	// Severity as ascending bars (critical = 4 filled) — no emojis.
 	function SeverityBars(props: { severity: string }) {
@@ -145,9 +164,16 @@ export default function AdminSecurity() {
 												fix PR →
 											</a>
 										</Show>
-										<Button size="sm" onClick={() => submitFix(row.finding.id)} style={{ "margin-left": "auto" }}>
-											Open fix PR
-										</Button>
+											<Show
+												when={fixState(row.finding.id)}
+												fallback={
+													<Button size="sm" disabled={busyId() === row.finding.id} onClick={() => submitFix(row.finding.id)} style={{ "margin-left": "auto" }}>
+														{busyId() === row.finding.id ? "Starting…" : "Open fix PR"}
+													</Button>
+												}
+											>
+												<span class="badge" style={{ "margin-left": "auto" }}>{fixState(row.finding.id)}</span>
+											</Show>
 									</div>
 								</Card>
 							)}
