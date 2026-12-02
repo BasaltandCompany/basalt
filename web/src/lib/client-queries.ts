@@ -57,7 +57,7 @@ export const getClientDashboardQuery = query(async () => {
 
 	const companyIds = memberCompanies.map((c) => c.companyId);
 	if (companyIds.length === 0)
-		return { projects: [], deliverables: [], docCount: 0, invoiceCount: 0, updates: [], hoursThisWeek: 0, hoursTotal: 0 };
+		return { projects: [], deliverables: [], docCount: 0, invoiceCount: 0, updates: [] };
 
 	// All projects across the member's companies
 	const memberProjects = await db
@@ -151,14 +151,6 @@ export const getClientDashboardQuery = query(async () => {
 					.orderBy(desc(projectUpdates.createdAt))
 					.limit(20)
 			: [];
-	const entryRows =
-		projectIds.length > 0
-			? await db
-					.select({ hours: timeEntries.hours, entryDate: timeEntries.entryDate })
-					.from(timeEntries)
-					.where(inArray(timeEntries.projectId, projectIds))
-			: [];
-	const weekStart = new Date(Date.now() - 7 * 86_400_000);
 
 	return {
 		projects: memberProjects,
@@ -166,8 +158,6 @@ export const getClientDashboardQuery = query(async () => {
 		docCount: docRows.length,
 		invoiceCount: invoiceRows.length,
 		updates: updateRows,
-		hoursThisWeek: entryRows.filter((e) => new Date(e.entryDate) >= weekStart).reduce((s, e) => s + e.hours, 0),
-		hoursTotal: entryRows.reduce((s, e) => s + e.hours, 0),
 	};
 }, "client-dashboard");
 
@@ -187,7 +177,7 @@ export const getClientValueQuery = query(async () => {
 		.where(eq(clientCompanyMembers.memberId, member.id));
 	const companyIds = memberCompanies.map((c) => c.companyId);
 	if (companyIds.length === 0)
-		return { savedToDate: 0, series: [], tools: [], totalHours: 0, hoursThisMonth: 0, deliverablesCompleted: 0, updatesPosted: 0, prsReviewed: 0, hasVisibleSavings: false };
+		return { savedToDate: 0, series: [], tools: [], deliverablesCompleted: 0, updatesPosted: 0, prsReviewed: 0, hasVisibleSavings: false };
 
 	const toolRows = await db
 		.select()
@@ -200,13 +190,6 @@ export const getClientValueQuery = query(async () => {
 		.from(projects)
 		.where(inArray(projects.companyId, companyIds));
 	const projectIds = projectRows.map((p) => p.id);
-	const entryRows =
-		projectIds.length > 0
-			? await db
-					.select({ hours: timeEntries.hours, entryDate: timeEntries.entryDate })
-					.from(timeEntries)
-					.where(inArray(timeEntries.projectId, projectIds))
-				: [];
 
 	// Proof-of-work counters — counts the system tracks automatically, so
 	// the client page never has to claim a value it can't show.
@@ -250,10 +233,6 @@ export const getClientValueQuery = query(async () => {
 			cutoverDate: t.cutoverDate,
 			saved: grossSavedForTool(t),
 		})),
-		totalHours: entryRows.reduce((s, e) => s + e.hours, 0),
-		hoursThisMonth: entryRows
-			.filter((e) => new Date(e.entryDate) >= monthStart)
-			.reduce((s, e) => s + e.hours, 0),
 		deliverablesCompleted: completedRows.length,
 		updatesPosted: updateRows.length,
 		prsReviewed: prRows.length,

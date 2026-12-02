@@ -37,7 +37,7 @@ function ActivityRow(props: { a: ActivityItem }) {
 					class={`badge ${props.a.kind === "update" ? "badge-active" : "badge-paused"}`}
 					style={{ "font-size": "11px" }}
 				>
-					{props.a.kind === "update" ? "update" : "time logged"}
+				{props.a.kind === "update" ? "update" : "work log"}
 				</span>
 				<span style={{ "font-size": "13px", "font-weight": "500" }}>{props.a.title}</span>
 				<span class="muted" style={{ "font-size": "12px" }}>{props.a.when}</span>
@@ -76,7 +76,7 @@ export default function PortalProject() {
 								at: +new Date(t.entryDate),
 								kind: "time",
 								title: titles.get(t.deliverableId ?? "") ?? "Deliverable",
-								text: t.description?.trim() ? `${t.hours}h — ${t.description}` : `${t.hours}h logged`,
+								text: t.description?.trim() || "Work logged",
 								when: new Date(t.entryDate).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
 							});
 						return items.sort((a, b) => b.at - a.at);
@@ -151,9 +151,6 @@ export default function PortalProject() {
 														{delv.status.replace("_", " ")}
 													</span>
 												</div>
-												<Show when={delv.hours > 0}>
-													<span class="mono muted" style={{ "font-size": "12px" }}>{Math.round(delv.hours * 10) / 10}h logged</span>
-												</Show>
 											</div>
 											<Show when={delv.description}>
 												<p class="muted" style={{ "font-size": "13px", "margin-top": "6px" }}>{delv.description}</p>
