@@ -38,13 +38,17 @@ export default function AdminSecurity() {
 	}
 
 	const [busyId, setBusyId] = createSignal<string | null>(null);
+	const [fixError, setFixError] = createSignal<string | null>(null);
 
 	async function submitFix(findingId: string) {
 		setBusyId(findingId);
+		setFixError(null);
 		try {
 			const fd = new FormData();
 			fd.set("finding_id", findingId);
-			return await fix(fd);
+			const result = await fix(fd);
+			if (result?.error) setFixError(result.error);
+			return result;
 		} finally {
 			setBusyId(null);
 		}
@@ -173,6 +177,9 @@ export default function AdminSecurity() {
 												}
 											>
 												<span class="badge" style={{ "margin-left": "auto" }}>{fixState(row.finding.id)}</span>
+											</Show>
+											<Show when={fixError()}>
+												<span class="muted" style={{ "font-size": "12px" }}>{fixError()}</span>
 											</Show>
 									</div>
 								</Card>
