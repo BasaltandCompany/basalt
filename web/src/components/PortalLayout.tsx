@@ -2,6 +2,7 @@
 import { For, ParentComponent, Show, createEffect } from "solid-js";
 import { useLocation } from "@solidjs/router";
 import Toaster from "~/components/Toaster";
+import { useLiveQueries } from "~/lib/live-queries";
 import { ConfirmHost } from "~/components/ConfirmDialog";
 import Brand from "~/components/Brand";
 import { createMemo } from "solid-js";
@@ -19,6 +20,7 @@ const links = [
 ];
 
 const PortalLayout: ParentComponent<{ user?: { id?: string; name?: string; email?: string } | null }> = (props) => {
+	useLiveQueries("/api/portal/changes"); // poll the portal feed → revalidate() so deliverable/project changes appear without refresh
 	const loc = useLocation();
 	// Identify user in PostHog once loaded
 	createEffect(
