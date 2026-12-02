@@ -35,10 +35,10 @@ describe("notification email HTML", () => {
 
 	test("status email includes preview, digest, and portal CTA; omits digest when null", () => {
 		const base = { heading: "Weekly update", projectName: "Kestrel", preview: "Shipped the thing", portalUrl: "https://basalt.ac/portal" };
-		const withDigest = renderStatusUpdateEmail({ ...base, digest: "6.5h logged this week" });
+		const withDigest = renderStatusUpdateEmail({ ...base, digest: "2 deliverables completed · 3 in flight" });
 		expect(withDigest).toContain("Shipped the thing");
-		expect(withDigest).toContain("6.5h logged this week");
+		expect(withDigest).toContain("2 deliverables completed · 3 in flight");
 		const withoutDigest = renderStatusUpdateEmail({ ...base, digest: null });
-		expect(withoutDigest).not.toContain("6.5h logged this week");
+		expect(withoutDigest).not.toContain("2 deliverables completed · 3 in flight");
 	});
 });

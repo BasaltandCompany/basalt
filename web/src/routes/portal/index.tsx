@@ -50,8 +50,8 @@ export default function PortalHome() {
 								<div class="value">{d().invoiceCount}</div>
 							</div>
 							<div class="stat-card">
-								<div class="label">Hours logged · {Math.round((d().hoursThisWeek ?? 0) * 10) / 10}h this week</div>
-								<div class="value">{Math.round((d().hoursTotal ?? 0) * 10) / 10}h</div>
+								<div class="label">Shipped</div>
+								<div class="value">{d().deliverables.filter((x) => x.status === "completed").length}</div>
 							</div>
 							<Show when={value()?.hasVisibleSavings}>
 								<a href="/portal/value" style={{ "text-decoration": "none" }}>

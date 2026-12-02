@@ -49,7 +49,7 @@ export default function PortalValue() {
 		<PortalLayout user={user()}>
 			<Title>Value — Basalt Client Portal</Title>
 			<h1 class="page-title">Value</h1>
-			<p class="page-subtitle">Proof of the work — shipped deliverables, reviews, hours</p>
+			<p class="page-subtitle">Proof of the work — shipped deliverables, reviews, savings</p>
 
 			<Show when={data()} fallback={<p class="muted">Loading…</p>}>
 				{(d) => (
@@ -67,10 +67,6 @@ export default function PortalValue() {
 							<div class="stat-card">
 								<div class="label">PRs reviewed</div>
 								<div class="value">{d().prsReviewed}</div>
-							</div>
-							<div class="stat-card">
-								<div class="label">Hours total</div>
-								<div class="value">{Math.round(d().totalHours * 10) / 10}</div>
 							</div>
 						</div>
 
@@ -90,8 +86,8 @@ export default function PortalValue() {
 										<div class="value">{d().tools.filter((t) => t.cutoverDate).length}</div>
 									</div>
 									<div class="stat-card">
-										<div class="label">Hours this month</div>
-										<div class="value">{Math.round(d().hoursThisMonth * 10) / 10}</div>
+										<div class="label">Savings run rate</div>
+										<div class="value">{usd(d().tools.filter((t) => t.cutoverDate).reduce((s, t) => s + t.monthlyCost, 0))}/mo</div>
 									</div>
 								</div>
 
