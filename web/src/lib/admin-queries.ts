@@ -1157,8 +1157,11 @@ export const setOutreachIcpAction = formAction(async (formData: FormData) => {
 
 /** Lazily seed the default cadence (ensureIcpFunnel pattern): the schema
  *  migration ships no rows, so first admin load inserts the template.
- *  Idempotent — a no-op once the row exists (collin can edit it freely after). */
-export async function ensureDefaultSequenceTemplate() {
+ *  Idempotent — a no-op once the row exists (collin can edit it freely after).
+ *  ponytail: NOT exported — Solid Start compiles exported functions of
+ *  route-imported modules into the client bundle, and this touches ~/db
+ *  ("import bun" unresolvable in the client build; ssr-probe/docker CI). */
+async function ensureDefaultSequenceTemplate() {
 	const [row] = await db
 		.select({ id: sequenceTemplates.id })
 		.from(sequenceTemplates)
