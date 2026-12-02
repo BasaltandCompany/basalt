@@ -35,3 +35,30 @@ export function touchLabel(steps: SequenceTouch[], step: number): string {
 	const when = step === steps.length ? "monthly" : `D${dayMarkers(steps)[step - 1]}`;
 	return `${when} · ${t.channel}${t.subject ? `: ${t.subject}` : ""}`;
 }
+
+/** The seeded default cadence: D0 call+voicemail+Email1 → D1 LI connect →
+ *  D4 Email2 → D7 on-thread → D11 Email3 → D14 LI comment → D18 on-thread →
+ *  D21 second call (optional Loom) → D28 quiet → D34 Email4 → D45 Email5 →
+ *  monthly (last step repeats). Lives here so app code, the seed script and
+ *  tests share one source. */
+export const DEFAULT_TEMPLATE_NAME = "Plastics multi-touch";
+
+export const DEFAULT_TEMPLATE_DESCRIPTION =
+	"Plastics ICP cadence: D0 call+voicemail+Email1, D1 LI connect, D4 Email2, D7 on-thread, D11 Email3, D14 LI comment, D18 on-thread, D21 call 2 (optional Loom), D28 quiet, D34 Email4, D45 Email5, then monthly.";
+
+export const DEFAULT_TEMPLATE_STEPS: SequenceTouch[] = [
+	{ channel: "call", dayOffset: 0, subject: "Call 1", note: "Call 1 — try live first" },
+	{ channel: "voicemail", dayOffset: 0, subject: "Voicemail", note: "Voicemail (same day, after the call)" },
+	{ channel: "email", dayOffset: 0, subject: "Email 1", note: "Email 1 — value-led intro" },
+	{ channel: "linkedin-connect", dayOffset: 1, subject: "LI connect", note: "Default invite, no note text" },
+	{ channel: "email", dayOffset: 3, subject: "Email 2", note: "Email 2" },
+	{ channel: "on-thread", dayOffset: 3, subject: "On-thread reply", note: "Reply on their thread" },
+	{ channel: "email", dayOffset: 4, subject: "Email 3", note: "Email 3" },
+	{ channel: "linkedin-comment", dayOffset: 3, subject: "LI comment", note: "Comment on a recent post" },
+	{ channel: "on-thread", dayOffset: 4, subject: "On-thread reply 2", note: "Second on-thread reply" },
+	{ channel: "call", dayOffset: 3, subject: "Call 2 (+Loom)", note: "Second call — record a Loom only if it's a second-call conversation" },
+	{ channel: "quiet", dayOffset: 7, subject: "Quiet week", note: "Deliberate silence — no touch this week" },
+	{ channel: "email", dayOffset: 6, subject: "Email 4", note: "Email 4" },
+	{ channel: "email", dayOffset: 11, subject: "Email 5", note: "Email 5" },
+	{ channel: "email", dayOffset: 30, subject: "Monthly check-in", note: "Monthly check-in (repeats)" },
+];

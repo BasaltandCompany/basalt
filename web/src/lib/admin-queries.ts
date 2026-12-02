@@ -61,6 +61,7 @@ import { normalizeBrainTools } from "~/lib/brain-activity";
 import { contactSuggestionsFor, latestThreadFor } from "~/lib/outreach-email";
 import { triggerSyncIfStale } from "~/lib/email-queries";
 import { lintVoiceText, recordLintOverrides } from "~/lib/voice-lint-db";
+import { DEFAULT_TEMPLATE_DESCRIPTION, DEFAULT_TEMPLATE_NAME, DEFAULT_TEMPLATE_STEPS } from "~/lib/sequence";
 import { sendStatusUpdateEmail, sendQuoteReadyEmail } from "~/lib/notify";
 import { campaignStats } from "~/lib/campaign-stats";
 import { setProspectVideo } from "~/lib/videos";
@@ -1028,6 +1029,7 @@ export const getOutreachQuery = query(async () => {
 	// synced rows, and fresh rows land on the next board load (sync is
 	// fire-and-forget — never block the board on Gmail round-trips)
 	await triggerSyncIfStale().catch(() => {});
+	await ensureDefaultSequenceTemplate();
 	const rows = await db
 		.select()
 		.from(outreachProspects)
@@ -1152,9 +1154,31 @@ export const setOutreachIcpAction = formAction(async (formData: FormData) => {
 }, "setOutreachIcp");
 
 // ── Sequence templates (multi-touch cadences) ─────────────────────
+
+/** Lazily seed the default cadence (ensureIcpFunnel pattern): the schema
+ *  migration ships no rows, so first admin load inserts the template.
+ *  Idempotent — a no-op once the row exists (collin can edit it freely after). */
+export async function ensureDefaultSequenceTemplate() {
+	const [row] = await db
+		.select({ id: sequenceTemplates.id })
+		.from(sequenceTemplates)
+		.where(eq(sequenceTemplates.name, DEFAULT_TEMPLATE_NAME))
+		.limit(1);
+	if (row) return;
+	await db
+		.insert(sequenceTemplates)
+		.values({
+			name: DEFAULT_TEMPLATE_NAME,
+			description: DEFAULT_TEMPLATE_DESCRIPTION,
+			steps: DEFAULT_TEMPLATE_STEPS,
+		})
+		.onConflictDoNothing({ target: sequenceTemplates.name });
+}
+
 export const getSequenceTemplatesQuery = query(async () => {
 	"use server";
 	await requireAdmin();
+	await ensureDefaultSequenceTemplate();
 	return db.select().from(sequenceTemplates).orderBy(asc(sequenceTemplates.name));
 }, "admin-sequences");
 
