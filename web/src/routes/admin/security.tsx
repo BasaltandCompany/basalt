@@ -30,8 +30,6 @@ export default function AdminSecurity() {
 		return company() === "all" ? rows : rows.filter((r) => r.finding.companyId === company());
 	});
 
-	const SEV_ICON: Record<string, string> = { critical: "🔴", high: "🟠", medium: "🟡", low: "🟢", info: "⚪" };
-
 	async function submitStatus(findingId: string, status: string) {
 		const fd = new FormData();
 		fd.set("finding_id", findingId);
@@ -45,16 +43,40 @@ export default function AdminSecurity() {
 		return fix(fd);
 	}
 
+	// Severity as ascending bars (critical = 4 filled) — no emojis.
+	function SeverityBars(props: { severity: string }) {
+		const filled = { critical: 4, high: 3, medium: 2, low: 1, info: 0 }[props.severity] ?? 2;
+		return (
+			<span
+				title={`Severity: ${props.severity}`}
+				aria-label={`Severity: ${props.severity}`}
+				style={{ display: "inline-flex", gap: "2px", "align-items": "flex-end", height: "13px" }}
+			>
+				<For each={[0, 1, 2, 3]}>
+					{(i) => (
+						<span
+							style={{
+								width: "4px",
+								height: `${5 + i * 3}px`,
+								"border-radius": "1px",
+								background: i < filled ? "currentColor" : "color-mix(in srgb, currentColor 18%, transparent)",
+							}}
+						/>
+					)}
+				</For>
+			</span>
+		);
+	}
+
 	return (
 		<Layout user={user()}>
 			<Title>Security — Basalt</Title>
 			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", gap: "16px", "margin-bottom": "32px", "flex-wrap": "wrap" }}>
 				<div>
 					<h1 class="page-title">Security</h1>
-					<p class="page-subtitle" style={{ "margin-bottom": "0" }}>
-						Weekly audit findings across all client repos, sites, and infra.
-						KEV = actively exploited in the wild — treat as critical.
-					</p>
+						<p class="page-subtitle" style={{ "margin-bottom": "0" }}>
+							Weekly audit findings across all client repos, sites, and infra.
+						</p>
 				</div>
 				<select value={company()} onChange={(e) => setCompany(e.currentTarget.value)} style={{ "font-size": "13px", padding: "6px 10px" }} aria-label="Filter by company">
 					<option value="all">All companies</option>
@@ -77,7 +99,7 @@ export default function AdminSecurity() {
 							{(row) => (
 								<Card style={{ padding: "14px 20px", display: "flex", "flex-direction": "column", gap: "8px" }}>
 									<div style={{ display: "flex", "align-items": "center", gap: "10px", "flex-wrap": "wrap" }}>
-										<span>{SEV_ICON[row.finding.severity] ?? "⚪"}</span>
+											<SeverityBars severity={row.finding.severity} />
 										<strong style={{ "font-size": "14px" }}>{row.finding.title}</strong>
 										<Show when={row.finding.kev}>
 											<span class="badge">KEV — actively exploited</span>
