@@ -30,6 +30,7 @@ import {
 } from "~/db/schema";
 import type { DocumentType, QuoteStatus } from "~/db/schema";
 import { computeQuoteTotals, composeQuoteMarkdown } from "~/lib/quotes";
+import { acceptanceImportNote, importQuoteDeliverables } from "~/lib/quote-import";
 import { marked } from "marked";
 import { sql, asc } from "drizzle-orm";
 import { grossSavedForCompany, grossSavedForTool, cumulativeSavingsSeries } from "~/lib/value";
@@ -56,7 +57,7 @@ export const getClientDashboardQuery = query(async () => {
 
 	const companyIds = memberCompanies.map((c) => c.companyId);
 	if (companyIds.length === 0)
-		return { projects: [], deliverables: [], docCount: 0, invoiceCount: 0, updates: [], hoursThisWeek: 0, hoursTotal: 0 };
+		return { projects: [], deliverables: [], docCount: 0, invoiceCount: 0, updates: [] };
 
 	// All projects across the member's companies
 	const memberProjects = await db
@@ -150,14 +151,6 @@ export const getClientDashboardQuery = query(async () => {
 					.orderBy(desc(projectUpdates.createdAt))
 					.limit(20)
 			: [];
-	const entryRows =
-		projectIds.length > 0
-			? await db
-					.select({ hours: timeEntries.hours, entryDate: timeEntries.entryDate })
-					.from(timeEntries)
-					.where(inArray(timeEntries.projectId, projectIds))
-			: [];
-	const weekStart = new Date(Date.now() - 7 * 86_400_000);
 
 	return {
 		projects: memberProjects,
@@ -165,8 +158,6 @@ export const getClientDashboardQuery = query(async () => {
 		docCount: docRows.length,
 		invoiceCount: invoiceRows.length,
 		updates: updateRows,
-		hoursThisWeek: entryRows.filter((e) => new Date(e.entryDate) >= weekStart).reduce((s, e) => s + e.hours, 0),
-		hoursTotal: entryRows.reduce((s, e) => s + e.hours, 0),
 	};
 }, "client-dashboard");
 
@@ -186,7 +177,7 @@ export const getClientValueQuery = query(async () => {
 		.where(eq(clientCompanyMembers.memberId, member.id));
 	const companyIds = memberCompanies.map((c) => c.companyId);
 	if (companyIds.length === 0)
-		return { savedToDate: 0, series: [], tools: [], totalHours: 0, hoursThisMonth: 0, deliverablesCompleted: 0, updatesPosted: 0, prsReviewed: 0, hasVisibleSavings: false };
+		return { savedToDate: 0, series: [], tools: [], deliverablesCompleted: 0, updatesPosted: 0, prsReviewed: 0, hasVisibleSavings: false };
 
 	const toolRows = await db
 		.select()
@@ -199,13 +190,6 @@ export const getClientValueQuery = query(async () => {
 		.from(projects)
 		.where(inArray(projects.companyId, companyIds));
 	const projectIds = projectRows.map((p) => p.id);
-	const entryRows =
-		projectIds.length > 0
-			? await db
-					.select({ hours: timeEntries.hours, entryDate: timeEntries.entryDate })
-					.from(timeEntries)
-					.where(inArray(timeEntries.projectId, projectIds))
-				: [];
 
 	// Proof-of-work counters — counts the system tracks automatically, so
 	// the client page never has to claim a value it can't show.
@@ -249,10 +233,6 @@ export const getClientValueQuery = query(async () => {
 			cutoverDate: t.cutoverDate,
 			saved: grossSavedForTool(t),
 		})),
-		totalHours: entryRows.reduce((s, e) => s + e.hours, 0),
-		hoursThisMonth: entryRows
-			.filter((e) => new Date(e.entryDate) >= monthStart)
-			.reduce((s, e) => s + e.hours, 0),
 		deliverablesCompleted: completedRows.length,
 		updatesPosted: updateRows.length,
 		prsReviewed: prRows.length,
@@ -335,10 +315,35 @@ export const getClientProjectQuery = query(async (projectId: string) => {
 			: Promise.resolve([] as (typeof deliverableUpdates.$inferSelect)[]),
 		delIds.length > 0
 			? db
-					.select({ deliverableId: timeEntries.deliverableId, hours: timeEntries.hours })
+					.select({ deliverableId: timeEntries.deliverableId, hours: timeEntries.hours, entryDate: timeEntries.entryDate, description: timeEntries.description, createdAt: timeEntries.createdAt })
 					.from(timeEntries)
 					.where(inArray(timeEntries.deliverableId, delIds))
-			: Promise.resolve([] as { deliverableId: string | null; hours: number }[]),
+		: Promise.resolve([] as { deliverableId: string | null; hours: number; entryDate: string; description: string; createdAt: string }[]),
+	]);
+
+	// One pane of glass: everything else client-visible about this project.
+	// Scope rides on projectId (the project itself is already member-scoped).
+	const [relatedQuotes, projectInvoices, projectDocs, projectUpdateRows] = await Promise.all([
+		db
+			.select({ id: quotes.id, title: quotes.title, status: quotes.status, updatedAt: quotes.updatedAt })
+			.from(quotes)
+			.where(and(eq(quotes.projectId, projectId), ne(quotes.status, "draft")))
+			.orderBy(desc(quotes.updatedAt)),
+		db
+			.select({ id: invoices.id, number: invoices.number, amount: invoices.amount, status: invoices.status, dueDate: invoices.dueDate })
+			.from(invoices)
+			.where(eq(invoices.projectId, projectId))
+			.orderBy(desc(invoices.createdAt)),
+		db
+			.select({ id: documents.id, title: documents.title, type: documents.type, url: documents.url })
+			.from(documents)
+			.where(and(eq(documents.projectId, projectId), eq(documents.visibility, "client")))
+			.orderBy(desc(documents.createdAt)),
+		db
+			.select({ id: projectUpdates.id, title: projectUpdates.title, body: projectUpdates.body, createdAt: projectUpdates.createdAt })
+			.from(projectUpdates)
+			.where(eq(projectUpdates.projectId, projectId))
+			.orderBy(desc(projectUpdates.createdAt)),
 	]);
 
 	const updatesByDeliverable = new Map<string, (typeof deliverableUpdates.$inferSelect)[]>();
@@ -360,6 +365,11 @@ export const getClientProjectQuery = query(async (projectId: string) => {
 			updates: updatesByDeliverable.get(d.id) ?? [],
 			hours: hoursByDeliverable.get(d.id) ?? 0,
 		})),
+		timeEntries: hourRows,
+		quotes: relatedQuotes,
+		invoices: projectInvoices,
+		documents: projectDocs,
+		updates: projectUpdateRows,
 	};
 }, "client-project");
 
@@ -826,11 +836,12 @@ export const signQuoteAction = formAction(async (formData: FormData) => {
 			itemsJson: items,
 			subtotal: totals.total,
 		});
-		await tx.update(quotes).set({ status: "accepted" }).where(eq(quotes.id, quoteId));
+		let imported = 0;
 		if (quote.projectId) {
 			await tx.update(projects).set({ fixedPrice: totals.total }).where(eq(projects.id, quote.projectId));
+			imported = await importQuoteDeliverables(tx, quoteId, quote.projectId);
 		}
-		return { success: `Signed by ${signerName}. The quote is now accepted.` } as
+		return { success: `Signed by ${signerName}. The quote is now accepted.${acceptanceImportNote(imported, Boolean(quote.projectId))}` } as
 			| { success: string }
 			| { error: string };
 	});

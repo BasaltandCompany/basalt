@@ -1790,6 +1790,20 @@ export const securityReports = pgTable(
 	},
 	(t) => [uniqueIndex("uq_security_reports_company_week").on(t.companyId, t.weekOf)],
 );
+
+// ── Impersonation audit (admin “view portal as client”) ──────────
+
+// One row per impersonation start. Operational log, deliberately NOT a
+// registered component (same call as the brain subsystem): it exists for
+// accountability, not as a business object. The session itself rides the
+// normal mc-client-session cookie — see lib/impersonation.ts.
+export const impersonationEvents = pgTable("impersonation_events", {
+	id: uuid("id").primaryKey().defaultRandom(),
+	adminEmail: text("admin_email").notNull(),
+	memberId: uuid("member_id").references(() => clientMembers.id, { onDelete: "set null" }),
+	companyId: uuid("company_id").references(() => companies.id, { onDelete: "set null" }),
+	startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+});
 // ── Inferred types (replaces hand-maintained interfaces) ───────────
 
 export type Company = typeof companies.$inferSelect;
@@ -1810,6 +1824,7 @@ export type QuoteItem = typeof quoteItems.$inferSelect;
 export type QuoteVersion = typeof quoteVersions.$inferSelect;
 export type QuoteSignature = typeof quoteSignatures.$inferSelect;
 export type SecurityReport = typeof securityReports.$inferSelect;
+export type ImpersonationEvent = typeof impersonationEvents.$inferSelect;
 
 // Type aliases for UI code (badge maps, selects, etc.)
 export type EngagementType = Project["engagementType"];

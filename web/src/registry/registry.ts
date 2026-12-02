@@ -353,7 +353,7 @@ const projectUpdate = defineComponent({
 	kind: "project-update",
 	label: "Project update",
 	description:
-		"A client-facing status update posted on a project and broadcast by email to the company's portal members — the weekly-update record. Post from the admin project page; the email carries a preview + this week's hours/deliverables digest.",
+		"A client-facing status update posted on a project and broadcast by email to the company's portal members — the weekly-update record. Post from the admin project page; the email carries a preview + this week's deliverables digest.",
 	table: projectUpdates,
 	title: (r) => r.title ?? r.body.slice(0, 60),
 	subtitle: (r) => (r.emailedAt ? "emailed to stakeholders" : "posted — not emailed"),

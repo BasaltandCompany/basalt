@@ -1,6 +1,6 @@
 {
-  "id": "fc3ab349-2475-49de-9a32-d3fe8dfc51e9",
-  "prevId": "59a31fc1-f996-4610-b074-319017437837",
+  "id": "24875c45-7588-4e3c-8107-1c03c6446973",
+  "prevId": "866082f9-e02c-4373-b642-a0375cee4549",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3649,6 +3649,78 @@
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.impersonation_events": {
+      "name": "impersonation_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "admin_email": {
+          "name": "admin_email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "member_id": {
+          "name": "member_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "company_id": {
+          "name": "company_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "impersonation_events_member_id_client_members_id_fk": {
+          "name": "impersonation_events_member_id_client_members_id_fk",
+          "tableFrom": "impersonation_events",
+          "tableTo": "client_members",
+          "columnsFrom": [
+            "member_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "impersonation_events_company_id_companies_id_fk": {
+          "name": "impersonation_events_company_id_companies_id_fk",
+          "tableFrom": "impersonation_events",
+          "tableTo": "companies",
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

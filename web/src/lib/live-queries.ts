@@ -1,6 +1,6 @@
-// Live admin feed — client side. Polls /api/changes every 5s while the tab is
-// visible; any new event revalidates all queries (agent edits appear ~5s, no
-// refresh). The pure reducer is exported for the test.
+// Live feed — client side. Polls /api/changes (admin) or /api/portal/changes
+// (portal) every 3s while the tab is visible; any new event revalidates all
+// queries (edits appear ~3s, no refresh). The pure reducer is exported for the test.
 import { onCleanup, onSettled } from "solid-js";
 
 const POLL_MS = 3_000; // knob: poll cadence while the tab is visible — open editors apply agent edits within ~this window
@@ -22,13 +22,17 @@ export function applyPoll(cursor: number | null, res: PollResult): { revalidate:
 	return { revalidate: res.events.length > 0, next: res.last };
 }
 
-/** Mount once (Layout.tsx). No-op during SSR. */
-// module-level: re-created Layouts must not stack a second poll loop
-let started = false;
-export function useLiveQueries(): void {
+/** Mount once per layout (Layout.tsx / PortalLayout.tsx). No-op during SSR.
+ *  endpoint picks the feed: /api/changes (admin session) or /api/portal/changes (portal session).
+ */
+// module-level, keyed by endpoint: re-created Layouts must not stack a second
+// poll loop, but an admin Layout earlier in the session must not block a later
+// portal Layout from polling its own feed
+const started: Record<string, boolean> = {};
+export function useLiveQueries(endpoint = "/api/changes"): void {
 	onSettled(() => {
-		if (started || typeof window === "undefined") return;
-		started = true;
+		if (started[endpoint] || typeof window === "undefined") return;
+		started[endpoint] = true;
 		let cursor: number | null = null;
 		let inFlight = false;
 
@@ -38,7 +42,7 @@ export function useLiveQueries(): void {
 			// dynamic: keeps this module import-clean for the reducer test (router import is client-only)
 			const { revalidate } = await import("@solidjs/router");
 			try {
-				const res = await fetch(`/api/changes?since=${cursor ?? 0}`, { headers: { accept: "application/json" } });
+				const res = await fetch(`${endpoint}?since=${cursor ?? 0}`, { headers: { accept: "application/json" } });
 				if (res.status === 200) {
 					const out = applyPoll(cursor, { ok: true, ...(await res.json()) });
 					cursor = out.next;

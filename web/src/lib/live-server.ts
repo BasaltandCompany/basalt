@@ -8,6 +8,7 @@ import { sql } from "drizzle-orm";
 import { getTableName } from "drizzle-orm";
 import { db } from "~/db";
 import { COMPONENTS } from "~/registry/registry";
+import { deliverableUpdates, quoteItems, documents } from "~/db/schema";
 
 const KEY = Symbol.for("madcactus.live-triggers");
 
@@ -23,8 +24,11 @@ async function attach(): Promise<void> {
 	`);
 
 	// table names come from schema.ts constants, not user input — raw is safe
-	const tables = Object.values(COMPONENTS)
-		.map((d) => `'${getTableName(d.table)}'`)
+	// Registry tables get triggers for free; EXTRA_LIVE_TABLES covers tables
+	// that are client-visible but deliberately unregistered (deliverable notes,
+	// quote line items, client documents) so portal live updates see them too.
+	const tables = [...Object.values(COMPONENTS).map((d) => d.table), deliverableUpdates, quoteItems, documents]
+		.map((t) => `'${getTableName(t)}'`)
 		.join(", ");
 	await db.execute(sql.raw(`
 		DO $do$
