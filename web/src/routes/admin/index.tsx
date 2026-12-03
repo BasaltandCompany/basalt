@@ -91,8 +91,10 @@ export default function Home() {
 	// the quick-log flap loading/disabled every cycle and kill open popups.
 	// The form's data is per-pick, not live: refetch only when the project changes.
 	const [logProjectId, setLogProjectId] = createSignal("");
+	// memoized: groupQuoteParts returns fresh arrays per read — without the memo,
+	// any parent re-render rebuilds the quote-part <For> and kills an open popup
 	const logTargets = createMemo(() => (logProjectId() ? untrack(() => getLogTargetsQuery(logProjectId())) : Promise.resolve({ deliverables: [], parts: [], entries: [] })));
-	const logGroups = () => groupQuoteParts(latest(logTargets)?.parts ?? []);
+	const logGroups = createMemo(() => groupQuoteParts(latest(logTargets)?.parts ?? []));
 	// loading only gates the FIRST fetch per project — with data present the
 	// selects stay enabled (background refetches never flap them)
 	const logTargetsLoading = () => logProjectId() !== "" && isPending(logTargets) && !latest(logTargets);
