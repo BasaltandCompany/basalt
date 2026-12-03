@@ -25,6 +25,17 @@ export async function getInstallation(installationId: number) {
 	return row ?? null;
 }
 
+/** Resolve an installation by repo owner (org-level webhook payloads omit
+ *  the installation block). Approved installations only. */
+export async function findInstallationIdByOwner(owner: string): Promise<number | null> {
+	const [row] = await db
+		.select({ installationId: reviewerInstallations.installationId })
+		.from(reviewerInstallations)
+		.where(and(eq(reviewerInstallations.accountLogin, owner), eq(reviewerInstallations.approved, true), eq(reviewerInstallations.enabled, true)))
+		.limit(1);
+	return row?.installationId ?? null;
+}
+
 export async function setApproved(installationId: number, approved: boolean) {
 	await db.update(reviewerInstallations).set({ approved }).where(eq(reviewerInstallations.installationId, installationId));
 }

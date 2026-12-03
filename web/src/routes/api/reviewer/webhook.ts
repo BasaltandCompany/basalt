@@ -1,7 +1,7 @@
 import type { APIEvent } from "filesystem-routing/api";
 import { isBotAuthor, type CheckSuiteEvent, type InstallationEvent, type IssueCommentEvent, type PullRequestEvent, verifySignature } from "~/lib/reviewer/github";
 import { reviewerDeps } from "~/lib/reviewer/deps";
-import { deleteInstallation, upsertInstallation } from "~/lib/reviewer/ledger";
+import { deleteInstallation, findInstallationIdByOwner, upsertInstallation } from "~/lib/reviewer/ledger";
 import { runFastLane } from "~/lib/reviewer/review";
 import { markStopped1h, maybeFixConflict, runFixLane } from "~/lib/reviewer/steward";
 import { runDeepLane, stopFixFor } from "~/lib/reviewer/sandbox";
@@ -45,6 +45,17 @@ export const POST = async (event: APIEvent) => {
 		else if (p.action === "deleted") await deleteInstallation(p.installation.id);
 		return json({ ok: true });
 	}
+
+	// Org-level webhooks (our fallback delivery path when the GitHub App's
+	// own hook is dark) omit the installation block entirely. Resolve the
+	// installation from the ledger by repo owner so the lanes still run.
+	if (!(payload as { installation?: { id: number } }).installation) {
+		const repo = (payload as { repository?: { full_name?: string } })?.repository?.full_name;
+		const owner = repo?.split("/")[0];
+		const id = owner ? await findInstallationIdByOwner(owner) : null;
+		if (id) (payload as { installation: { id: number } }).installation = { id };
+	}
+
 
 	if (eventName === "pull_request") {
 		const p = payload as PullRequestEvent;
