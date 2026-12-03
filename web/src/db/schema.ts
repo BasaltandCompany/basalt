@@ -498,6 +498,36 @@ export const projects = pgTable(
 	(t) => [index("idx_projects_company").on(t.companyId)],
 );
 
+// One evidence and permission record per engagement. Public copy is approved
+// separately from private feedback; only the exact approved draft can publish.
+export const projectProofs = pgTable("project_proofs", {
+	id: uuid("id").primaryKey().defaultRandom(),
+	projectId: uuid("project_id").notNull().unique().references(() => projects.id, { onDelete: "cascade" }),
+	baseline: text("baseline").notNull().default(""),
+	result: text("result").notNull().default(""),
+	period: text("period").notNull().default(""),
+	evidence: text("evidence").notNull().default(""),
+	publicDraft: text("public_draft").notNull().default(""),
+	followUpOn: date("follow_up_on"),
+	requestedAt: timestamp("requested_at", { withTimezone: true }),
+	feedback: text("feedback").notNull().default(""),
+	testimonial: text("testimonial").notNull().default(""),
+	reviewerId: uuid("reviewer_id").references(() => clientMembers.id, { onDelete: "set null" }),
+	reviewerName: text("reviewer_name").notNull().default(""),
+	reviewedDraft: text("reviewed_draft"),
+	respondedAt: timestamp("responded_at", { withTimezone: true }),
+	publicationScope: text("publication_scope").notNull().default("private"),
+	approvedDraft: text("approved_draft"),
+	approvedCompanyId: uuid("approved_company_id"),
+	approvedCompanyName: text("approved_company_name").notNull().default(""),
+	approvedAt: timestamp("approved_at", { withTimezone: true }),
+	publishedAt: timestamp("published_at", { withTimezone: true }),
+	createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+}, (t) => [check("proof_publication_scope", sql`${t.publicationScope} in ('private', 'anonymous', 'named')`)]).enableRLS();
+
+export type ProjectProof = typeof projectProofs.$inferSelect;
+
 // ── Time entries ───────────────────────────────────────────────────
 
 export const timeEntries = pgTable(

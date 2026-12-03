@@ -96,6 +96,7 @@ export default function PortalProject() {
 										: `$${d().project.hourlyRate}/hr`}
 								</span>
 							</p>
+							<Show when={d().proof}>{(proof) => <Card style={{ "margin-top": "24px" }}><a href={`/portal/proof/${proof().id}`}>Share feedback or review publication permission</a><p class="muted">Honest feedback stays private unless you explicitly approve the proposed public copy.</p></Card>}</Show>
 
 							<Show when={progress().total > 0}>
 								<Card style={{ padding: "24px", "margin-top": "24px" }}>
