@@ -60,3 +60,5 @@ prod by the Supabase GitHub integration on merge to main. One folder, strict rul
   One-time per environment (SQL editor, value never in git):
   `select vault.create_secret('<CRON_SECRET>', 'brain-cron-secret');`
   matching `CRON_SECRET` on Fly.
+
+Ask-lane test: safe to close.
