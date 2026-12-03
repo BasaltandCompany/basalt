@@ -36,6 +36,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Scan state (week-over-week fingerprints → fixed/regression detection).
+      # Cached, not committed: branch protection blocks direct pushes to main.
+      - uses: actions/cache@v4
+        with:
+          path: .security-state
+          key: security-state-${{ github.run_id }}
+          restore-keys: security-state-
+
       - uses: oven-sh/setup-bun@v2
 
       - name: Install scanners (osv-scanner, gitleaks, semgrep)
@@ -103,18 +111,6 @@ jobs:
                 || echo "::warning::findings POST failed for $slug — dashboard shows stale data; reports are unaffected"
             fi
           done
-      - name: Commit reports
-        run: |
-          git config user.name "security-scanner"
-          git config user.email "actions@users.noreply.github.com"
-          date=$(date +%F)
-          for slug in $(jq -r '.clients[].slug' web/scripts/security/assets/clients.json); do
-            git add -f "security-reports/$slug/$date.html" "security-reports/$slug/$date.pdf" 2>/dev/null || true
-            git add -f "security-reports/$slug/$date.md" 2>/dev/null || true
-            git add ".security-state/$slug/findings.json" ".security-state/$slug/meta.json" 2>/dev/null || true
-          done
-          git commit -m "weekly security reports $date" || echo "nothing to commit"
-          git push
 
       - uses: actions/upload-artifact@v4
         if: always()
