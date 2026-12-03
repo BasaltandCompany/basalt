@@ -21,7 +21,9 @@ async function main() {
   const reportsDir = path.join(argOf("--reports-dir") ?? path.join(process.cwd(), "security-reports"), slug);
 
   const skillDir = import.meta.dir;
-  const manifest = JSON.parse(await fs.readFile(path.join(skillDir, "assets", "clients.json"), "utf8"));
+  // --manifest overrides the committed clients.json (matches scan.ts --manifest)
+  const manifestPath = argOf("--manifest") ?? path.join(skillDir, "assets", "clients.json");
+  const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
   const client = manifest.clients.find((c: any) => c.slug === slug);
   if (!client) {
     console.error(`deliver: unknown client "${slug}"`);

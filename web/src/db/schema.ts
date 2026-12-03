@@ -1035,6 +1035,34 @@ export const reviewerReviews = pgTable(
 // scan workflow's findings POST (POST /api/security/findings, cron secret).
 // fingerprint is scan.ts's dedupe key; unique per company so week-over-week
 // NEW/STILL-OPEN/FIXED deltas come from this table instead of a state file.
+// ── Tech assets (per-company tech footprint) ─────────────────
+// The client's declared exposure surface: git repos, public-facing sites,
+// and on-prem/hosted systems. Drives /admin/tech and the weekly scan's
+// target manifest (GET /api/security/targets, cron secret).
+export const techAssets = pgTable(
+	"tech_assets",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		companyId: uuid("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "cascade" }),
+		// repo ("owner/name") | site (URL) | host (on-prem system)
+		kind: text("kind").notNull(),
+		name: text("name").notNull(),
+		// hosts only: CPE string for the NVD/KEV CVE watch
+		cpe: text("cpe"),
+		// sites only: run the full ZAP active scan instead of passive baseline
+		activeScan: boolean("active_scan").notNull().default(false),
+		notes: text("notes"),
+		createdAt: timestamp("created_at").notNull().defaultNow(),
+		updatedAt: timestamp("updated_at")
+			.notNull()
+			.defaultNow()
+			.$onUpdate(() => new Date()),
+	},
+	(t) => [index("idx_tech_assets_company").on(t.companyId, t.kind)],
+);
+
 export const SECURITY_FINDING_STATUSES = ["new", "open", "fixed", "accepted", "false_positive"] as const;
 export type SecurityFindingStatus = (typeof SECURITY_FINDING_STATUSES)[number];
 

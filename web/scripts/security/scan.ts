@@ -380,7 +380,9 @@ async function scanSite(site: { url: string; activeScan?: boolean }, tmp: string
   const script = site.activeScan ? "zap-full-scan.py" : "zap-baseline.py";
   const { stdout } = await sh(
     "docker",
-    ["run", "--rm", "-v", `${wrk}:/zap/wrk/:rw`, "zaproxy/zap-stable", script,
+    // --user 0:0: ZAP image runs as uid 1000 but can't write the host-mounted
+    // runner-owned workdir (AccessDeniedException on zap.json) — root is fine in a throwaway --rm container
+    ["run", "--rm", "--user", "0:0", "-v", `${wrk}:/zap/wrk/:rw`, "zaproxy/zap-stable", script,
       "-t", site.url, "-J", "zap.json", "-I"],
     [0, 1, 2, 3], // baseline exits nonzero when alerts found; we parse JSON instead
   );
@@ -782,8 +784,11 @@ async function main() {
   const yesActive = argv.includes("--yes-active");
 
   const skillDir = import.meta.dir; // scripts/security — assets live alongside
+  // --manifest overrides the committed clients.json (the workflow fetches the
+  // live /api/security/targets manifest so /admin/tech stays the source of truth)
+  const manifestPath = argv.includes("--manifest") ? argv[argv.indexOf("--manifest") + 1] : path.join(skillDir, "assets", "clients.json");
   const manifest: { clients: ClientConfig[] } = JSON.parse(
-    await fs.readFile(path.join(skillDir, "assets", "clients.json"), "utf8"),
+    await fs.readFile(manifestPath, "utf8"),
   );
   const client = manifest.clients.find((c) => c.slug === slug);
   if (!client) {
