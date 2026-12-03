@@ -22,7 +22,7 @@ export type PiOptions = {
 };
 
 function args(opts: PiOptions): string[] {
-	const a = ["--print", "--no-session", "--provider", "zen", "--model", opts.model, "--system-prompt", opts.systemPrompt];
+	const a = ["--print", "--no-session", "--provider", "opencode-go", "--model", opts.model, "--system-prompt", opts.systemPrompt];
 	a.push(...(opts.tools?.length ? ["--tools", opts.tools.join(",")] : ["-nt"]));
 	return a;
 }

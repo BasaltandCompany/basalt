@@ -52,7 +52,7 @@ function hardDeadline(): number {
 }
 
 function runPi(opts: { cwd: string; systemPrompt: string; userPrompt: string; model: string; tools?: string[]; timeoutMs: number }): Promise<{ ok: boolean; output: string }> {
-	const args = ["--print", "--no-session", "--provider", "zen", "--model", opts.model, "--system-prompt", opts.systemPrompt];
+	const args = ["--print", "--no-session", "--provider", "opencode-go", "--model", opts.model, "--system-prompt", opts.systemPrompt];
 	args.push(...(opts.tools?.length ? ["--tools", opts.tools.join(",")] : ["-nt"]));
 	const child = spawn("pi", args, {
 		cwd: opts.cwd,
