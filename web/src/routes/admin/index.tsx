@@ -386,20 +386,18 @@ export default function Home() {
 											<input type="date" id="entry_date" name="entry_date" value={today} required />
 									</div>
 								</div>
-								<Show when={logProjectId()}>
-									<div class="form-row">
-										<div class="form-group">
-											<label for="deliverable_id">Deliverable (optional)</label>
-											<select id="deliverable_id" name="deliverable_id" style={{ width: "100%" }}>
-												<option value="">— none —</option>
-												<For each={logDeliverables() ?? []}>{(dv) => <option value={dv.id}>{dv.title}</option>}</For>
-											</select>
-										</div>
-										<QuotePartSelect groups={logGroups} />
+								<div class="form-row">
+									<div class="form-group">
+										<label for="deliverable_id">Deliverable (optional)</label>
+										<select id="deliverable_id" name="deliverable_id" disabled={!logProjectId()} style={{ width: "100%" }}>
+											<option value="">{logProjectId() ? "— none —" : "pick a project first"}</option>
+											<For each={logDeliverables() ?? []}>{(dv) => <option value={dv.id}>{dv.title}</option>}</For>
+										</select>
 									</div>
-									<Show when={(logParts() ?? []).length > 0}>
-										<QuotePartBurn groups={logGroups} logged={(id) => loggedPartHours(logEntries(), id)} />
-									</Show>
+									<QuotePartSelect groups={logGroups} disabled={!logProjectId()} />
+								</div>
+								<Show when={logProjectId() && (logParts() ?? []).length > 0}>
+									<QuotePartBurn groups={logGroups} logged={(id) => loggedPartHours(logEntries(), id)} />
 								</Show>
 									<div class="form-row">
 										<div class="form-group">

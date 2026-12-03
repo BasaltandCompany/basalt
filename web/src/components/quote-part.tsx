@@ -32,12 +32,12 @@ export function loggedPartHours(
 	return (entries ?? []).filter((e) => e.quoteItemId === quoteItemId).reduce((sum, e) => sum + e.hours, 0);
 }
 
-export function QuotePartSelect(props: { groups: () => PartGroup[] }) {
+export function QuotePartSelect(props: { groups: () => PartGroup[]; disabled?: boolean }) {
 	return (
 		<div class="form-group">
 			<label for="quote_item_id">Quote part (optional)</label>
-			<select id="quote_item_id" name="quote_item_id" style={{ width: "100%" }}>
-				<option value="">— none —</option>
+			<select id="quote_item_id" name="quote_item_id" disabled={props.disabled} style={{ width: "100%" }}>
+				<option value="">{props.disabled ? "pick a project first" : "— none —"}</option>
 				<For each={props.groups()}>
 					{(g) => (
 						<optgroup label={g.title}>
