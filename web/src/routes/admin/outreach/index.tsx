@@ -929,7 +929,19 @@ function SequenceCell(props: { p: ProspectCard; templates: SeqTemplate[] }) {
 					style={{ "font-size": "12px" }}
 					onChange={(e) => {
 						const t = props.templates.find((x) => x.id === e.currentTarget.value);
-						if (t && applyTouch(t.steps)) stamp(t, 1);
+						// applyTouch (NOT advance) stamps step 1 with its own D-offset
+						// — advanceTouch(steps, 1) would skip the first touch
+						const a = t ? applyTouch(t.steps) : null;
+						if (t && a)
+							save(
+								{
+									sequenceTemplateId: t.id,
+									sequenceStep: a.step,
+									nextActionAt: new Date(Date.now() + a.days * 86_400_000),
+									nextActionNote: a.touch.subject ?? a.touch.note ?? null,
+								},
+								"Sequence applied",
+							);
 					}}
 				>
 					<option value="">Apply sequence…</option>
