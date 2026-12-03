@@ -26,7 +26,7 @@ RUN bun run build
 # the runner copies the binary + runtime out of here. Declared BEFORE the
 # runner stage so COPY --from references stay forward-free.
 FROM node:24-bookworm-slim AS pi
-RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent
+RUN npm install -g @earendil-works/pi-coding-agent # scripts required — newer pi generates cli-runtime.js at install
 
 # ═══ Runner: prod deps + compiled output ═══
 FROM oven/bun:1.4 AS runner
