@@ -32,6 +32,7 @@ import {
 	shortLinks,
 	invoices,
 	deliverables,
+	agentRuns,
 	issues,
 	issueComments,
 	projectUpdates,
@@ -301,6 +302,18 @@ const deliverable = defineComponent({
 	adminPath: (r) => `/admin/projects/${r.projectId}`,
 	search: { columns: [deliverables.title, deliverables.description] },
 	ownerLinks: [{ key: "projectId", column: deliverables.projectId, kind: "project" }],
+});
+
+const agentRun = defineComponent({
+	kind: "agent-run",
+	label: "Agent run",
+	description: "One settled Pi task, with per-model usage, API-equivalent cost, wall runtime, and a human-confirmed deliverable/project reference.",
+	table: agentRuns,
+	title: (r) => r.title,
+	subtitle: (r) => `${r.workspace ?? "Pi"} · ${(r.elapsedMs / 60_000).toFixed(1)} min agent elapsed`,
+	status: { get: (r) => r.status, all: ["proposed", "confirmed", "dismissed"] },
+	adminPath: () => "/admin/agent-runs",
+	search: { columns: [agentRuns.title, agentRuns.workspace] },
 });
 
 // Issues — the internal Linear-lite tracker (Collin + agents). Distinct from
@@ -600,6 +613,7 @@ export const COMPONENTS: Record<string, AnyComponentDefinition> = {
 	"short-link": shortLink as AnyComponentDefinition,
 	invoice: invoice as AnyComponentDefinition,
 	deliverable: deliverable as AnyComponentDefinition,
+	"agent-run": agentRun as AnyComponentDefinition,
 	issue: issue as AnyComponentDefinition,
 	"project-update": projectUpdate as AnyComponentDefinition,
 	"pull_request": pullRequest as AnyComponentDefinition,

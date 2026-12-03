@@ -35,6 +35,12 @@ declare module "virtual:file-routes" {
   /** The flat route manifest, in scan order. */
   const routes: readonly [
     {
+      path: "/admin/agent-runs";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/agent-runs"), Extract<"default", keyof typeof import("./src/routes/admin/agent-runs")>>>;
+      $$route?: undefined;
+    },
+    {
       path: "/admin/api-keys";
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/api-keys"), Extract<"default", keyof typeof import("./src/routes/admin/api-keys")>>>;
@@ -314,6 +320,14 @@ declare module "virtual:file-routes" {
       path: "/admin/videos";
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/videos"), Extract<"default", keyof typeof import("./src/routes/admin/videos")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/api/agent-runs";
+      page: false;
+      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/agent-runs"), Extract<"GET", keyof typeof import("./src/routes/api/agent-runs")>>>;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/agent-runs"), Extract<"POST", keyof typeof import("./src/routes/api/agent-runs")>>>;
+      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/agent-runs"), Extract<"GET", keyof typeof import("./src/routes/api/agent-runs")>>>;
       $$route?: undefined;
     },
     {
@@ -1384,6 +1398,14 @@ declare module "virtual:file-routes" {
       id: "/portal/security";
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/portal/security"), Extract<"default", keyof typeof import("./src/routes/portal/security")>>>;
+      $$route?: undefined;
+      children?: undefined;
+    },
+    {
+      path: "/admin/agent-runs";
+      id: "/admin/agent-runs";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/agent-runs"), Extract<"default", keyof typeof import("./src/routes/admin/agent-runs")>>>;
       $$route?: undefined;
       children?: undefined;
     },

@@ -756,6 +756,43 @@ export const deliverableUpdates = pgTable(
 	],
 );
 
+// One settled Pi task. Agent elapsed time is wall runtime, never billable hours.
+// Deliverable/project attribution is a reference in entity_links.
+export type AgentRunModelUsage = {
+	provider: string;
+	model: string;
+	input: number;
+	output: number;
+	cacheRead: number;
+	cacheWrite: number;
+	totalTokens: number;
+	apiCostUsd: number;
+};
+
+export const agentRuns = pgTable(
+	"agent_runs",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		sessionId: text("session_id").notNull(),
+		runId: text("run_id").notNull(),
+		startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+		endedAt: timestamp("ended_at", { withTimezone: true }).notNull(),
+		elapsedMs: integer("elapsed_ms").notNull(),
+		title: text("title").notNull(),
+		workspace: text("workspace"),
+		usage: jsonb("usage").$type<AgentRunModelUsage[]>().notNull().default([]),
+		status: text("status").$type<"proposed" | "confirmed" | "dismissed">().notNull().default("proposed"),
+		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		uniqueIndex("uq_agent_runs_session_run").on(t.sessionId, t.runId),
+		index("idx_agent_runs_ended").on(t.endedAt),
+		check("agent_run_elapsed_check", sql`${t.elapsedMs} >= 0`),
+		check("agent_run_span_check", sql`${t.endedAt} >= ${t.startedAt}`),
+		check("agent_run_status_check", sql`${t.status} in ('proposed', 'confirmed', 'dismissed')`),
+	],
+);
+
 // ── Project status updates (client-facing broadcasts) ──────────────
 // Collin posts a status update on a project from the admin side; emailing
 // the company's portal members goes through lib/notify.ts (Resend) and
