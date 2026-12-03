@@ -1,8 +1,7 @@
 import { Title } from "@solidjs/meta";
 import { createMemo } from "solid-js";
 import { useAction } from "@solidjs/router";
-import { For, Show, Loading, createSignal } from "solid-js";
-import { isPending, latest } from "solid-js";
+import { For, Show, Loading, createSignal, isPending, latest, untrack } from "solid-js";
 import Layout from "~/components/Layout";
 import ConfirmButton from "~/components/ConfirmButton";
 import {
@@ -87,12 +86,16 @@ export default function Home() {
 	// Guard + in-flight indicator: a second click while the action runs must
 	// not submit a duplicate entry.
 	const [logging, setLogging] = createSignal(false);
-	// One round-trip for all three lookups — three separate RPCs lagged the
-	// selects behind the project pick. Same isPending/latest reads as before.
+	// untrack: the live-edit poll revalidate()s ALL queries every 3s on any
+	// change event (multi-agent dev machine = constantly) — a tracked read made
+	// the quick-log flap loading/disabled every cycle and kill open popups.
+	// The form's data is per-pick, not live: refetch only when the project changes.
 	const [logProjectId, setLogProjectId] = createSignal("");
-	const logTargets = createMemo(() => (logProjectId() ? getLogTargetsQuery(logProjectId()) : Promise.resolve({ deliverables: [], parts: [], entries: [] })));
+	const logTargets = createMemo(() => (logProjectId() ? untrack(() => getLogTargetsQuery(logProjectId())) : Promise.resolve({ deliverables: [], parts: [], entries: [] })));
 	const logGroups = () => groupQuoteParts(latest(logTargets)?.parts ?? []);
-	const logTargetsLoading = () => logProjectId() !== "" && isPending(logTargets);
+	// loading only gates the FIRST fetch per project — with data present the
+	// selects stay enabled (background refetches never flap them)
+	const logTargetsLoading = () => logProjectId() !== "" && isPending(logTargets) && !latest(logTargets);
 	// A part/deliverable picked for the previous project must not ride along
 	// when the project changes — the server would silently null it out.
 	let deliverableSel: HTMLSelectElement | undefined;

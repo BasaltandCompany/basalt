@@ -164,6 +164,19 @@ test("dashboard: picking a project reveals deliverable + quote part and attribut
 	await expect(burn).toContainText(PART_NAME);
 	await expect(burn).toContainText("/ 2h");
 
+	// Flap check: the live-edit poll revalidate()s ALL queries every 3s on any
+	// change event — with a tracked query read the selects flapped
+	// loading/disabled every cycle and killed open popups. Fire change events
+	// and cross at least one poll cycle: the selects must stay enabled.
+	await sql`insert into change_events ("table", op, row_id) values ('projects', 'update', ${projectId})`;
+	await page.waitForTimeout(4500);
+	await sql`insert into change_events ("table", op, row_id) values ('projects', 'update', ${projectId})`;
+	await page.waitForTimeout(4500);
+	await expect(partSelect).toBeEnabled();
+	await expect(partSelect.locator("option", { hasText: PART_NAME })).toHaveCount(1);
+	await expect(deliverableSelect).toBeEnabled();
+	await page.screenshot({ path: `test-results/dashboard-flap-check-${STAMP}.png`, fullPage: false });
+
 	// Log 0.25h against the optional part on the dashboard.
 	await selectPart(page, OPTIONAL_PART_NAME);
 	const form = page.locator('form:has(textarea[name="description"])');
