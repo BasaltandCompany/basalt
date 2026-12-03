@@ -9,7 +9,9 @@ import {
 	deleteTimeEntryAction,
 	getDashboardQuery,
 	getUserQuery,
+	getProjectEntriesQuery,
 } from "~/lib/queries";
+import { getDeliverablesQuery, getProjectQuotePartsQuery } from "~/lib/admin-queries";
 import {
 	DELIVERABLE_STATUS_META,
 	getOverviewQuery,
@@ -17,6 +19,7 @@ import {
 } from "~/lib/overview";
 import { Button, Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@basaltac/ui";
 import SelectField from "~/components/select-field";
+import { groupQuoteParts, loggedPartHours, QuotePartSelect, QuotePartBurn } from "~/components/quote-part";
 
 /** Render an external-source metric, degrading to a muted "not connected" tile. */
 function SourceTile(props: {
@@ -81,6 +84,12 @@ export default function Home() {
 	// Guard + in-flight indicator: a second click while the action runs must
 	// not submit a duplicate entry.
 	const [logging, setLogging] = createSignal(false);
+	// The quick-log form loads deliverables/quote parts for the chosen project.
+	const [logProjectId, setLogProjectId] = createSignal("");
+	const logDeliverables = createMemo(() => (logProjectId() ? getDeliverablesQuery(logProjectId()) : []));
+	const logParts = createMemo(() => (logProjectId() ? getProjectQuotePartsQuery(logProjectId()) : []));
+	const logEntries = createMemo(() => (logProjectId() ? getProjectEntriesQuery(logProjectId()) : []));
+	const logGroups = () => groupQuoteParts(logParts() ?? []);
 
 	const today = new Date().toISOString().slice(0, 10);
 
@@ -369,13 +378,29 @@ export default function Home() {
 														label: `${p.name} — ${p.companyName}`,
 													}))
 												}
+												onChange={setLogProjectId}
 											/>
 										</div>
 										<div class="form-group">
 											<label for="entry_date">Date</label>
 											<input type="date" id="entry_date" name="entry_date" value={today} required />
-										</div>
 									</div>
+								</div>
+								<Show when={logProjectId()}>
+									<div class="form-row">
+										<div class="form-group">
+											<label for="deliverable_id">Deliverable (optional)</label>
+											<select id="deliverable_id" name="deliverable_id" style={{ width: "100%" }}>
+												<option value="">— none —</option>
+												<For each={logDeliverables() ?? []}>{(dv) => <option value={dv.id}>{dv.title}</option>}</For>
+											</select>
+										</div>
+										<QuotePartSelect groups={logGroups} />
+									</div>
+									<Show when={(logParts() ?? []).length > 0}>
+										<QuotePartBurn groups={logGroups} logged={(id) => loggedPartHours(logEntries(), id)} />
+									</Show>
+								</Show>
 									<div class="form-row">
 										<div class="form-group">
 											<label for="hours">Hours</label>

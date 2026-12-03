@@ -12,6 +12,8 @@ import {
 	deliverables,
 	deliverableUpdates,
 	timer,
+	quotes,
+	quoteItems,
 } from "~/db/schema";
 import type { Project, EngagementType, ProjectStatus } from "~/db/schema";
 
@@ -303,6 +305,19 @@ function refererFromFormData(formData: FormData) {
 	return "/";
 }
 
+/** A crafted quote_item_id must not attribute hours to another project's part */
+async function resolveQuoteItemId(projectId: string, formData: FormData): Promise<string | null> {
+	const id = String(formData.get("quote_item_id") || "") || null;
+	if (!id) return null;
+	const [owned] = await db
+		.select({ id: quoteItems.id })
+		.from(quoteItems)
+		.innerJoin(quotes, eq(quotes.id, quoteItems.quoteId))
+		.where(and(eq(quoteItems.id, id), eq(quotes.projectId, projectId)))
+		.limit(1);
+	return owned ? id : null;
+}
+
 export const createTimeEntryAction = formAction(async (formData: FormData) => {
 	"use server";
 	await requireAdmin();
@@ -312,7 +327,7 @@ export const createTimeEntryAction = formAction(async (formData: FormData) => {
 		// optional deliverable link — empty select → unlinked hours
 		deliverableId: String(formData.get("deliverable_id") || "") || null,
 		// optional quote line item link ("part" of the quote) — empty select → unlinked
-		quoteItemId: String(formData.get("quote_item_id") || "") || null,
+		quoteItemId: await resolveQuoteItemId(projectId, formData),
 		entryDate: new Date(String(formData.get("entry_date"))),
 		hours: Number(formData.get("hours")),
 		description: String(formData.get("description")),

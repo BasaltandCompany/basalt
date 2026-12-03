@@ -90,7 +90,7 @@ function ItemRows(props: {
 								<input name="name" value={item.name} required style={{ width: "180px" }} />
 								<textarea name="detail" rows={1} ref={fit} onInput={(e) => fit(e.currentTarget)} style={{ flex: "1", "min-width": "160px", "min-height": "64px", resize: "vertical", "field-sizing": "content" }}>{item.detail ?? ""}</textarea>
 								<input name="hours" type="number" step="0.5" value={item.hours} style={{ width: "80px" }} title="Hours" />
-								<span class="mono muted" style={{ "min-width": "90px", "text-align": "right", "font-size": "12px" }} title="Hours logged against this line">{item.loggedHours}h logged</span>
+								<span class="mono muted" style={{ "min-width": "90px", "text-align": "right", "font-size": "12px" }} title="Hours logged against this line">{item.loggedHours ?? 0}h logged</span>
 								<input name="unit_rate" type="number" step="1" value={item.unitRate} style={{ width: "100px" }} title="Rate" />
 								<span class="mono" style={{ "min-width": "80px", "text-align": "right" }}>{money(item.hours * item.unitRate)}</span>
 								<Button type="submit" size="sm" variant="outline" disabled={busy()}>Save</Button>
