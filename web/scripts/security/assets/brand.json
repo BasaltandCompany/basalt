@@ -1,0 +1,13 @@
+{
+  "company": "Basalt & Company",
+  "background": "#0A0A0A",
+  "foreground": "#FAFAFA",
+  "card": "#111113",
+  "muted": "#1A1A1C",
+  "mutedForeground": "rgba(250, 250, 250, 0.55)",
+  "border": "rgba(250, 250, 250, 0.12)",
+  "signal": "#C8102E",
+  "fontSerif": "'Bodoni Moda', 'Bodoni MT', Georgia, serif",
+  "fontSans": "'Geist', ui-sans-serif, system-ui, sans-serif",
+  "footerNote": "Prepared by Basalt & Company"
+}

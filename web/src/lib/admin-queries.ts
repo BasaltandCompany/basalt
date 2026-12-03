@@ -26,6 +26,7 @@ import {
 	tools,
 	apiKeys,
 	outreachProspects,
+	sequenceTemplates,
 	videos,
 	campaigns,
 	campaignCompanies,
@@ -43,6 +44,10 @@ import {
 	githubInstallations,
 	reviewerInstallations,
 	reviewerReviews,
+	securityFindings,
+	securityReports,
+	fixRequests,
+	SECURITY_FINDING_STATUSES,
 } from "~/db/schema";
 import type {
 	DocumentType,
@@ -60,6 +65,7 @@ import { normalizeBrainTools } from "~/lib/brain-activity";
 import { contactSuggestionsFor, latestThreadFor } from "~/lib/outreach-email";
 import { triggerSyncIfStale } from "~/lib/email-queries";
 import { lintVoiceText, recordLintOverrides } from "~/lib/voice-lint-db";
+import { DEFAULT_TEMPLATE_DESCRIPTION, DEFAULT_TEMPLATE_NAME, DEFAULT_TEMPLATE_STEPS } from "~/lib/sequence";
 import { sendStatusUpdateEmail, sendQuoteReadyEmail } from "~/lib/notify";
 import { campaignStats } from "~/lib/campaign-stats";
 import { setProspectVideo } from "~/lib/videos";
@@ -1027,6 +1033,7 @@ export const getOutreachQuery = query(async () => {
 	// synced rows, and fresh rows land on the next board load (sync is
 	// fire-and-forget — never block the board on Gmail round-trips)
 	await triggerSyncIfStale().catch(() => {});
+	await ensureDefaultSequenceTemplate();
 	const rows = await db
 		.select()
 		.from(outreachProspects)
@@ -1050,7 +1057,12 @@ export const getOutreachQuery = query(async () => {
 		.select({ id: campaigns.id, name: campaigns.name })
 		.from(campaigns)
 		.orderBy(asc(campaigns.name));
-	return { all, campaigns: campaignList };
+	// sequence templates for apply/advance UIs (read-only here — seeded, rarely edited)
+	const templates = await db
+		.select({ id: sequenceTemplates.id, name: sequenceTemplates.name, steps: sequenceTemplates.steps })
+		.from(sequenceTemplates)
+		.orderBy(asc(sequenceTemplates.name));
+	return { all, campaigns: campaignList, templates };
 }, "admin-outreach");
 
 export const createOutreachAction = formAction(async (formData: FormData) => {
@@ -1144,6 +1156,38 @@ export const setOutreachIcpAction = formAction(async (formData: FormData) => {
 	await revalidate(getOutreachQuery.key);
 	return { success: "ICP fields saved." };
 }, "setOutreachIcp");
+
+// ── Sequence templates (multi-touch cadences) ─────────────────────
+
+/** Lazily seed the default cadence (ensureIcpFunnel pattern): the schema
+ *  migration ships no rows, so first admin load inserts the template.
+ *  Idempotent — a no-op once the row exists (collin can edit it freely after).
+ *  ponytail: NOT exported — Solid Start compiles exported functions of
+ *  route-imported modules into the client bundle, and this touches ~/db
+ *  ("import bun" unresolvable in the client build; ssr-probe/docker CI). */
+async function ensureDefaultSequenceTemplate() {
+	const [row] = await db
+		.select({ id: sequenceTemplates.id })
+		.from(sequenceTemplates)
+		.where(eq(sequenceTemplates.name, DEFAULT_TEMPLATE_NAME))
+		.limit(1);
+	if (row) return;
+	await db
+		.insert(sequenceTemplates)
+		.values({
+			name: DEFAULT_TEMPLATE_NAME,
+			description: DEFAULT_TEMPLATE_DESCRIPTION,
+			steps: DEFAULT_TEMPLATE_STEPS,
+		})
+		.onConflictDoNothing({ target: sequenceTemplates.name });
+}
+
+export const getSequenceTemplatesQuery = query(async () => {
+	"use server";
+	await requireAdmin();
+	await ensureDefaultSequenceTemplate();
+	return db.select().from(sequenceTemplates).orderBy(asc(sequenceTemplates.name));
+}, "admin-sequences");
 
 // Sidebar badge: prospects whose next action is due now (excludes terminal stages).
 export const getDueOutreachCountQuery = query(async () => {
@@ -2273,3 +2317,121 @@ export const unlinkGithubIdentityAction = formAction(async (formData: FormData) 
 	await revalidate([getGithubIdentitiesQuery.key]);
 	return { success: "GitHub identity unlinked." };
 }, "unlink-github-identity");
+
+// ── Basalt Reviewer (installations + reviews + fix PRs) ────────────
+
+/** Installations with their company mapping — the reviewer service's old
+ *  Basic-auth /admin, now a dashboard page. */
+export const getReviewerInstallationsQuery = query(async () => {
+	"use server";
+	await requireAdmin();
+	const [installs, companyList] = await Promise.all([
+		db.select().from(reviewerInstallations).orderBy(reviewerInstallations.createdAt),
+		db.select({ id: companies.id, name: companies.name }).from(companies).orderBy(companies.name),
+	]);
+	return { installs, companies: companyList };
+}, "reviewer-installations");
+
+/** One toggle for the installations page: field picked from a whitelist so
+ *  the form can't write arbitrary columns. */
+export const updateReviewerInstallationAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const installationId = Number(formData.get("installation_id"));
+	const field = String(formData.get("field") || "");
+	if (!installationId) return { error: "Missing installation" };
+	switch (field) {
+		case "approve":
+			await db.update(reviewerInstallations).set({ approved: true, enabled: true }).where(eq(reviewerInstallations.installationId, installationId));
+			break;
+		case "enabled":
+			await db.update(reviewerInstallations).set({ enabled: formData.get("value") === "1" }).where(eq(reviewerInstallations.installationId, installationId));
+			break;
+		case "steward":
+			await db.update(reviewerInstallations).set({ steward: formData.get("value") === "1" }).where(eq(reviewerInstallations.installationId, installationId));
+			break;
+		case "companyId": {
+			const companyId = String(formData.get("value") || "");
+			if (companyId && !(await db.select({ id: companies.id }).from(companies).where(eq(companies.id, companyId)).limit(1)).length) {
+				return { error: "Unknown company" };
+			}
+			await db.update(reviewerInstallations).set({ companyId: companyId || null }).where(eq(reviewerInstallations.installationId, installationId));
+			break;
+		}
+		case "approvalsMode": {
+			const mode = String(formData.get("value") || "off");
+			if (!["off", "observe", "active"].includes(mode)) return { error: "Bad mode" };
+			await db.update(reviewerInstallations).set({ approvalsMode: mode }).where(eq(reviewerInstallations.installationId, installationId));
+			break;
+		}
+		default:
+			return { error: "Unknown field" };
+	}
+	await revalidate([getReviewerInstallationsQuery.key]);
+	return { success: "Saved." };
+}, "update-reviewer-installation");
+
+/** All audit findings (newest scan week first), with company names + the
+ *  latest weekly reports + recent fix requests. */
+export const getSecurityFindingsQuery = query(async () => {
+	"use server";
+	await requireAdmin();
+	const [rows, reports, jobs] = await Promise.all([
+		db
+			.select({ finding: securityFindings, companyName: companies.name })
+			.from(securityFindings)
+			.leftJoin(companies, eq(companies.id, securityFindings.companyId))
+			.orderBy(
+				desc(securityFindings.weekOf),
+				sql`array_position(array['critical','high','medium','low','info']::text[], ${securityFindings.severity}::text)`,
+				sql`array_position(array['new','open','fixed','accepted','false_positive']::text[], ${securityFindings.status}::text)`,
+			)
+			.limit(400),
+		db
+			.select({ report: securityReports, companyName: companies.name })
+			.from(securityReports)
+			.innerJoin(companies, eq(companies.id, securityReports.companyId))
+			.orderBy(desc(securityReports.weekOf))
+			.limit(30),
+		db.select().from(fixRequests).orderBy(desc(fixRequests.createdAt)).limit(20),
+	]);
+	return { findings: rows, reports, fixRequests: jobs, statuses: SECURITY_FINDING_STATUSES };
+}, "security-findings");
+
+/** Human decision on a finding — accepted / false_positive are sticky across
+ *  future scans; resetting to open puts it back in the live queue. */
+export const updateSecurityFindingStatusAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const id = String(formData.get("finding_id") || "");
+	const status = String(formData.get("status") || "");
+	if (!id || !(SECURITY_FINDING_STATUSES as readonly string[]).includes(status)) return { error: "Bad status" };
+	await db
+		.update(securityFindings)
+		.set({ status: status as (typeof SECURITY_FINDING_STATUSES)[number], resolvedAt: status === "fixed" ? new Date() : null })
+		.where(eq(securityFindings.id, id));
+	await revalidate([getSecurityFindingsQuery.key]);
+	return { success: "Status saved." };
+}, "update-security-finding-status");
+
+/** One-click fix PR from an admin page. Spawns the sandbox; the PR URL
+ *  lands back on the finding/review row when the runner calls home. */
+export const createFixRequestAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const findingId = String(formData.get("finding_id") || "");
+	const reviewId = String(formData.get("review_id") || "");
+	if (!findingId && !reviewId) return { error: "Nothing to fix" };
+	const { createFixRequest } = await import("~/lib/security/finding-fix");
+	const { reviewerDeps } = await import("~/lib/reviewer/deps");
+	try {
+		await createFixRequest(
+			reviewerDeps(),
+			findingId ? { kind: "security_finding", findingId } : { kind: "pr_review", reviewId: reviewId! },
+		);
+	} catch (err) {
+		return { error: err instanceof Error ? err.message : String(err) };
+	}
+	await revalidate([getSecurityFindingsQuery.key, getReviewerReviewsQuery.key]);
+	return { success: "Fix started — the PR link appears on the page when it opens." };
+}, "create-fix-request");

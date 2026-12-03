@@ -139,6 +139,10 @@ export const outreachProspects = pgTable(
 		// set once the connect automation sent the invite — never invite twice
 		invitedAt: timestamp("invited_at", { withTimezone: true }),
 		notes: text("notes"),
+		// multi-touch cadence position: which template is running and the
+		// 1-based step; both null = no sequence applied (manual scheduling)
+		sequenceTemplateId: uuid("sequence_template_id").references(() => sequenceTemplates.id, { onDelete: "set null" }),
+		sequenceStep: integer("sequence_step"),
 		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp("updated_at", { withTimezone: true })
 			.notNull()
@@ -372,6 +376,45 @@ export const campaignCompanies = pgTable(
 	},
 	(t) => [uniqueIndex("campaign_company_uq").on(t.campaignId, t.companyName)],
 );
+
+// ── Sequence templates (multi-touch outreach cadences) ────────────
+// An ordered touch list (channel, day offset from the previous touch,
+// subject/note stub). Applying one to a prospect row stamps nextActionAt;
+// completing a touch advances sequenceStep and re-stamps. The last step
+// repeats monthly — cadences never silently end.
+export const TOUCH_CHANNELS = [
+	"call",
+	"voicemail",
+	"email",
+	"linkedin-connect",
+	"linkedin-comment",
+	"on-thread",
+	"loom",
+	"quiet",
+] as const;
+export type TouchChannel = (typeof TOUCH_CHANNELS)[number];
+export type SequenceTouch = {
+	channel: TouchChannel;
+	/** days after the previous touch completes (0 = same day) */
+	dayOffset: number;
+	/** email subject / short stub shown on the card */
+	subject?: string;
+	/** what to actually do/say — the stub that lands in nextActionNote */
+	note?: string;
+};
+
+export const sequenceTemplates = pgTable("sequence_templates", {
+	id: uuid("id").primaryKey().defaultRandom(),
+	name: text("name").notNull().unique(),
+	description: text("description"),
+	steps: jsonb("steps").$type<SequenceTouch[]>().notNull().default([]),
+	createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	updatedAt: timestamp("updated_at", { withTimezone: true })
+		.notNull()
+		.defaultNow()
+		.$onUpdate(() => new Date()),
+});
+export type SequenceTemplate = typeof sequenceTemplates.$inferSelect;
 
 // ── Client members (the person / portal login) ─────────────────────
 
@@ -915,6 +958,8 @@ export const reviewerReviews = pgTable(
 		testsPassed: integer("tests_passed"), // deep lane only
 		testsFailed: integer("tests_failed"),
 		error: text("error"),
+		// posted review markdown — the dashboard shows findings without a GitHub trip
+		body: text("body"),
 		createdAt: timestamp("created_at").notNull().defaultNow(),
 	},
 	(t) => [
@@ -922,6 +967,77 @@ export const reviewerReviews = pgTable(
 		index("idx_reviewer_reviews_installation").on(t.installationId, t.createdAt),
 		index("idx_reviewer_reviews_repo_number").on(t.repo, t.prNumber),
 	],
+);
+
+// ── Security findings (weekly audit, first-class) ─────────────────
+// One row per deduped finding per client company, upserted by the weekly
+// scan workflow's findings POST (POST /api/security/findings, cron secret).
+// fingerprint is scan.ts's dedupe key; unique per company so week-over-week
+// NEW/STILL-OPEN/FIXED deltas come from this table instead of a state file.
+export const SECURITY_FINDING_STATUSES = ["new", "open", "fixed", "accepted", "false_positive"] as const;
+export type SecurityFindingStatus = (typeof SECURITY_FINDING_STATUSES)[number];
+
+export const securityFindings = pgTable(
+	"security_findings",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		companyId: uuid("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "cascade" }),
+		// Monday of the scan week that last reported this finding (YYYY-MM-DD)
+		weekOf: date("week_of").notNull(),
+		// osv | gitleaks | semgrep | rls | zap | infra | gh
+		tool: text("tool").notNull(),
+		severity: text("severity").notNull().default("medium"), // critical|high|medium|low|info
+		fingerprint: text("fingerprint").notNull(),
+		title: text("title").notNull(),
+		detail: text("detail").notNull().default(""),
+		// the Fix block — exact command or patch-level instruction
+		fixText: text("fix_text").notNull().default(""),
+		// repo/file/site the finding came from
+		where: text("where").notNull().default(""),
+		// human decisions (accepted / false_positive) are sticky across scans;
+		// fixed flips back to open if the fingerprint reappears (regression)
+		status: text("status").notNull().default("new"),
+		kev: boolean("kev").notNull().default(false),
+		prUrl: text("pr_url"),
+		firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+		lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+		resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+	},
+	(t) => [
+		uniqueIndex("uq_security_findings_company_fp").on(t.companyId, t.fingerprint),
+		index("idx_security_findings_company").on(t.companyId, t.status),
+	],
+);
+
+// ── Fix requests (one-click fix PRs) ──────────────────────────────
+// Created from /admin/security findings or PR reviews; spawns the shared
+// sandbox runner which applies the fix and opens a PR. Same guardrail
+// machinery as the steward (attempt caps live in lib/reviewer/caps.ts).
+export const FIX_REQUEST_STATUSES = ["queued", "running", "opened", "failed", "cant_fix", "stopped"] as const;
+
+export const fixRequests = pgTable(
+	"fix_requests",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		// exactly one of these is set
+		findingId: uuid("finding_id").references(() => securityFindings.id, { onDelete: "cascade" }),
+		reviewId: uuid("review_id").references(() => reviewerReviews.id, { onDelete: "set null" }),
+		installationId: bigint("installation_id", { mode: "number" }).notNull(),
+		repo: text("repo").notNull(),
+		status: text("status").notNull().default("queued"),
+		sandboxTaskId: text("sandbox_task_id"),
+		prUrl: text("pr_url"),
+		prNumber: integer("pr_number"),
+		error: text("error"),
+		createdAt: timestamp("created_at").notNull().defaultNow(),
+		updatedAt: timestamp("updated_at")
+			.notNull()
+			.defaultNow()
+			.$onUpdate(() => new Date()),
+	},
+	(t) => [index("idx_fix_requests_finding").on(t.findingId), index("idx_fix_requests_review").on(t.reviewId)],
 );
 
 // ── Timer (singleton — one running timer, id always 1) ────────────
@@ -1727,13 +1843,14 @@ export const secureShareItems = pgTable(
 
 
 
-// ── Weekly security reports (delivered by the security-review skill) ─
+// ── Weekly security reports (this repo's weekly-security-report workflow) ─
 
-// One row per company per scan week. The GitHub Actions pipeline in
-// BasaltandCompany/security-review uploads report.html/report.pdf to the
-// private `security-reports` bucket and upserts these rows with the service
-// role. Portal clients read their own company's rows at /portal/security;
-// scoping is app-level (clientCompanyMembers) like every other portal table.
+// One row per company per scan week. The GitHub Actions workflow in this
+// repo (.github/workflows/weekly-security-report.yml) uploads
+// report.html/report.pdf to the private `security-reports` bucket and
+// upserts these rows with the service role. Portal clients read their own
+// company's rows at /portal/security; scoping is app-level
+// (clientCompanyMembers) like every other portal table.
 export const securityReports = pgTable(
 	"security_reports",
 	{
@@ -1820,3 +1937,5 @@ export type BrainRequest = typeof brainRequests.$inferSelect;
 export type NewsletterEvent = typeof newsletterEvents.$inferSelect;
 export type SecureShare = typeof secureShares.$inferSelect;
 export type SecureShareItem = typeof secureShareItems.$inferSelect;
+export type SecurityFinding = typeof securityFindings.$inferSelect;
+export type FixRequest = typeof fixRequests.$inferSelect;

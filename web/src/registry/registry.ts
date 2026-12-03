@@ -36,12 +36,14 @@ import {
 	issueComments,
 	projectUpdates,
 	pullRequests,
+	securityFindings,
 	reviewerInstallations,
 	reviewerReviews,
 	quotes,
 	quoteItems,
 	quoteSignatures,
 	secureShares,
+	sequenceTemplates,
 	tools,
 	users,
 	type User,
@@ -181,6 +183,18 @@ const prospect = defineComponent({
 		{ key: "contactId", column: outreachProspects.contactId, kind: "contact" },
 		{ key: "companyId", column: outreachProspects.companyId, kind: "company" },
 	],
+});
+
+const sequenceTemplate = defineComponent({
+	kind: "sequence-template",
+	label: "Sequence template",
+	description:
+		"A multi-touch outreach cadence — ordered touches (channel, day offset, subject/note stub). Applying one to a prospect row schedules its next actions; completing a touch advances the row to the next step.",
+	table: sequenceTemplates,
+	title: (r) => r.name,
+	subtitle: (r) => r.description,
+	adminPath: () => `/admin/sequences`,
+	search: { columns: [sequenceTemplates.name, sequenceTemplates.description] },
 });
 
 const video = defineComponent({
@@ -408,6 +422,28 @@ const prReview = defineComponent({
 	search: { columns: [reviewerReviews.repo] },
 });
 
+
+// Weekly security audit findings, upserted by the scan workflow's findings
+// POST. One row per deduped finding per company; statuses feed the deltas
+// (new/open/fixed) and human decisions (accepted/false_positive) are sticky.
+// Repo-scoped findings can open a fix PR from /admin/security.
+const securityFinding = defineComponent({
+	kind: "security_finding",
+	label: "Security finding",
+	description:
+		"One deduplicated finding from the weekly Basalt security audit — dependency CVEs, leaked secrets, SAST hits, RLS gaps, website issues, infra CVEs (KEV items flagged). Status drives the week-over-week deltas; a fix PR can be opened with one click.",
+	table: securityFindings,
+	title: (r) => r.title,
+	subtitle: (r) => `${r.tool} · ${r.severity}${r.where ? ` · ${r.where}` : ""}`,
+	status: {
+		get: (r) => r.status,
+		all: ["new", "open", "fixed", "accepted", "false_positive"],
+		labels: { new: "new this week", open: "still open", fixed: "fixed", accepted: "accepted risk", false_positive: "false positive" },
+	},
+	adminPath: () => `/admin/security`,
+	search: { columns: [securityFindings.title, securityFindings.where, securityFindings.fingerprint] },
+});
+
 // Quote = fixed-price proposal that becomes the contract once accepted and
 // signed in the client portal. Narrative body lives in a docs row; the priced
 // structure is quote_line_items in two groups (required / optional). Totals
@@ -558,6 +594,7 @@ export const COMPONENTS: Record<string, AnyComponentDefinition> = {
 	"email-draft": emailDraft as AnyComponentDefinition,
 	campaign: campaign as AnyComponentDefinition,
 	prospect: prospect as AnyComponentDefinition,
+	"sequence-template": sequenceTemplate as AnyComponentDefinition,
 	video: video as AnyComponentDefinition,
 	meeting: meeting as AnyComponentDefinition,
 	"short-link": shortLink as AnyComponentDefinition,
@@ -567,6 +604,7 @@ export const COMPONENTS: Record<string, AnyComponentDefinition> = {
 	"project-update": projectUpdate as AnyComponentDefinition,
 	"pull_request": pullRequest as AnyComponentDefinition,
 	"pr_review": prReview as AnyComponentDefinition,
+	"security_finding": securityFinding as AnyComponentDefinition,
 	"quote": quote as AnyComponentDefinition,
 	tool: tool as AnyComponentDefinition,
 	"funnel-run": funnelRun as AnyComponentDefinition,

@@ -19,6 +19,10 @@ No LinkedIn automation exists anymore (removed Nov 2026 — pi-agent login never
 - **sent** — cold email gone out (dispatcher rung 1).
 - **watching / replied / meeting / won / shutdown** — progress as they happen.
 
+## The cadence engine (sequence templates, added Dec 2026)
+
+`/admin/outreach` → **All companies** → Sequence column applies the seeded **"Plastics multi-touch"** template to a row: it stamps `nextActionAt` + note from step 1 (D0 = today). The **Due today** tab is the "ping me" list — when a row comes due, do the touch on its card and hit **Done → D<x>**; the row advances to the next step and re-stamps. Cadence: D0 call+voicemail+Email1, D1 LI connect, D4 Email2, D7 on-thread, D11 Email3, D14 LI comment, D18 on-thread, D21 call 2 (optional Loom), D28 quiet, D34 Email4, D45 Email5, then monthly — the last step repeats, so a sequence never silently ends. Staggering is free: rows enter on different days. Catalog lives at `/admin/sequences`; the default template self-seeds on first admin load (`ensureDefaultSequenceTemplate`) — `bun scripts/seed-sequence-template.ts` re-runs it explicitly.
+
 Connect invites are **default connections only** — no note text ever (Collin, Nov 2026: a bare invite reads as peer curiosity; personalization lives in the follow-up after acceptance).
 
 ## How to log a manual connect (you send 1-2/day)

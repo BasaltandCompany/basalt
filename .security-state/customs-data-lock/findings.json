@@ -1,0 +1,830 @@
+{
+  "deps:@hono/node-server@2.1.1:GHSA-jpvv-r467-5p4w": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "@hono/node-server@2.1.1 — GHSA-jpvv-r467-5p4w (fixed in 2.1.6)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:@hono/node-server@2.1.1:GHSA-qv5m-9pm6-hqp3": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "@hono/node-server@2.1.1 — GHSA-qv5m-9pm6-hqp3 (fixed in 2.1.6)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:@hono/node-server@2.1.1:GHSA-rmxm-3fg6-px4f": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "@hono/node-server@2.1.1 — GHSA-rmxm-3fg6-px4f (fixed in 2.1.3)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:@modelcontextprotocol/sdk@1.30.0:GHSA-22jm-h49p-29qw": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "@modelcontextprotocol/sdk@1.30.0 — GHSA-22jm-h49p-29qw (fixed in 1.32.0)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:@modelcontextprotocol/sdk@1.30.0:GHSA-46jr-4wx8-v453": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "@modelcontextprotocol/sdk@1.30.0 — GHSA-46jr-4wx8-v453 (fixed in 1.32.0)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:@modelcontextprotocol/sdk@1.30.0:GHSA-6prh-2h8m-c8cw": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "@modelcontextprotocol/sdk@1.30.0 — GHSA-6prh-2h8m-c8cw (fixed in 1.32.0)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:@modelcontextprotocol/sdk@1.30.0:GHSA-6qxp-vccf-f47h": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "@modelcontextprotocol/sdk@1.30.0 — GHSA-6qxp-vccf-f47h (fixed in 1.31.0)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:@modelcontextprotocol/sdk@1.30.0:GHSA-f897-62hf-6gxq": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "@modelcontextprotocol/sdk@1.30.0 — GHSA-f897-62hf-6gxq (fixed in 1.30.1)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:@modelcontextprotocol/sdk@1.30.0:GHSA-rvq5-wwqv-78pq": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "@modelcontextprotocol/sdk@1.30.0 — GHSA-rvq5-wwqv-78pq (fixed in 1.32.0)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:body-parser@2.3.0:GHSA-27r3-jxmh-p828": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "body-parser@2.3.0 — GHSA-27r3-jxmh-p828 (fixed in 2.4.0)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:brace-expansion@1.1.18:GHSA-6j4f-fj2g-mc7p": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "brace-expansion@1.1.18 — GHSA-6j4f-fj2g-mc7p (fixed in 5.0.10)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:brace-expansion@1.1.18:GHSA-q2hr-2g5m-vwhr": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "brace-expansion@1.1.18 — GHSA-q2hr-2g5m-vwhr (fixed in 5.0.12)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:brace-expansion@1.1.18:GHSA-qhr7-859c-m2p7": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "brace-expansion@1.1.18 — GHSA-qhr7-859c-m2p7 (fixed in 5.0.11)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:brace-expansion@2.1.4:GHSA-6j4f-fj2g-mc7p": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "brace-expansion@2.1.4 — GHSA-6j4f-fj2g-mc7p (fixed in 5.0.10)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:brace-expansion@2.1.4:GHSA-q2hr-2g5m-vwhr": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "brace-expansion@2.1.4 — GHSA-q2hr-2g5m-vwhr (fixed in 5.0.12)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:brace-expansion@2.1.4:GHSA-qhr7-859c-m2p7": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "brace-expansion@2.1.4 — GHSA-qhr7-859c-m2p7 (fixed in 5.0.11)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:cross-spawn@7.0.6:GHSA-ghv9-86vm-4v8m": {
+    "status": "new",
+    "source": "deps",
+    "severity": "critical",
+    "title": "cross-spawn@7.0.6 — GHSA-ghv9-86vm-4v8m (fixed in 7.1.0)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:drizzle-orm@0.38.4:GHSA-gpj5-g38j-94v9": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "drizzle-orm@0.38.4 — GHSA-gpj5-g38j-94v9 (fixed in 0.45.2)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:esbuild@0.18.20:GHSA-67mh-4wv8-2f99": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "esbuild@0.18.20 — GHSA-67mh-4wv8-2f99 (fixed in 0.25.0)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:esbuild@0.19.12:GHSA-67mh-4wv8-2f99": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "esbuild@0.19.12 — GHSA-67mh-4wv8-2f99 (fixed in 0.25.0)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:fast-uri@3.1.5:GHSA-333x-w4r6-6crp": {
+    "status": "new",
+    "source": "deps",
+    "severity": "low",
+    "title": "fast-uri@3.1.5 — GHSA-333x-w4r6-6crp (fixed in 2.4.8)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:fast-uri@3.1.5:GHSA-5jgf-p345-68v8": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "fast-uri@3.1.5 — GHSA-5jgf-p345-68v8 (fixed in 2.4.5)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:fast-uri@3.1.5:GHSA-f65p-4m7j-42xc": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "fast-uri@3.1.5 — GHSA-f65p-4m7j-42xc (fixed in 2.4.5)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:fast-uri@3.1.5:GHSA-fph4-wmhf-6fwf": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "fast-uri@3.1.5 — GHSA-fph4-wmhf-6fwf (fixed in 2.4.5)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:fast-uri@3.1.5:GHSA-hrr3-gc8f-f4qj": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "fast-uri@3.1.5 — GHSA-hrr3-gc8f-f4qj (fixed in 2.4.7)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:fast-uri@3.1.5:GHSA-jqff-g426-hqxp": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "fast-uri@3.1.5 — GHSA-jqff-g426-hqxp (fixed in 2.4.5)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:fast-uri@3.1.5:GHSA-qw65-cvwx-89v3": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "fast-uri@3.1.5 — GHSA-qw65-cvwx-89v3 (fixed in 2.4.6)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:fast-uri@3.1.5:GHSA-w74x-v6f9-j3xg": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "fast-uri@3.1.5 — GHSA-w74x-v6f9-j3xg (fixed in 2.4.8)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:fast-uri@3.1.5:GHSA-wjr9-j795-jxcr": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "fast-uri@3.1.5 — GHSA-wjr9-j795-jxcr (fixed in 2.4.8)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:fast-uri@3.1.5:GHSA-xhq7-xmqj-769h": {
+    "status": "new",
+    "source": "deps",
+    "severity": "low",
+    "title": "fast-uri@3.1.5 — GHSA-xhq7-xmqj-769h (fixed in 2.4.8)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:hono@4.13.3:GHSA-3gg2-335m-rxc6": {
+    "status": "new",
+    "source": "deps",
+    "severity": "low",
+    "title": "hono@4.13.3 — GHSA-3gg2-335m-rxc6 (fixed in 4.13.16)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:hono@4.13.3:GHSA-46wx-v44x-9hh2": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "hono@4.13.3 — GHSA-46wx-v44x-9hh2 (fixed in 4.13.16)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:hono@4.13.3:GHSA-4h7h-rv7c-7m2v": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "hono@4.13.3 — GHSA-4h7h-rv7c-7m2v (fixed in 4.13.16)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:hono@4.13.3:GHSA-4m76-xfj5-7975": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "hono@4.13.3 — GHSA-4m76-xfj5-7975 (fixed in 4.13.16)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:hono@4.13.3:GHSA-5r4p-p66f-jhc7": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "hono@4.13.3 — GHSA-5r4p-p66f-jhc7 (fixed in 4.13.11)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:hono@4.13.3:GHSA-crvj-82cr-hjcx": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "hono@4.13.3 — GHSA-crvj-82cr-hjcx (fixed in 4.13.5)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:hono@4.13.3:GHSA-g6gw-c38x-mqfc": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "hono@4.13.3 — GHSA-g6gw-c38x-mqfc (fixed in 4.13.5)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:hono@4.13.3:GHSA-gqvv-2mrq-wpjv": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "hono@4.13.3 — GHSA-gqvv-2mrq-wpjv (fixed in 4.13.5)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:hono@4.13.3:GHSA-h7mg-cq63-vhpq": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "hono@4.13.3 — GHSA-h7mg-cq63-vhpq (fixed in 4.13.16)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:hono@4.13.3:GHSA-hxh3-vqpv-xpqv": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "hono@4.13.3 — GHSA-hxh3-vqpv-xpqv (fixed in 4.13.7)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:ip-address@10.5.0:GHSA-2vr4-cq9g-pvrc": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "ip-address@10.5.0 — GHSA-2vr4-cq9g-pvrc (fixed in 10.5.1)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:ip-address@10.5.0:GHSA-h3mg-xc3c-68pw": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "ip-address@10.5.0 — GHSA-h3mg-xc3c-68pw (fixed in 10.7.1)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:ip-address@10.5.0:GHSA-j6r3-76f7-8jcv": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "ip-address@10.5.0 — GHSA-j6r3-76f7-8jcv (fixed in 10.7.1)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:ip-address@10.5.0:GHSA-rpw4-54j3-4h4q": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "ip-address@10.5.0 — GHSA-rpw4-54j3-4h4q (fixed in 10.5.1)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:ip-address@10.5.0:GHSA-rxp7-6hxx-x8q5": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "ip-address@10.5.0 — GHSA-rxp7-6hxx-x8q5 (fixed in 10.7.4)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:minimatch@10.2.6:GHSA-g3hv-75wg-m249": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "minimatch@10.2.6 — GHSA-g3hv-75wg-m249 (fixed in 11.0.1)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:proxy-addr@2.0.7:GHSA-jqcg-44mw-7w3h": {
+    "status": "new",
+    "source": "deps",
+    "severity": "critical",
+    "title": "proxy-addr@2.0.7 — GHSA-jqcg-44mw-7w3h (fixed in 2.0.8)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:qs@6.15.3:GHSA-4mjr-xmp4-gh2g": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "qs@6.15.3 — GHSA-4mjr-xmp4-gh2g (fixed in 6.16.0)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:qs@6.15.3:GHSA-6pq8-jhm2-2vcw": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "qs@6.15.3 — GHSA-6pq8-jhm2-2vcw (fixed in 6.16.1)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:qs@6.15.3:GHSA-x5fp-wj9c-mxmx": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "qs@6.15.3 — GHSA-x5fp-wj9c-mxmx (fixed in 6.16.0)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:sharp@0.35.3:GHSA-rgj7-g3m4-5g8c": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "sharp@0.35.3 — GHSA-rgj7-g3m4-5g8c (fixed in 0.35.4)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:sharp@0.35.3:GHSA-wq5f-xc86-pv6w": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "sharp@0.35.3 — GHSA-wq5f-xc86-pv6w (fixed in 0.35.5)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:shell-quote@1.10.0:GHSA-pqg4-j6r4-53mv": {
+    "status": "new",
+    "source": "deps",
+    "severity": "critical",
+    "title": "shell-quote@1.10.0 — GHSA-pqg4-j6r4-53mv (fixed in 1.11.0)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:source-map-js@1.2.1:GHSA-68fv-2mgg-jv7q": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "source-map-js@1.2.1 — GHSA-68fv-2mgg-jv7q (fixed in 1.2.2)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:systeminformation@5.33.10:GHSA-3f7j-7jwc-fxfj": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "systeminformation@5.33.10 — GHSA-3f7j-7jwc-fxfj (fixed in 5.33.16)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:systeminformation@5.33.10:GHSA-4vjg-vx72-qq4g": {
+    "status": "new",
+    "source": "deps",
+    "severity": "low",
+    "title": "systeminformation@5.33.10 — GHSA-4vjg-vx72-qq4g (fixed in 5.33.14)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:systeminformation@5.33.10:GHSA-7648-jmwf-vw7j": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "systeminformation@5.33.10 — GHSA-7648-jmwf-vw7j (fixed in 5.33.13)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:undici@7.29.1:GHSA-2m5v-pch6-74hx": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "undici@7.29.1 — GHSA-2m5v-pch6-74hx (fixed in 6.29.1)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:undici@7.29.1:GHSA-4qv8-2p9j-2685": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "undici@7.29.1 — GHSA-4qv8-2p9j-2685 (fixed in 6.29.1)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:undici@7.29.1:GHSA-4w7w-5xrc-9h26": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "undici@7.29.1 — GHSA-4w7w-5xrc-9h26 (fixed in 7.30.1)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:undici@7.29.1:GHSA-55wc-3pg8-jfw6": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "undici@7.29.1 — GHSA-55wc-3pg8-jfw6 (fixed in 7.30.1)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:undici@7.29.1:GHSA-9fm3-97px-rjf6": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "undici@7.29.1 — GHSA-9fm3-97px-rjf6 (fixed in 6.29.1)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:undici@7.29.1:GHSA-f72v-6w45-q472": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "undici@7.29.1 — GHSA-f72v-6w45-q472 (fixed in 7.30.1)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:undici@7.29.1:GHSA-qrxm-fqhp-jwvm": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "undici@7.29.1 — GHSA-qrxm-fqhp-jwvm (fixed in 6.29.1)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:undici@7.29.1:GHSA-xjj6-f33q-929c": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "undici@7.29.1 — GHSA-xjj6-f33q-929c (fixed in 6.29.1)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:uuid@8.3.2:GHSA-w5hq-g745-h8pq": {
+    "status": "new",
+    "source": "deps",
+    "severity": "medium",
+    "title": "uuid@8.3.2 — GHSA-w5hq-g745-h8pq (fixed in 11.1.1)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "deps:zod@3.25.76:GHSA-mrhx-c7xc-m3w5": {
+    "status": "new",
+    "source": "deps",
+    "severity": "high",
+    "title": "zod@3.25.76 — GHSA-mrhx-c7xc-m3w5 (fixed in 4.6.6)",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "sast:yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag:.github/workflows/ci.yml": {
+    "status": "new",
+    "source": "sast",
+    "severity": "medium",
+    "title": "yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag — .github/workflows/ci.yml:31",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "sast:dockerfile.security.missing-user.missing-user:Dockerfile": {
+    "status": "new",
+    "source": "sast",
+    "severity": "high",
+    "title": "dockerfile.security.missing-user.missing-user — Dockerfile:42",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:campaign_builds": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table campaign_builds has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:campaign_emails": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table campaign_emails has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:campaign_specs": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table campaign_specs has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:contacts": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table contacts has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:copy_variants": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table copy_variants has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:duplicate_reviews": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table duplicate_reviews has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:entities": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table entities has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:entity_addresses": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table entity_addresses has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:entity_names": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table entity_names has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:entity_trademarks": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table entity_trademarks has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:entity_websites": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table entity_websites has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:iy_companies": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table iy_companies has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:notify_parties": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table notify_parties has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:outreach_history": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table outreach_history has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:provider_calls": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table provider_calls has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:rate_budget": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table rate_budget has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:run_items": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table run_items has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:runs": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table runs has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:selection_policies": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table selection_policies has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:shipments": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table shipments has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "rls:cdl-pipeline:stage_results": {
+    "status": "new",
+    "source": "rls",
+    "severity": "high",
+    "title": "Table stage_results has no ENABLE ROW LEVEL SECURITY",
+    "where": "cdl-pipeline",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "sast:yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag:.github/workflows/lighthouse.yml": {
+    "status": "new",
+    "source": "sast",
+    "severity": "medium",
+    "title": "yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag — .github/workflows/lighthouse.yml:17",
+    "where": "website",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  },
+  "sast:javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag:scripts/extract-prototype.mjs": {
+    "status": "new",
+    "source": "sast",
+    "severity": "medium",
+    "title": "javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag — scripts/extract-prototype.mjs:220",
+    "where": "website",
+    "firstSeen": "2026-12-01",
+    "lastSeen": "2026-12-01"
+  }
+}

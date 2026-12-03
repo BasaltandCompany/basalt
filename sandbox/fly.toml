@@ -1,0 +1,9 @@
+# Sandbox image build (context = this sandbox/ dir: Dockerfile copies
+# pi-config/ + runner.ts from here). Image-only app — the dashboard spawns
+# ephemeral machines from it via the Fly Machines API; nothing runs on the
+# app itself. Deploy: fly deploy --image-label v2 -a basalt-reviewer-sandbox
+app = "basalt-reviewer-sandbox"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
