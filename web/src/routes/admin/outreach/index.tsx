@@ -27,9 +27,10 @@ import {
 	type BrainActivity,
 	type BrainDigestItem,
 } from "~/lib/admin-queries";
-import { OUTREACH_STAGES, stageLabel, type OutreachProspect, type OutreachStage, type Video } from "~/db/schema";
+import { OUTREACH_STAGES, stageLabel, type OutreachProspect, type OutreachStage, type SequenceTemplate, type Video } from "~/db/schema";
 import { STAGE_NEXT_DAYS, type ProspectEmailStatus } from "~/lib/admin-queries";
 import { ingestKind } from "~/lib/sync/sync-client";
+import { advanceTouch, applyTouch, touchLabel } from "~/lib/sequence";
 import { transact } from "~/lib/sync/transactions";
 import { poolRow, poolRows, poolSeeded } from "~/lib/sync/pool";
 import type { PoolRow } from "~/lib/sync/merge";
@@ -92,6 +93,9 @@ function endOfToday(): Date {
 
 /** board card shape — a prospect row plus the email/video joins. */
 type ProspectCard = OutreachProspect & { emailStatus?: ProspectEmailStatus | null; video?: Video | null };
+
+/** sequence template as shipped by getOutreachQuery — enough to schedule */
+type SeqTemplate = Pick<SequenceTemplate, "id" | "name" | "steps">;
 
 /** Due first, then by next action (no date sinks to bottom), then newest. */
 function sortCards(a: ProspectCard, b: ProspectCard, dueIds: Set<string>): number {
@@ -397,6 +401,7 @@ function BoardCard(props: {
 		onHoverStage?: (stage: string | undefined) => void;
 		onDrop?: (stage: OutreachStage, id: string) => void;
 		campaigns?: { id: string; name: string }[];
+		templates?: SeqTemplate[];
 	}) {
 	const p = () => props.prospect;
 	const setStage = useAction(setOutreachStageAction);
@@ -484,9 +489,30 @@ function BoardCard(props: {
 		if (stage && stage !== p().stage) props.onDrop?.(stage as OutreachStage, p().id);
 	}
 
-	// advance button: one click to the next stage WITH its next-action preset
-	// (a tx now: stage + computed nextActionAt move together, optimistically)
+	// advance button: on a sequence it completes the current touch (next step +
+	// re-stamped nextActionAt/note, one tx); otherwise one click to the next
+	// stage WITH its next-action preset (STAGE_NEXT_DAYS).
+	const seqSteps = () => props.templates?.find((t) => t.id === p().sequenceTemplateId)?.steps ?? null;
+	const seqAdvance = () => {
+		const steps = seqSteps();
+		const step = p().sequenceStep;
+		return steps && step ? advanceTouch(steps, step) : null;
+	};
 	async function advance() {
+		const sa = seqAdvance();
+		if (sa) {
+			await transact({
+				kind: "prospect",
+				rowId: p().id,
+				patch: {
+					sequenceStep: sa.step,
+					nextActionAt: new Date(Date.now() + sa.days * 86_400_000),
+					nextActionNote: sa.touch.subject ?? sa.touch.note ?? null,
+				},
+				label: "Sequence advance",
+			});
+			return;
+		}
 		const a = ADVANCE[p().stage as OutreachStage];
 		if (!a) return;
 		const days = STAGE_NEXT_DAYS[a.next];
@@ -629,11 +655,19 @@ function BoardCard(props: {
 				→ {fmtDate(p().nextActionAt)}
 				<Show when={p().nextActionNote}> — {p().nextActionNote}</Show>
 			</div>
+			<Show when={seqSteps() && p().sequenceStep}>
+				<div class="muted" style={{ "font-size": "11px" }}>
+					seq {p().sequenceStep}/{seqSteps()!.length} · {touchLabel(seqSteps()!, p().sequenceStep ?? 1)}
+				</div>
+			</Show>
 			{/* the daily queue is one-click: the advance button lives on the card face
-			    whenever the row is due, not only inside the detail dialog */}
-			<Show when={props.due && ADVANCE[p().stage as OutreachStage]}>
+			    whenever the row is due, not only inside the detail dialog. On a
+			    sequence the button completes the current touch and re-stamps. */}
+			<Show when={props.due && (seqAdvance() || ADVANCE[p().stage as OutreachStage])}>
 				<Button size="sm" type="button" style={{ margin: "4px 0" }} onClick={() => void advance()}>
-					{ADVANCE[p().stage as OutreachStage]!.label}
+					{seqAdvance()
+						? `Done → ${touchLabel(seqSteps()!, seqAdvance()!.step)}`
+						: ADVANCE[p().stage as OutreachStage]!.label}
 				</Button>
 			</Show>
 
@@ -663,9 +697,11 @@ function BoardCard(props: {
 					<div style={{ display: "flex", "align-items": "center", gap: "8px" }}>
 						<h2 style={{ margin: "0", "font-size": "15px" }}>{p().company}</h2>
 						<div style={{ "margin-left": "auto", display: "flex", gap: "6px" }}>
-						<Show when={ADVANCE[p().stage as OutreachStage]}>
+						<Show when={seqAdvance() || ADVANCE[p().stage as OutreachStage]}>
 							<Button size="sm" type="button"  onClick={() => void advance()}>
-								{ADVANCE[p().stage as OutreachStage]!.label}
+								{seqAdvance()
+									? `Done → ${touchLabel(seqSteps()!, seqAdvance()!.step)}`
+									: ADVANCE[p().stage as OutreachStage]!.label}
 							</Button>
 						</Show>
 						<Button variant="outline" size="sm" type="button"
@@ -784,7 +820,7 @@ function BoardCard(props: {
 	);
 }
 
-function Board(props: { all: ProspectCard[]; dueIds: Set<string>; campaigns: { id: string; name: string }[] }) {
+function Board(props: { all: ProspectCard[]; dueIds: Set<string>; campaigns: { id: string; name: string }[]; templates?: SeqTemplate[] }) {
 	const [hoverStage, setHoverStage] = createSignal<string | undefined>();
 	const [error, setError] = createSignal("");
 
@@ -832,6 +868,7 @@ function Board(props: { all: ProspectCard[]; dueIds: Set<string>; campaigns: { i
 													onHoverStage={setHoverStage}
 													onDrop={handleDrop}
 													campaigns={props.campaigns}
+													templates={props.templates}
 												/>
 											)}
 										</For>
@@ -852,13 +889,82 @@ function Board(props: { all: ProspectCard[]; dueIds: Set<string>; campaigns: { i
 /** Due today — the daily execution list: every row whose next action falls
  *  before end of today and isn't won/shutdown, oldest first. Cards carry a
  *  one-click advance button; click anywhere else for the detail dialog. */
-function DueTab(props: { rows: ProspectCard[]; overdueIds: Set<string>; campaigns: { id: string; name: string }[] }) {
+function DueTab(props: { rows: ProspectCard[]; overdueIds: Set<string>; campaigns: { id: string; name: string }[]; templates?: SeqTemplate[] }) {
 	return (
 		<Show when={props.rows.length} fallback={<p class="muted">Nothing due — the queue is clear.</p>}>
 			<div style={{ display: "grid", gap: "10px", "max-width": "640px" }}>
 				<For each={props.rows}>
-					{(p) => <BoardCard prospect={p} due={true} overdue={props.overdueIds.has(p.id)} campaigns={props.campaigns} />}
+					{(p) => <BoardCard prospect={p} due={true} overdue={props.overdueIds.has(p.id)} campaigns={props.campaigns} templates={props.templates} />}
 				</For>
+			</div>
+		</Show>
+	);
+}
+
+/** Sequence cell — apply a template, complete the current touch, or stop.
+ *  Applying/completing stamps nextActionAt + note from the template (tx). */
+function SequenceCell(props: { p: ProspectCard; templates: SeqTemplate[] }) {
+	const save = (patch: Record<string, unknown>, label: string) =>
+		transact({ kind: "prospect", rowId: props.p.id, patch, label });
+	const tpl = () => props.templates.find((t) => t.id === props.p.sequenceTemplateId) ?? null;
+	const stamp = (t: SeqTemplate, step: number) => {
+		const a = advanceTouch(t.steps, step);
+		if (!a) return;
+		save(
+			{
+				sequenceTemplateId: t.id,
+				sequenceStep: a.step,
+				nextActionAt: new Date(Date.now() + a.days * 86_400_000),
+				nextActionNote: a.touch.subject ?? a.touch.note ?? null,
+			},
+			"Sequence",
+		);
+	};
+	return (
+		<Show
+			when={tpl() && props.p.sequenceStep}
+			fallback={
+				<select
+					value=""
+					style={{ "font-size": "12px" }}
+					onChange={(e) => {
+						const t = props.templates.find((x) => x.id === e.currentTarget.value);
+						// applyTouch (NOT advance) stamps step 1 with its own D-offset
+						// — advanceTouch(steps, 1) would skip the first touch
+						const a = t ? applyTouch(t.steps) : null;
+						if (t && a)
+							save(
+								{
+									sequenceTemplateId: t.id,
+									sequenceStep: a.step,
+									nextActionAt: new Date(Date.now() + a.days * 86_400_000),
+									nextActionNote: a.touch.subject ?? a.touch.note ?? null,
+								},
+								"Sequence applied",
+							);
+					}}
+				>
+					<option value="">Apply sequence…</option>
+					<For each={props.templates}>{(t) => <option value={t.id}>{t.name}</option>}</For>
+				</select>
+			}
+		>
+			<div style={{ display: "flex", gap: "4px", "align-items": "center" }}>
+				<span class="muted" style={{ "font-size": "12px", "white-space": "nowrap" }}>
+					{touchLabel(tpl()!.steps, props.p.sequenceStep ?? 1)}
+				</span>
+				<Button variant="outline" size="sm" type="button" title="Touch done → next step" onClick={() => stamp(tpl()!, props.p.sequenceStep!)}>
+					✓
+				</Button>
+				<Button
+					variant="outline"
+					size="sm"
+					type="button"
+					title="Stop sequence (manual scheduling)"
+					onClick={() => save({ sequenceTemplateId: null, sequenceStep: null }, "Sequence stopped")}
+				>
+					×
+				</Button>
 			</div>
 		</Show>
 	);
@@ -867,7 +973,7 @@ function DueTab(props: { rows: ProspectCard[]; overdueIds: Set<string>; campaign
 /** One editable table row — stage/next-action/notes/source commit per change
  *  via transact(); contact name + email stay in the detail dialog (they live
  *  in the notes column's company cell here, one row per company). */
-function ProspectRow(props: { p: ProspectCard }) {
+function ProspectRow(props: { p: ProspectCard; templates: SeqTemplate[] }) {
 	const p = () => props.p;
 	const save = (patch: Record<string, unknown>, label: string) =>
 		transact({ kind: "prospect", rowId: p().id, patch, label });
@@ -903,6 +1009,9 @@ function ProspectRow(props: { p: ProspectCard }) {
 				/>
 			</td>
 			<td>
+				<SequenceCell p={p()} templates={props.templates} />
+			</td>
+			<td>
 				<input
 					type="text"
 					value={p().notes ?? ""}
@@ -927,7 +1036,7 @@ function ProspectRow(props: { p: ProspectCard }) {
 /** All people + companies as one editable table (one row per company,
  *  contact lives in the company cell / notes). Native inputs keep it
  *  keyboard-first; edits are optimistic txs. */
-function TableTab(props: { rows: ProspectCard[] }) {
+function TableTab(props: { rows: ProspectCard[]; templates: SeqTemplate[] }) {
 	const [q, setQ] = createSignal("");
 	const rows = () => {
 		const t = q().trim().toLowerCase();
@@ -952,10 +1061,10 @@ function TableTab(props: { rows: ProspectCard[] }) {
 				<div style={{ "overflow-x": "auto" }}>
 				<table class="table">
 					<thead>
-						<tr><th>Company / contact</th><th>Stage</th><th>Next action</th><th>Notes</th><th>Source</th></tr>
+						<tr><th>Company / contact</th><th>Stage</th><th>Next action</th><th>Sequence</th><th>Notes</th><th>Source</th></tr>
 					</thead>
 					<tbody>
-						<For each={rows()}>{(p) => <ProspectRow p={p} />}</For>
+						<For each={rows()}>{(p) => <ProspectRow p={p} templates={props.templates} />}</For>
 					</tbody>
 				</table>
 				</div>
@@ -1213,16 +1322,16 @@ export default function AdminOutreach() {
 			</div>
 
 			<Show when={tab() === "due"}>
-				<DueTab rows={dueRows()} overdueIds={overdueIds()} campaigns={outreach()?.campaigns ?? []} />
+				<DueTab rows={dueRows()} overdueIds={overdueIds()} campaigns={outreach()?.campaigns ?? []} templates={outreach()?.templates ?? []} />
 			</Show>
 			<Show when={tab() === "table"}>
-				<TableTab rows={all()} />
+				<TableTab rows={all()} templates={outreach()?.templates ?? []} />
 			</Show>
 			<Show when={tab() === "people"}>
 				<PeopleTab />
 			</Show>
 			<Show when={tab() === "board"}>
-				<Board all={all()} dueIds={dueIds()} campaigns={outreach()?.campaigns ?? []} />
+				<Board all={all()} dueIds={dueIds()} campaigns={outreach()?.campaigns ?? []} templates={outreach()?.templates ?? []} />
 			</Show>
 		</Layout>
 	);

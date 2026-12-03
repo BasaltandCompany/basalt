@@ -31,6 +31,7 @@ const links = [
 	{ href: "/admin/funnels", label: "Funnels", icon: "M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z" },
 	{ href: "/admin/outreach", label: "Outreach", icon: "M22 2 11 13M22 2l-7 20-4-9-9-4z" },
 	{ href: "/admin/campaigns", label: "Campaigns", icon: "M4 4h16v6H4zM4 14h16v6H4zM7 7h.01M7 17h.01" },
+	{ href: "/admin/sequences", label: "Sequences", icon: "M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" },
 	{ href: "/admin/videos", label: "Videos", icon: "M23 7l-7 5 7 5V7zM1 5h15a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" },
 	{ href: "/admin/docs", label: "Docs", icon: "M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5zM14 2v6h6M9 13h6M9 17h6" },
 	{ href: "/admin/posts", label: "Posts", icon: "M3 11l18-5v12L3 13v-2z M11.6 16.8a3 3 0 1 1-5.8-1.6" },
