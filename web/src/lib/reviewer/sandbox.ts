@@ -1,0 +1,294 @@
+// Deep lane: spawn an ephemeral Fly Machine per /review deep command, wait
+// for its callback on /api/reviewer/internal/sandbox-result, post the review.
+// The sandbox holds only: the repo checkout, a short-lived installation
+// token, the model key, and the job token. No basalt data, no app key.
+// Ported from BasaltandCompany/reviewer src/sandbox.ts (basalt db singleton).
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { parseReviewJson } from "./parse";
+import { renderInlineBody, renderReview } from "./render";
+import type { IssueCommentEvent, PrMeta } from "./github";
+import { getInstallation, globalRequests, installCounts, linkToPullRequest, recordReview, type ReviewRow } from "./ledger";
+import type { ReviewerDeps } from "./review";
+import { ladderFor } from "./caps";
+import { evaluateApprovals } from "./approvals";
+
+export function makeJobToken(secret: string, jobId: string): string {
+	return createHmac("sha256", secret).update(jobId).digest("hex");
+}
+
+export function verifyJobToken(secret: string, jobId: string, token: string): boolean {
+	const expected = makeJobToken(secret, jobId);
+	const a = Buffer.from(expected);
+	const b = Buffer.from(token);
+	return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export type Pending = {
+	installationId: number;
+	repo: string;
+	prNumber: number;
+	prGithubId: number;
+	commitSha: string;
+	token: string;
+	timer: NodeJS.Timeout;
+	stopped?: boolean; // set via the sandbox-stop endpoint; runner checks before pushing
+	chainFix?: boolean; // /ship: after this review posts, one fix attempt + approvals eval
+	meta?: PrMeta; // kept for the approvals eval
+};
+const pending = new Map<string, Pending>();
+
+export function trackPending(jobId: string, entry: Pending): void {
+	pending.set(jobId, entry);
+}
+export function getPending(jobId: string): Pending | undefined {
+	return pending.get(jobId);
+}
+export function dropPending(jobId: string): void {
+	pending.delete(jobId);
+}
+export function markStopped(jobId: string): void {
+	const p = pending.get(jobId);
+	if (p) p.stopped = true;
+}
+export function pendingStopped(jobId: string): boolean {
+	return pending.get(jobId)?.stopped ?? false;
+}
+
+/** Stop every in-flight job for a PR (the `@basalt stop` comment path — the
+ *  stop doesn't know jobIds). Returns true when something was stopped. */
+export function stopFixFor(repo: string, prNumber: number): boolean {
+	let found = false;
+	for (const p of pending.values()) {
+		if (p.repo === repo && p.prNumber === prNumber) {
+			p.stopped = true;
+			found = true;
+		}
+	}
+	return found;
+}
+export async function flySpawn(env: ReviewerDeps["env"], job: Record<string, unknown>, machineEnv: Record<string, string>): Promise<void> {
+	if (!env.flyApiToken) throw new Error("FLY_API_TOKEN not set — deep lane disabled");
+	const res = await fetch(`https://api.machines.dev/v1/apps/${env.flySandboxApp}/machines`, {
+		method: "POST",
+		headers: { Authorization: `Bearer ${env.flyApiToken}`, "Content-Type": "application/json" },
+		body: JSON.stringify({
+			name: `review-${job.jobId}`,
+			config: {
+				image: env.sandboxImage,
+				env: { JOB_JSON: JSON.stringify(job), ...machineEnv },
+				guest: { cpus: 2, memory_mb: 2048 },
+				auto_destroy: true,
+			},
+		}),
+	});
+	if (!res.ok) throw new Error(`fly machine create failed: ${res.status} ${await res.text()}`);
+}
+
+export async function runDeepLane(deps: ReviewerDeps, payload: IssueCommentEvent, opts?: { chainFix?: boolean }): Promise<void> {
+	const { env, gh } = deps;
+	const repo = payload.repository.full_name;
+	const prNumber = payload.issue.number;
+	const installationId = payload.installation?.id;
+	if (!installationId) return;
+
+	const install = await getInstallation(installationId);
+	if (!install?.approved || !install.enabled) return;
+
+	let token: string;
+	let meta;
+	try {
+		token = await gh.installToken(installationId);
+		meta = await gh.prMeta(repo, prNumber, token);
+	} catch (err) {
+		console.error("[deep] meta fetch failed", err);
+		return;
+	}
+	const base = {
+		installationId,
+		repo,
+		prNumber,
+		prGithubId: meta.id,
+		commitSha: meta.headSha,
+		lane: "deep" as const,
+	};
+
+	const icounts = await installCounts(installationId);
+	const { models, onlyFallback } = ladderFor(env, "deep", icounts, await globalRequests());
+	if (icounts.deep >= env.installMonthlyDeep) {
+		await recordReview({ ...base, status: "skipped_budget", requests: 0 });
+		return;
+	}
+
+	const jobId = `${repo.replace("/", "-")}-${prNumber}-${Date.now()}`;
+	const job = {
+		jobId,
+		repo,
+		prNumber,
+		prGithubId: meta.id,
+		commitSha: meta.headSha,
+		callbackUrl: `${env.publicUrl}/api/reviewer/internal/sandbox-result`,
+		jobToken: makeJobToken(env.webhookSecret, jobId),
+		models, // the sandbox walks the ladder itself
+		onlyFallback,
+	};
+
+	const timer = setTimeout(() => {
+		const p = getPending(jobId);
+		if (!p) return;
+		dropPending(jobId);
+		void (async () => {
+			try {
+				await gh.comment(repo, prNumber, "🪨 Deep review timed out. Try `/review` again — if it recurs, the diff may be too heavy for the sandbox.", p.token);
+			} catch {
+				// best effort
+			}
+			await recordReview({ ...base, status: "failed", error: "sandbox timeout", requests: 0 });
+		})();
+	}, env.sandboxTimeoutMs);
+
+	trackPending(jobId, { ...base, token, timer, chainFix: opts?.chainFix, meta });
+
+	try {
+		await flySpawn(env, job, {
+			GITHUB_TOKEN: token, // short-lived installation token, this repo only
+			OPENCODE_API_KEY: env.opencodeApiKey,
+			PI_CODING_AGENT_DIR: "/sandbox/pi-config",
+			REVIEW_MODEL: env.reviewModel,
+			TEST_MODEL: env.testModel,
+			MODELS_LADDER: models.join(","),
+			SANDBOX_TIMEOUT_MS: String(env.sandboxTimeoutMs - 60_000), // runner leaves margin to report
+		});
+	} catch (err) {
+		dropPending(jobId);
+		try {
+			await gh.comment(repo, prNumber, "🪨 Deep review failed to start (sandbox spawn error).", token);
+		} catch {
+			// ledger below still records
+		}
+		await recordReview({ ...base, status: "failed", error: `spawn: ${String(err)}`.slice(0, 500), requests: 0 });
+	}
+}
+
+export type SandboxResultBody = {
+	jobId?: string;
+	jobToken?: string;
+	repo?: string;
+	prNumber?: number;
+	prGithubId?: number;
+	commitSha?: string;
+	model?: string;
+	requests?: number;
+	reviewJson?: string | null;
+	reviewMarkdown?: string | null;
+	testReport?: string | null;
+	testsPassed?: number | null;
+	testsFailed?: number | null;
+	error?: string | null;
+};
+
+/** POST /api/reviewer/internal/sandbox-result — the sandbox's phase-2 report. */
+export async function handleSandboxResult(deps: ReviewerDeps, body: SandboxResultBody): Promise<{ ok: boolean }> {
+	const { env, gh } = deps;
+	if (!body.jobId || !body.jobToken || !verifyJobToken(env.webhookSecret, body.jobId, body.jobToken)) {
+		return { ok: false };
+	}
+	const p = getPending(body.jobId);
+	if (!p) return { ok: false }; // unknown, already handled, or timed out
+	dropPending(body.jobId);
+	clearTimeout(p.timer);
+
+	const model = body.model ?? env.reviewModel;
+	const finish = (status: string, extra: Partial<ReviewRow>) =>
+		recordReview({
+			installationId: p.installationId,
+			repo: p.repo,
+			prNumber: p.prNumber,
+			prGithubId: body.prGithubId ?? p.prGithubId,
+			commitSha: body.commitSha ?? p.commitSha,
+			lane: "deep",
+			status,
+			requests: body.requests ?? 0,
+			...extra,
+		});
+
+	try {
+		const review = body.reviewJson ? parseReviewJson(body.reviewJson) : null;
+		if (review && body.repo && body.prNumber && body.commitSha) {
+			const bodyText = renderReview(review, {
+				folded: [], // the sandbox validates positions against its own checkout; a 422 retry folds them server-side
+				skippedFiles: [],
+				lane: "deep",
+				testReport: body.testReport ?? null,
+			});
+			await gh.postReview(
+				body.repo,
+				body.prNumber,
+				body.commitSha,
+				bodyText,
+				review.findings.map((f) => ({ path: f.path, line: f.line, body: renderInlineBody(f) })),
+				p.token,
+			);
+			const posted = await recordReview({
+				installationId: p.installationId,
+				repo: body.repo,
+				prNumber: body.prNumber,
+				prGithubId: body.prGithubId ?? p.prGithubId,
+				commitSha: body.commitSha,
+				lane: "deep",
+				status: "posted",
+				model,
+				fallbackUsed: model !== env.reviewModel,
+				requests: body.requests ?? 0,
+				securityCount: review.findings.filter((f) => f.category === "security").length,
+				qualityCount: review.findings.filter((f) => f.category === "quality").length,
+				testsPassed: body.testsPassed ?? null,
+				testsFailed: body.testsFailed ?? null,
+				body: bodyText,
+			});
+			await linkToPullRequest(posted?.id ?? "", body.repo, body.prNumber);
+			// Approvals (observe/active) + the /ship chain: deep review posted →
+			// evaluate the repo's approval policy, and (if it found problems) one
+			// steward fix attempt. Dynamic import: steward imports this module.
+			if (p.meta) {
+				await evaluateApprovals(deps, {
+					installationId: p.installationId,
+					repo: body.repo,
+					prNumber: body.prNumber,
+					prGithubId: body.prGithubId ?? p.prGithubId,
+					headSha: body.commitSha,
+					meta: p.meta,
+					review,
+					lane: "deep",
+				});
+			}
+			if (p.chainFix && review.findings.length > 0) {
+				const { runFixLane } = await import("./steward");
+				void runFixLane(deps, { installationId: p.installationId, repo: body.repo, prNumber: body.prNumber, trigger: "manual" });
+			}
+			return { ok: true };
+		}
+		if (body.reviewMarkdown && body.repo && body.prNumber && body.commitSha) {
+			await gh.postReview(body.repo, body.prNumber, body.commitSha, body.reviewMarkdown, [], p.token);
+			await recordReview({
+				installationId: p.installationId,
+				repo: body.repo,
+				prNumber: body.prNumber,
+				prGithubId: body.prGithubId ?? p.prGithubId,
+				commitSha: body.commitSha,
+				lane: "deep",
+				status: "posted",
+				model,
+				fallbackUsed: true,
+				requests: body.requests ?? 0,
+				testsPassed: body.testsPassed ?? null,
+				testsFailed: body.testsFailed ?? null,
+				body: body.reviewMarkdown,
+			});
+			return { ok: true };
+		}
+		throw new Error(body.error ?? "sandbox produced no review");
+	} catch (err) {
+		await finish("failed", { error: String(err).slice(0, 500) });
+		return { ok: false };
+	}
+}

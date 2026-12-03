@@ -44,6 +44,10 @@ import {
 	githubInstallations,
 	reviewerInstallations,
 	reviewerReviews,
+	securityFindings,
+	securityReports,
+	fixRequests,
+	SECURITY_FINDING_STATUSES,
 } from "~/db/schema";
 import type {
 	DocumentType,
@@ -2282,3 +2286,121 @@ export const unlinkGithubIdentityAction = formAction(async (formData: FormData) 
 	await revalidate([getGithubIdentitiesQuery.key]);
 	return { success: "GitHub identity unlinked." };
 }, "unlink-github-identity");
+
+// ── Basalt Reviewer (installations + reviews + fix PRs) ────────────
+
+/** Installations with their company mapping — the reviewer service's old
+ *  Basic-auth /admin, now a dashboard page. */
+export const getReviewerInstallationsQuery = query(async () => {
+	"use server";
+	await requireAdmin();
+	const [installs, companyList] = await Promise.all([
+		db.select().from(reviewerInstallations).orderBy(reviewerInstallations.createdAt),
+		db.select({ id: companies.id, name: companies.name }).from(companies).orderBy(companies.name),
+	]);
+	return { installs, companies: companyList };
+}, "reviewer-installations");
+
+/** One toggle for the installations page: field picked from a whitelist so
+ *  the form can't write arbitrary columns. */
+export const updateReviewerInstallationAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const installationId = Number(formData.get("installation_id"));
+	const field = String(formData.get("field") || "");
+	if (!installationId) return { error: "Missing installation" };
+	switch (field) {
+		case "approve":
+			await db.update(reviewerInstallations).set({ approved: true, enabled: true }).where(eq(reviewerInstallations.installationId, installationId));
+			break;
+		case "enabled":
+			await db.update(reviewerInstallations).set({ enabled: formData.get("value") === "1" }).where(eq(reviewerInstallations.installationId, installationId));
+			break;
+		case "steward":
+			await db.update(reviewerInstallations).set({ steward: formData.get("value") === "1" }).where(eq(reviewerInstallations.installationId, installationId));
+			break;
+		case "companyId": {
+			const companyId = String(formData.get("value") || "");
+			if (companyId && !(await db.select({ id: companies.id }).from(companies).where(eq(companies.id, companyId)).limit(1)).length) {
+				return { error: "Unknown company" };
+			}
+			await db.update(reviewerInstallations).set({ companyId: companyId || null }).where(eq(reviewerInstallations.installationId, installationId));
+			break;
+		}
+		case "approvalsMode": {
+			const mode = String(formData.get("value") || "off");
+			if (!["off", "observe", "active"].includes(mode)) return { error: "Bad mode" };
+			await db.update(reviewerInstallations).set({ approvalsMode: mode }).where(eq(reviewerInstallations.installationId, installationId));
+			break;
+		}
+		default:
+			return { error: "Unknown field" };
+	}
+	await revalidate([getReviewerInstallationsQuery.key]);
+	return { success: "Saved." };
+}, "update-reviewer-installation");
+
+/** All audit findings (newest scan week first), with company names + the
+ *  latest weekly reports + recent fix requests. */
+export const getSecurityFindingsQuery = query(async () => {
+	"use server";
+	await requireAdmin();
+	const [rows, reports, jobs] = await Promise.all([
+		db
+			.select({ finding: securityFindings, companyName: companies.name })
+			.from(securityFindings)
+			.leftJoin(companies, eq(companies.id, securityFindings.companyId))
+			.orderBy(
+				desc(securityFindings.weekOf),
+				sql`array_position(array['critical','high','medium','low','info']::text[], ${securityFindings.severity}::text)`,
+				sql`array_position(array['new','open','fixed','accepted','false_positive']::text[], ${securityFindings.status}::text)`,
+			)
+			.limit(400),
+		db
+			.select({ report: securityReports, companyName: companies.name })
+			.from(securityReports)
+			.innerJoin(companies, eq(companies.id, securityReports.companyId))
+			.orderBy(desc(securityReports.weekOf))
+			.limit(30),
+		db.select().from(fixRequests).orderBy(desc(fixRequests.createdAt)).limit(20),
+	]);
+	return { findings: rows, reports, fixRequests: jobs, statuses: SECURITY_FINDING_STATUSES };
+}, "security-findings");
+
+/** Human decision on a finding — accepted / false_positive are sticky across
+ *  future scans; resetting to open puts it back in the live queue. */
+export const updateSecurityFindingStatusAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const id = String(formData.get("finding_id") || "");
+	const status = String(formData.get("status") || "");
+	if (!id || !(SECURITY_FINDING_STATUSES as readonly string[]).includes(status)) return { error: "Bad status" };
+	await db
+		.update(securityFindings)
+		.set({ status: status as (typeof SECURITY_FINDING_STATUSES)[number], resolvedAt: status === "fixed" ? new Date() : null })
+		.where(eq(securityFindings.id, id));
+	await revalidate([getSecurityFindingsQuery.key]);
+	return { success: "Status saved." };
+}, "update-security-finding-status");
+
+/** One-click fix PR from an admin page. Spawns the sandbox; the PR URL
+ *  lands back on the finding/review row when the runner calls home. */
+export const createFixRequestAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const findingId = String(formData.get("finding_id") || "");
+	const reviewId = String(formData.get("review_id") || "");
+	if (!findingId && !reviewId) return { error: "Nothing to fix" };
+	const { createFixRequest } = await import("~/lib/security/finding-fix");
+	const { reviewerDeps } = await import("~/lib/reviewer/deps");
+	try {
+		await createFixRequest(
+			reviewerDeps(),
+			findingId ? { kind: "security_finding", findingId } : { kind: "pr_review", reviewId: reviewId! },
+		);
+	} catch (err) {
+		return { error: err instanceof Error ? err.message : String(err) };
+	}
+	await revalidate([getSecurityFindingsQuery.key, getReviewerReviewsQuery.key]);
+	return { success: "Fix started — the PR link appears on the page when it opens." };
+}, "create-fix-request");

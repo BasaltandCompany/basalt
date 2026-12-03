@@ -320,8 +320,15 @@
     {
       "idx": 74,
       "version": "7",
-      "when": 1796248833185,
-      "tag": "20261202220033_magenta_skin",
+      "when": 1796156322325,
+      "tag": "20261201201842_light_shadowcat",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1796316925896,
+      "tag": "20261203165525_rich_dreaming_celestial",
       "breakpoints": true
     }
   ]
