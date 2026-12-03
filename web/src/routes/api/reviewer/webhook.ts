@@ -3,6 +3,7 @@ import { isBotAuthor, type CheckSuiteEvent, type InstallationEvent, type IssueCo
 import { reviewerDeps } from "~/lib/reviewer/deps";
 import { deleteInstallation, findInstallationIdByOwner, upsertInstallation } from "~/lib/reviewer/ledger";
 import { runFastLane } from "~/lib/reviewer/review";
+import { isBotMention, runAskLane } from "~/lib/reviewer/ask";
 import { markStopped1h, maybeFixConflict, runFixLane } from "~/lib/reviewer/steward";
 import { runDeepLane, stopFixFor } from "~/lib/reviewer/sandbox";
 import { getAuthedClient } from "~/lib/session";
@@ -110,6 +111,10 @@ export const POST = async (event: APIEvent) => {
 					}
 					await runFixLane(d, { installationId, repo, prNumber, trigger: "manual", instruction });
 				})().catch((err) => console.error("[steward]", err));
+				return json({ ok: true, queued: true });
+			}
+			if (isBotMention(body, env.botLogin) && installationId) {
+				void runAskLane(d, p).catch((err) => console.error("[ask]", err));
 				return json({ ok: true, queued: true });
 			}
 		}

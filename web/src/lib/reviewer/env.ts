@@ -28,6 +28,8 @@ export function loadEnv() {
 		installMonthlyFixes: num("INSTALLATION_MONTHLY_FIXES", 20),
 		stewardMaxAttemptsPerDay: num("STEWARD_MAX_ATTEMPTS_PER_DAY", 3),
 		checkLogMaxChars: num("CHECK_LOG_MAX_CHARS", 8000),
+		// login the reviewer bot listens for in PR comments (no [bot] suffix)
+		botLogin: process.env.REVIEWER_BOT_LOGIN ?? "basalt-company-pr-reviewer",
 		globalMonthlyRequests: num("GLOBAL_MONTHLY_REQUESTS", 15000),
 		diffMaxChars: num("DIFF_MAX_CHARS", 300_000),
 		// Deep lane + fix requests: Fly Machines API spawns the sandbox.
