@@ -498,6 +498,36 @@ export const projects = pgTable(
 	(t) => [index("idx_projects_company").on(t.companyId)],
 );
 
+// One evidence and permission record per engagement. Public copy is approved
+// separately from private feedback; only the exact approved draft can publish.
+export const projectProofs = pgTable("project_proofs", {
+	id: uuid("id").primaryKey().defaultRandom(),
+	projectId: uuid("project_id").notNull().unique().references(() => projects.id, { onDelete: "cascade" }),
+	baseline: text("baseline").notNull().default(""),
+	result: text("result").notNull().default(""),
+	period: text("period").notNull().default(""),
+	evidence: text("evidence").notNull().default(""),
+	publicDraft: text("public_draft").notNull().default(""),
+	followUpOn: date("follow_up_on"),
+	requestedAt: timestamp("requested_at", { withTimezone: true }),
+	feedback: text("feedback").notNull().default(""),
+	testimonial: text("testimonial").notNull().default(""),
+	reviewerId: uuid("reviewer_id").references(() => clientMembers.id, { onDelete: "set null" }),
+	reviewerName: text("reviewer_name").notNull().default(""),
+	reviewedDraft: text("reviewed_draft"),
+	respondedAt: timestamp("responded_at", { withTimezone: true }),
+	publicationScope: text("publication_scope").notNull().default("private"),
+	approvedDraft: text("approved_draft"),
+	approvedCompanyId: uuid("approved_company_id"),
+	approvedCompanyName: text("approved_company_name").notNull().default(""),
+	approvedAt: timestamp("approved_at", { withTimezone: true }),
+	publishedAt: timestamp("published_at", { withTimezone: true }),
+	createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+}, (t) => [check("proof_publication_scope", sql`${t.publicationScope} in ('private', 'anonymous', 'named')`)]).enableRLS();
+
+export type ProjectProof = typeof projectProofs.$inferSelect;
+
 // ── Time entries ───────────────────────────────────────────────────
 
 export const timeEntries = pgTable(
@@ -1005,6 +1035,34 @@ export const reviewerReviews = pgTable(
 // scan workflow's findings POST (POST /api/security/findings, cron secret).
 // fingerprint is scan.ts's dedupe key; unique per company so week-over-week
 // NEW/STILL-OPEN/FIXED deltas come from this table instead of a state file.
+// ── Tech assets (per-company tech footprint) ─────────────────
+// The client's declared exposure surface: git repos, public-facing sites,
+// and on-prem/hosted systems. Drives /admin/tech and the weekly scan's
+// target manifest (GET /api/security/targets, cron secret).
+export const techAssets = pgTable(
+	"tech_assets",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		companyId: uuid("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "cascade" }),
+		// repo ("owner/name") | site (URL) | host (on-prem system)
+		kind: text("kind").notNull(),
+		name: text("name").notNull(),
+		// hosts only: CPE string for the NVD/KEV CVE watch
+		cpe: text("cpe"),
+		// sites only: run the full ZAP active scan instead of passive baseline
+		activeScan: boolean("active_scan").notNull().default(false),
+		notes: text("notes"),
+		createdAt: timestamp("created_at").notNull().defaultNow(),
+		updatedAt: timestamp("updated_at")
+			.notNull()
+			.defaultNow()
+			.$onUpdate(() => new Date()),
+	},
+	(t) => [index("idx_tech_assets_company").on(t.companyId, t.kind)],
+);
+
 export const SECURITY_FINDING_STATUSES = ["new", "open", "fixed", "accepted", "false_positive"] as const;
 export type SecurityFindingStatus = (typeof SECURITY_FINDING_STATUSES)[number];
 

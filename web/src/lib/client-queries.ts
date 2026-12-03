@@ -1,5 +1,5 @@
 import { query, formAction, revalidate } from "@solidjs/router";
-import { redirect } from "@solidjs/web";
+import { getRequestEvent, redirect } from "@solidjs/web";
 import { eq, and, desc, inArray, ne } from "drizzle-orm";
 import { getTableColumns } from "drizzle-orm";
 import { getClient, clientSignIn, setClientSessionCookie } from "./client-session";
@@ -16,6 +16,7 @@ import {
 	deliverables,
 	deliverableUpdates,
 	projectUpdates,
+	projectProofs,
 	apiKeys,
 	quotes,
 	quoteItems,
@@ -34,13 +35,18 @@ import { acceptanceImportNote, importQuoteDeliverables } from "~/lib/quote-impor
 import { marked } from "marked";
 import { sql, asc } from "drizzle-orm";
 import { grossSavedForCompany, grossSavedForTool, cumulativeSavingsSeries } from "~/lib/value";
+import { portalLoginUrl, proofReviewReturnTo } from "~/lib/portal-return";
 
 // ── Client portal queries ──────────────────────────────────────────
 
 export const getClientUserQuery = query(async () => {
 	"use server";
 	const member = await getClient();
-	if (!member) throw redirect("/portal/login");
+	if (!member) {
+		const request = getRequestEvent()?.request;
+		const returnTo = proofReviewReturnTo(request ? new URL(request.url).pathname : "");
+		throw redirect(portalLoginUrl(returnTo));
+	}
 	return { id: member.id, name: member.name, email: member.email };
 }, "client-user");
 
@@ -358,8 +364,10 @@ export const getClientProjectQuery = query(async (projectId: string) => {
 		hoursByDeliverable.set(h.deliverableId, (hoursByDeliverable.get(h.deliverableId) ?? 0) + h.hours);
 	}
 
+	const [proof] = await db.select({ id: projectProofs.id, requestedAt: projectProofs.requestedAt }).from(projectProofs).where(eq(projectProofs.projectId, projectId));
 	return {
 		project,
+		proof: proof?.requestedAt ? { id: proof.id } : null,
 		deliverables: dels.map((d) => ({
 			...d,
 			updates: updatesByDeliverable.get(d.id) ?? [],
@@ -531,7 +539,7 @@ export const clientLoginAction = formAction(async (formData: FormData) => {
 	const password = String(formData.get("password"));
 	const result = await clientSignIn(email, password);
 	if (result.error) return { error: result.error };
-	throw redirect("/portal");
+	throw redirect(proofReviewReturnTo(formData.get("returnTo")) ?? "/portal");
 }, "client-login");
 
 // Non-redirecting member lookup for pages that need to render differently

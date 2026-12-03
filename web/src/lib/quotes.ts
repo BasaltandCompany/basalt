@@ -78,6 +78,20 @@ export function composeQuoteMarkdown(opts: {
 	if (rate) lines.push(rate);
 	lines.push(`Quote valid: ${quote.validDays} days`, "", bodyMarkdown.trim(), "");
 
+	// Pre-metrics: agree on what success means, in the client's words, before
+	// signing — then prove against it at 30/60/90 days. Blanks are filled per
+	// engagement in the quote doc before it goes out.
+	lines.push(
+		"",
+		"## Outcomes we are buying",
+		"",
+		"The line items below are what ships; this section is what they are for. Before signing, we write down what success means in your words, and we measure against it after.",
+		"",
+		"- **The home-run answer.** Every key stakeholder is asked the same question: “What would make you call this engagement a home run three months from now?” Answers, recorded [date]: \\_\\_\\_\\_\\_\\_\\_\\_\\_\\_\\_\\_\\_",
+		"- **Outcome to improve:** \\_\\_\\_\\_\\_\\_\\_\\_\\_ — baseline today: \\_\\_\\_\\_\\_\\_\\_\\_\\_ → target: \\_\\_\\_\\_\\_\\_\\_\\_\\_ → how we verify it (source of truth): \\_\\_\\_\\_\\_\\_\\_\\_\\_",
+		"- **Reporting:** Basalt reports against these at 30, 60, and 90 days. If the baseline, target, or owner changes, both parties update this quote before continuing.",
+	);
+
 	const table = (rows: number[], header: string, totalLabel: string) => {
 		const out = [`## ${header}`, "", "| Part | Line item | Hours | Price |", "| --- | --- | --- | --- |"];
 		rows.forEach((n, i) => {
@@ -100,6 +114,19 @@ export function composeQuoteMarkdown(opts: {
 		lines.push("", table(optIdx, "Optional add-ons", "Everything-in total"), "", `Everything-in total: ${money(totals.total)} (${totals.optional.hours + totals.required.hours} hours).`);
 	}
 	if (quote.quotedCapHours) lines.push("", `Quoted cap: ${quote.quotedCapHours} hours.`);
+
+	// Standard terms on every quote: honest feedback is welcome but never owed, and
+	// Basalt's own tooling stays Basalt's — the client licenses what ships to them.
+	lines.push(
+		"",
+		"## Results, feedback, and case studies",
+		"",
+		"After the work ships, Basalt may ask how it went and propose a short case study. Honest feedback is always welcome and can stay private; a testimonial or case study is optional and never a condition of this engagement. Nothing about you or your results is published or shared unless someone authorized for your company approves the exact wording in the client portal, and that permission can be withdrawn at any time for anything not yet published.",
+		"",
+		"## Tools, builds, and license",
+		"",
+		"Custom deliverables built for you under this quote (your data, your forms, your reports, your integrations) are yours to use. Basalt keeps ownership of its own platform, frameworks, templates, agent tooling, and anything Basalt built before or beyond this engagement. You may use everything delivered under this quote for as long as this engagement is active; afterwards, continued use of Basalt's own tools is at Basalt's discretion and can be granted per tool. You may not resell, redistribute, or rebrand Basalt's tools. Your business data always stays yours.",
+	);
 
 	const clientBlock = signature
 		? `**Signed: ${signature.signerName}** — ${dateLine(signature.signedAt)} (Basalt client portal)`
