@@ -1,0 +1,3 @@
+ALTER TABLE "time_entries" ADD COLUMN IF NOT EXISTS "quote_item_id" uuid;--> statement-breakpoint
+ALTER TABLE "time_entries" ADD CONSTRAINT "time_entries_quote_item_id_quote_line_items_id_fk" FOREIGN KEY ("quote_item_id") REFERENCES "public"."quote_line_items"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_time_entries_quote_item" ON "time_entries" USING btree ("quote_item_id");

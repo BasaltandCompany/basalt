@@ -316,6 +316,13 @@
       "when": 1796154190172,
       "tag": "20261201194310_sloppy_night_thrasher",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1796317411377,
+      "tag": "20261203170331_nebulous_kingpin",
+      "breakpoints": true
     }
   ]
 }

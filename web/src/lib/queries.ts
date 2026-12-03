@@ -311,6 +311,8 @@ export const createTimeEntryAction = formAction(async (formData: FormData) => {
 		projectId,
 		// optional deliverable link — empty select → unlinked hours
 		deliverableId: String(formData.get("deliverable_id") || "") || null,
+		// optional quote line item link ("part" of the quote) — empty select → unlinked
+		quoteItemId: String(formData.get("quote_item_id") || "") || null,
 		entryDate: new Date(String(formData.get("entry_date"))),
 		hours: Number(formData.get("hours")),
 		description: String(formData.get("description")),

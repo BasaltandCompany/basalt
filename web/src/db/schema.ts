@@ -469,6 +469,11 @@ export const timeEntries = pgTable(
 		deliverableId: uuid("deliverable_id").references(() => deliverables.id, {
 			onDelete: "set null",
 		}),
+		// optional link to the quote line item ("part" of the quote) these hours
+		// built — powers per-part burn vs quoted hours
+		quoteItemId: uuid("quote_item_id").references(() => quoteItems.id, {
+			onDelete: "set null",
+		}),
 		entryDate: timestamp("entry_date").notNull().defaultNow(),
 		hours: doublePrecision("hours").notNull(),
 		description: text("description").notNull(),
@@ -478,6 +483,7 @@ export const timeEntries = pgTable(
 	(t) => [
 		index("idx_time_entries_date").on(t.entryDate),
 		index("idx_time_entries_project").on(t.projectId),
+		index("idx_time_entries_quote_item").on(t.quoteItemId),
 	],
 );
 
