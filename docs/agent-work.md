@@ -12,7 +12,7 @@ A deliverable, project, or issue is linked **only after you choose it** in Pi or
    { "baseUrl": "https://basalt.ac", "apiKey": "mc_..." }
    ```
 
-2. Opt in across your Pi projects. The canonical copy lives in the standalone repo [`BasaltandCompany/pi-agent-runs`](https://github.com/BasaltandCompany/pi-agent-runs) (`web/scripts/activity/` here is a mirror for CI):
+2. Opt in across your Pi projects. The extension lives in its own repo, [`BasaltandCompany/pi-agent-runs`](https://github.com/BasaltandCompany/pi-agent-runs) (CI-tested there; this dashboard repo contains none of it):
 
    ```bash
    mkdir -p ~/.pi/agent/extensions
@@ -21,6 +21,6 @@ A deliverable, project, or issue is linked **only after you choose it** in Pi or
    ```
 
    Then `/reload` or restart Pi. For a single trial, run `pi -e /absolute/path/to/pi-agent-runs/pi-agent-run-extension.ts`. The global copy covers client workspaces and won't break when this worktree is removed.
-3. After a task finishes, choose the suggested deliverable, enter another `DEL-#`, select a project, or leave it for review. The `/admin/agent-runs` page also lets you assign or move a run. To replay stored records from *all* Pi sessions if uploads failed or you installed the key later, run `bun web/scripts/activity/sync-pi-runs.ts`. Replays are idempotent and never overwrite your later assignment.
+3. After a task finishes, choose the suggested deliverable or issue, mark it personal, or leave it for review. The `/admin/agent-runs` page also lets you assign or move a run. To replay stored records from *all* Pi sessions if uploads failed or you installed the key later, clone the standalone repo and run `bun sync-pi-runs.ts` from it. Replays are idempotent and never overwrite your later assignment.
 
 Only session ID, run ID, timestamps, workspace **folder name**, optional Pi session name (or generic task label), model/usage and the confirmed target are sent. No prompt text, transcript, screenshots, or file contents leave the local Pi session. Pi persists the run in its session file before uploading; a failed upload retries on session resume or via the replay command. Tool-result usage is excluded because child Pi sessions can report those same tokens separately; if a nested tool does not create a Pi session, its usage is not yet modeled.
