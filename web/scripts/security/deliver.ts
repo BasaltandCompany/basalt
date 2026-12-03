@@ -78,7 +78,8 @@ async function main() {
     html_path: htmlPath,
     pdf_path: pdfPath,
   };
-  const res = await fetch(`${url}/rest/v1/security_reports`, {
+  // on_conflict + resolution=merge-duplicates = true upsert on uq_security_reports_company_week
+  const res = await fetch(`${url}/rest/v1/security_reports?on_conflict=company_id,week_of`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${key}`,
