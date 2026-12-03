@@ -3,12 +3,15 @@
 
 import type { Finding, ReviewJson } from "./parse";
 
-export const FOOTER = "\n\n---\n🪨 Automated review by **Basalt** · security findings are advisory, not an audit.";
+export const FOOTER =
+	"\n\n---\n<img src=\"https://basalt.ac/logo-email.png\" width=\"18\" valign=\"absmiddle\" alt=\"\" /> " +
+	"Automated review by **Basalt & Company** · security findings are advisory, not an audit · " +
+	"[open the dashboard](https://basalt.ac/portal) for live findings & fixes.";
 
-const SEVERITY_ICON: Record<string, string> = { high: "🔴", medium: "🟠", low: "🟡" };
+// No emoji markers — plain text severity keeps reviews looking professional on GitHub.
 
 export function renderInlineBody(f: Finding): string {
-	return `${SEVERITY_ICON[f.severity]} **[${f.category}]** ${f.comment}`;
+	return `**[${f.category} · ${f.severity}]** ${f.comment}`;
 }
 
 /** Un-mappable findings fold into the summary body (GitHub would 422 on a
@@ -22,7 +25,7 @@ export function renderReview(
 	const parts: string[] = [];
 
 	if (opts.lane === "deep") {
-		parts.push("## 🧪 Test results\n");
+		parts.push("## Test results\n");
 		parts.push(opts.testReport?.trim() || "No test suite was found — this review is diff-only.");
 		parts.push("");
 	}
@@ -31,19 +34,19 @@ export function renderReview(
 
 	if (security.length) {
 		parts.push("");
-		parts.push("## 🔒 Security");
-		for (const f of security) parts.push(`- ${SEVERITY_ICON[f.severity]} **${f.severity}** — ${f.comment}`);
+		parts.push("## Security");
+		for (const f of security) parts.push(`- **${f.severity}** — ${f.comment}`);
 	}
 	if (quality.length) {
 		parts.push("");
-		parts.push("## 🛠 Quality");
-		for (const f of quality) parts.push(`- ${SEVERITY_ICON[f.severity]} **${f.severity}** — ${f.comment}`);
+		parts.push("## Quality");
+		for (const f of quality) parts.push(`- **${f.severity}** — ${f.comment}`);
 	}
 	if (opts.folded.length) {
 		parts.push("");
-		parts.push("## 📍 Findings outside the diff");
+		parts.push("## Findings outside the diff");
 		for (const f of opts.folded) {
-			parts.push(`- \`${f.path}:${f.line}\` ${SEVERITY_ICON[f.severity]} **[${f.category}]** ${f.comment}`);
+			parts.push(`- \`${f.path}:${f.line}\` **[${f.category} · ${f.severity}]** ${f.comment}`);
 		}
 	}
 	if (opts.skippedFiles.length) {
