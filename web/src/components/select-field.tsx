@@ -47,6 +47,18 @@ export default function SelectField(props: {
         <SelectItem item={p.item}>{labels().get(p.item.rawValue) ?? p.item.rawValue}</SelectItem>
       )}
       disabled={props.disabled}
+      // WebKit scrolls the focused portaled listbox into view before the popper
+      // positions it — the page yanks to the portal (document bottom). Restore
+      // the scroll once the popover has settled.
+      onOpenChange={(open) => {
+        if (open && typeof window !== "undefined") {
+          const x = window.scrollX;
+          const y = window.scrollY;
+          const restore = () => window.scrollTo(x, y);
+          requestAnimationFrame(restore);
+          setTimeout(restore, 120);
+        }
+      }}
       class="w-full"
     >
       <Show when={props.name}>
