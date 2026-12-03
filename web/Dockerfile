@@ -51,9 +51,11 @@ COPY --from=builder /app/web/scripts ./web/scripts
 
 # pi + its minimal agent dir (OpenCode Zen provider, key from env at
 # runtime) baked in from sandbox/pi-config.
+# docker COPY resolves symlinks to file content — /usr/local/bin/pi must be a
+# real symlink or node can't resolve its sibling cli-runtime.js module.
 COPY --from=pi /usr/local/bin/node /usr/local/bin/node
-COPY --from=pi /usr/local/bin/pi /usr/local/bin/pi
 COPY --from=pi /usr/local/lib/node_modules/@earendil-works/pi-coding-agent /usr/local/lib/node_modules/@earendil-works/pi-coding-agent
+RUN ln -sf /usr/local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js /usr/local/bin/pi
 COPY --from=builder /app/sandbox/pi-config ./sandbox/pi-config
 ENV PI_CODING_AGENT_DIR=/app/sandbox/pi-config
 
