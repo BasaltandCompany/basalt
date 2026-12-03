@@ -17,7 +17,7 @@ export function loadEnv() {
 		githubPrivateKey: (process.env.REVIEWER_GITHUB_APP_PRIVATE_KEY ?? "").replace(/\\n/g, "\n"),
 		webhookSecret: req("REVIEWER_WEBHOOK_SECRET"),
 		opencodeApiKey: req("OPENCODE_API_KEY"),
-		reviewModel: process.env.REVIEW_MODEL ?? "glm-5.3",
+		reviewModel: process.env.REVIEW_MODEL ?? "glm-5.3-flash",
 		testModel: process.env.TEST_MODEL ?? "glm-5.3-flash",
 		fallbackModels: (process.env.FALLBACK_MODELS ?? "claude-haiku-5.5,gpt-6-luna,beam-free")
 			.split(",")

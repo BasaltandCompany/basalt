@@ -166,13 +166,13 @@ describe("renderReview", () => {
 	]}`)!;
 	test("security section first, then quality, footer last", () => {
 		const md = renderReview(review, { folded: [], skippedFiles: [], lane: "fast" });
-		expect(md.indexOf("## 🔒 Security")).toBeLessThan(md.indexOf("## 🛠 Quality"));
+		expect(md.indexOf("## Security")).toBeLessThan(md.indexOf("## Quality"));
 		expect(md).toContain("command injection");
-		expect(md.trimEnd().endsWith("security findings are advisory, not an audit.")).toBe(true);
+		expect(md.trimEnd().endsWith("for live findings & fixes.")).toBe(true);
 	});
 	test("deep lane shows the test report on top", () => {
 		const md = renderReview(review, { folded: [], skippedFiles: [], lane: "deep", testReport: "12 passed, 2 failed — test_add fails" });
-		expect(md.indexOf("## 🧪 Test results")).toBeLessThan(md.indexOf("## 🔒 Security"));
+		expect(md.indexOf("## Test results")).toBeLessThan(md.indexOf("## Security"));
 		expect(md).toContain("test_add fails");
 	});
 	test("folded findings and skipped files render", () => {
