@@ -14,6 +14,7 @@ import {
 	getUserQuery,
 } from "~/lib/queries";
 import { createDeliverableAction, getDeliverablesQuery, deleteDeliverableAction, updateQuoteMetaAction, importQuoteToProjectAction, getProjectQuotesQuery, getQuotesQuery, getCompaniesForSelectQuery, postProjectUpdateAction, getProjectUpdatesQuery } from "~/lib/admin-queries";
+import { getDeliverableAgentTotalsQuery } from "~/lib/agent-run-queries";
 import type { LintViolation } from "~/lib/voice-lint";
 import { updateProjectAction } from "~/lib/queries";
 import type { DeliverableStatus, ProjectStatus, QuoteStatus, Project } from "~/db/schema";
@@ -57,6 +58,7 @@ export default function ProjectDetail() {
 	const project = createMemo(() => getProjectQuery(params.id!), { deferStream: true });
 	const entries = createMemo(() => getProjectEntriesQuery(params.id!), { deferStream: true });
 	const deliverables = createMemo(() => getDeliverablesQuery(params.id!), { deferStream: true });
+	const agentTotals = createMemo(() => getDeliverableAgentTotalsQuery(params.id!), { deferStream: true });
 	const companies = createMemo(() => getCompaniesForSelectQuery(), { deferStream: true });
 	const projectQuotes = createMemo(() => getProjectQuotesQuery(params.id!), { deferStream: true });
 	const projectUpdates = createMemo(() => getProjectUpdatesQuery(params.id!), { deferStream: true });
@@ -301,6 +303,11 @@ export default function ProjectDetail() {
 																				<span class="muted" style={{ "font-size": "12px", "margin-left": "8px" }}>
 																					{linkedHours(delv.id)}h logged
 																				</span>
+																			</Show>
+																			<Show when={agentTotals()?.[delv.id]}>
+																				{(a) => <span class="muted" style={{ "font-size": "12px", "margin-left": "8px" }} title="Agent wall time, not human or billable hours; API-equivalent cost is an estimate">
+																					{(a().elapsedMs / 60_000).toFixed(1)} min agent · {a().tokens.toLocaleString()} tokens · ${a().apiCostUsd.toFixed(2)} API-equiv
+																				</span>}
 																			</Show>
 																</div>
 																{/* Status changer */}
