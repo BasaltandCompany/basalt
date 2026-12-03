@@ -36,7 +36,7 @@ export type PullRequestEvent = {
 export type IssueCommentEvent = {
 	action: string;
 	comment: { body: string; user?: { login?: string } };
-	issue: { number: number; pull_request?: unknown };
+	issue: { id: number; number: number; pull_request?: unknown };
 	repository: { full_name: string };
 	installation?: { id: number };
 };
@@ -266,6 +266,22 @@ export class GitHub {
 			out.push({ name: r.name, conclusion: r.conclusion ?? "failure", log: log.slice(0, logMaxChars) });
 		}
 		return out;
+	}
+
+	/** Recent PR conversation comments (bot-authored excluded). Best effort:
+	 *  empty array on API trouble — Q&A works without the thread. */
+	async fetchComments(repo: string, num: number, token: string, max = 8): Promise<Array<{ login: string; body: string }>> {
+		try {
+			const res = await this.api(`/repos/${repo}/issues/${num}/comments?per_page=30`, token);
+			if (!res.ok) return [];
+			const j = (await res.json()) as Array<{ user: { login: string; type?: string }; body: string }>;
+			return j
+				.filter((c) => !isBotAuthor(c.user?.login))
+				.slice(-max)
+				.map((c) => ({ login: c.user?.login ?? "unknown", body: c.body }));
+		} catch {
+			return [];
+		}
 	}
 
 	/** Single-line fallback comment (issue comment — always allowed). */

@@ -17,7 +17,7 @@ export function loadEnv() {
 		githubPrivateKey: (process.env.REVIEWER_GITHUB_APP_PRIVATE_KEY ?? "").replace(/\\n/g, "\n"),
 		webhookSecret: req("REVIEWER_WEBHOOK_SECRET"),
 		opencodeApiKey: req("OPENCODE_API_KEY"),
-		reviewModel: process.env.REVIEW_MODEL ?? "glm-5.3",
+		reviewModel: process.env.REVIEW_MODEL ?? "glm-5.3-flash",
 		testModel: process.env.TEST_MODEL ?? "glm-5.3-flash",
 		fallbackModels: (process.env.FALLBACK_MODELS ?? "claude-haiku-5.5,gpt-6-luna,beam-free")
 			.split(",")
@@ -28,6 +28,8 @@ export function loadEnv() {
 		installMonthlyFixes: num("INSTALLATION_MONTHLY_FIXES", 20),
 		stewardMaxAttemptsPerDay: num("STEWARD_MAX_ATTEMPTS_PER_DAY", 3),
 		checkLogMaxChars: num("CHECK_LOG_MAX_CHARS", 8000),
+		// login the reviewer bot listens for in PR comments (no [bot] suffix)
+		botLogin: process.env.REVIEWER_BOT_LOGIN ?? "basalt-company-pr-reviewer",
 		globalMonthlyRequests: num("GLOBAL_MONTHLY_REQUESTS", 15000),
 		diffMaxChars: num("DIFF_MAX_CHARS", 300_000),
 		// Deep lane + fix requests: Fly Machines API spawns the sandbox.

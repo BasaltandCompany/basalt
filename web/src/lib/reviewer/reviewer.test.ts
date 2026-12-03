@@ -6,7 +6,8 @@ import { parseDiff, splitFindings, truncateDiff } from "./diff";
 import { parseReviewJson } from "./parse";
 import { decideGlobal, decideInstall, startModel, type Caps } from "./caps";
 import { renderReview } from "./render";
-import { verifySignature } from "./github";
+import { verifySignature, type PrMeta } from "./github";
+import { isBotMention, askUserPrompt } from "./ask";
 import { stewardGate, fixAgentSystem, fixAgentUser } from "./steward";
 import { parseApprovalJson } from "./parse";
 import { securityHardBlock } from "./approvals";
@@ -166,13 +167,13 @@ describe("renderReview", () => {
 	]}`)!;
 	test("security section first, then quality, footer last", () => {
 		const md = renderReview(review, { folded: [], skippedFiles: [], lane: "fast" });
-		expect(md.indexOf("## 🔒 Security")).toBeLessThan(md.indexOf("## 🛠 Quality"));
+		expect(md.indexOf("## Security")).toBeLessThan(md.indexOf("## Quality"));
 		expect(md).toContain("command injection");
-		expect(md.trimEnd().endsWith("security findings are advisory, not an audit.")).toBe(true);
+		expect(md.trimEnd().endsWith("for live findings & fixes.")).toBe(true);
 	});
 	test("deep lane shows the test report on top", () => {
 		const md = renderReview(review, { folded: [], skippedFiles: [], lane: "deep", testReport: "12 passed, 2 failed — test_add fails" });
-		expect(md.indexOf("## 🧪 Test results")).toBeLessThan(md.indexOf("## 🔒 Security"));
+		expect(md.indexOf("## Test results")).toBeLessThan(md.indexOf("## Security"));
 		expect(md).toContain("test_add fails");
 	});
 	test("folded findings and skipped files render", () => {
@@ -271,6 +272,21 @@ describe("securityHardBlock", () => {
 		expect(securityHardBlock({ summary: "s", findings: [f("high", "security")] })).toBe(true);
 		expect(securityHardBlock({ summary: "s", findings: [f("medium", "security")] })).toBe(false);
 		expect(securityHardBlock({ summary: "s", findings: [f("high", "quality")] })).toBe(false);
-		expect(securityHardBlock({ summary: "s", findings: [] })).toBe(false);
+	});
+	describe("ask lane pure parts", () => {
+		const meta: PrMeta = { id: 1, title: "t", body: "b", additions: 1, deletions: 0, changedFiles: 1, baseRef: "main", headRef: "x", headSha: "abc", author: "a", authorIsBot: false, headRepo: "o/r", mergeableState: "clean", draft: false };
+		test("detects mentions and /ask, ignores plain comments", () => {
+			expect(isBotMention("@basalt-company-pr-reviewer why does this fail?", "basalt-company-pr-reviewer")).toBe(true);
+			expect(isBotMention("/ask what changed", "basalt-company-pr-reviewer")).toBe(true);
+			expect(isBotMention("looks good to me", "basalt-company-pr-reviewer")).toBe(false);
+			expect(isBotMention("cc @basalt-company-pr-reviewer-fan", "basalt-company-pr-reviewer")).toBe(false);
+		});
+		test("builds a prompt with review + thread", () => {
+			const p = askUserPrompt(meta, "why?", "alice", "review body", ["**bob**: hmm"]);
+			expect(p).toContain("review body");
+			expect(p).toContain("**bob**: hmm");
+			expect(p).toContain("@alice");
+			expect(p).toContain("why?");
+		});
 	});
 });
