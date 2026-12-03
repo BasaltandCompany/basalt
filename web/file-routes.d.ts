@@ -65,6 +65,12 @@ declare module "virtual:file-routes" {
       $$route?: undefined;
     },
     {
+      path: "/admin/companies/impersonate";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/companies/impersonate"), Extract<"POST", keyof typeof import("./src/routes/admin/companies/impersonate")>>>;
+      $$route?: undefined;
+    },
+    {
       path: "/admin/companies/";
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/companies/index"), Extract<"default", keyof typeof import("./src/routes/admin/companies/index")>>>;
@@ -602,6 +608,13 @@ declare module "virtual:file-routes" {
       $$route?: undefined;
     },
     {
+      path: "/api/portal/changes";
+      page: false;
+      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/portal/changes"), Extract<"GET", keyof typeof import("./src/routes/api/portal/changes")>>>;
+      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/portal/changes"), Extract<"GET", keyof typeof import("./src/routes/api/portal/changes")>>>;
+      $$route?: undefined;
+    },
+    {
       path: "/api/quotes/:id/pdf";
       page: false;
       $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/quotes/[id]/pdf"), Extract<"GET", keyof typeof import("./src/routes/api/quotes/[id]/pdf")>>>;
@@ -908,6 +921,12 @@ declare module "virtual:file-routes" {
       path: "/portal/security";
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/portal/security"), Extract<"default", keyof typeof import("./src/routes/portal/security")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/portal/stop-impersonating";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/portal/stop-impersonating"), Extract<"POST", keyof typeof import("./src/routes/portal/stop-impersonating")>>>;
       $$route?: undefined;
     },
     {

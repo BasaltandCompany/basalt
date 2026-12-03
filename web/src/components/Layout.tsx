@@ -51,6 +51,24 @@ const NavIcon: ParentComponent<{ d: string }> = (p) => (
 	</svg>
 );
 
+// Linear-style back/forward in the sidebar header — same history the mouse
+// side buttons drive in the desktop shell. onClick only runs client-side,
+// so no SSR guard needed.
+const HistoryNav = () => (
+	<div class="hist-nav">
+		<button type="button" class="hist-btn" title="Back" aria-label="Back" onClick={() => history.back()}>
+			<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<path d="m15 18-6-6 6-6" />
+			</svg>
+		</button>
+		<button type="button" class="hist-btn" title="Forward" aria-label="Forward" onClick={() => history.forward()}>
+			<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<path d="m9 18 6-6-6-6" />
+			</svg>
+		</button>
+	</div>
+);
+
 const Layout: ParentComponent<{ user?: { id?: string; email?: string } | null }> = (props) => {
 	const loc = useLocation();
 	const dueOutreach = createMemo(() => getDueOutreachCountQuery(), { deferStream: true });
@@ -114,6 +132,7 @@ const Layout: ParentComponent<{ user?: { id?: string; email?: string } | null }>
 					<div class="sidebar-logo-text">
 						<Brand suffix="Portal" />
 					</div>
+					<HistoryNav />
 				</div>
 				<nav class="sidebar-nav">
 					<For each={links}>

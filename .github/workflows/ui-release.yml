@@ -76,4 +76,4 @@ jobs:
             echo "src changed, version not bumped in PR — auto-bumping v$local → v$bumped"
           fi
 
-          npm publish
+          npm publish --loglevel verbose # surfaces the registry's OIDC rejection reason instead of a bare ENEEDAUTH

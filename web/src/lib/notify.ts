@@ -2,7 +2,7 @@
 // drafts, so they bypass the Gmail outbox entirely (publish.ts set the
 // Resend precedent for this app). One email per stakeholder: a single
 // batch send would expose every stakeholder's address to the others.
-import { and, eq, gte } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Resend } from "resend";
 import { db } from "~/db";
 import {
@@ -13,7 +13,6 @@ import {
 	projects,
 	quoteItems,
 	quotes,
-	timeEntries,
 } from "~/db/schema";
 import { computeQuoteTotals, money } from "~/lib/quotes";
 import { SITE_URL, renderStatusUpdateEmail, renderQuoteReadyEmail } from "~/lib/notify-emails";
@@ -49,26 +48,18 @@ export function previewLines(body: string, maxChars = 300): string {
 	return lines.length > maxChars ? `${lines.slice(0, maxChars).trimEnd()}…` : lines;
 }
 
-/** "6.5h logged this week · 2 deliverables completed · 3 open" from the trailing 7 days. */
+/** "2 deliverables completed · 3 in flight" from the trailing 7 days. */
 async function projectDigest(projectId: string): Promise<string | null> {
 	const since = new Date(Date.now() - 7 * 86_400_000);
-	const [entries, dels] = await Promise.all([
-		db
-			.select({ hours: timeEntries.hours })
-			.from(timeEntries)
-			.where(and(eq(timeEntries.projectId, projectId), gte(timeEntries.entryDate, since))),
-		db
-			.select({ status: deliverables.status, updatedAt: deliverables.updatedAt })
-			.from(deliverables)
-			.where(eq(deliverables.projectId, projectId)),
-	]);
-	const hours = entries.reduce((s, e) => s + e.hours, 0);
+	const dels = await db
+		.select({ status: deliverables.status, updatedAt: deliverables.updatedAt })
+		.from(deliverables)
+		.where(eq(deliverables.projectId, projectId));
 	const completed = dels.filter((d) => d.status === "completed" && d.updatedAt >= since).length;
-	const open = dels.filter((d) => d.status !== "completed").length;
+	const inFlight = dels.filter((d) => d.status !== "completed").length;
 	const bits: string[] = [];
-	if (hours > 0) bits.push(`${Number.isInteger(hours) ? hours : hours.toFixed(1)}h logged this week`);
 	if (completed > 0) bits.push(`${completed} deliverable${completed === 1 ? "" : "s"} completed`);
-	if (open > 0) bits.push(`${open} open`);
+	if (inFlight > 0) bits.push(`${inFlight} in flight`);
 	return bits.length ? bits.join(" · ") : null;
 }
 

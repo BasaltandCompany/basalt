@@ -216,7 +216,7 @@ export async function unscheduleDoc(id: string) {
  *  belong to the scheduler. */
 export async function setPublishState(id: string, state: "final" | "published"): Promise<Doc | null> {
 	const [doc] = await db
-		.select({ status: docs.status, publishedAt: docs.publishedAt, issueNumber: docs.issueNumber })
+		.select({ status: docs.status, kind: docs.kind, publishedAt: docs.publishedAt, issueNumber: docs.issueNumber })
 		.from(docs)
 		.where(eq(docs.id, id));
 	if (!doc) return null;
@@ -228,8 +228,12 @@ export async function setPublishState(id: string, state: "final" | "published"):
 				status: "published",
 				publishError: null,
 				...(doc.publishedAt ? {} : { publishedAt: new Date() }),
-				// mint the dispatch issue number once — unlist/relist keeps it
-				...(doc.issueNumber ? {} : { issueNumber: sql`(select coalesce(max(issue_number), 0) + 1 from docs where kind = 'newsletter')` }),
+				// mint the dispatch issue number once — unlist/relist keeps it.
+				// Newsletters only: a post minting here once stole issue #3 and
+				// broke every later publish on the unique index.
+				...(doc.kind === "newsletter" && !doc.issueNumber
+					? { issueNumber: sql`(select coalesce(max(issue_number), 0) + 1 from docs where kind = 'newsletter')` }
+					: {}),
 			})
 			.where(eq(docs.id, id));
 	} else {
