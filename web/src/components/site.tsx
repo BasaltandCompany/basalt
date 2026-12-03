@@ -34,6 +34,7 @@ export function SiteHeader() {
         <Logo variant="word" redDot suffix="& Company" class="text-[20px]" />
       </a>
       <nav class="flex items-center gap-6">
+        <NavLink href="/proof">Case studies</NavLink>
         <NavLink href="/contact">Contact</NavLink>
         <NavLink href="/writing">Writing</NavLink>
         <NavLink href="/careers">Careers</NavLink>

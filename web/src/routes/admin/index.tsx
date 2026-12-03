@@ -20,6 +20,7 @@ import {
 import { Button, Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@basaltac/ui";
 import SelectField from "~/components/select-field";
 import { groupQuoteParts, loggedPartHours, QuotePartSelect, QuotePartBurn } from "~/components/quote-part";
+import { getProofQueueQuery } from "~/lib/proof-queries";
 
 /** Render an external-source metric, degrading to a muted "not connected" tile. */
 function SourceTile(props: {
@@ -78,6 +79,7 @@ export default function Home() {
 	const user = createMemo(() => getUserQuery(), { deferStream: true });
 	const data = createMemo(() => getDashboardQuery(), { deferStream: true });
 	const overview = createMemo(() => getOverviewQuery(), { deferStream: true });
+	const proofQueue = createMemo(() => getProofQueueQuery(), { deferStream: true });
 	const createEntry = useAction(createTimeEntryAction);
 	const deleteEntry = useAction(deleteTimeEntryAction);
 	const [entryError, setEntryError] = createSignal("");
@@ -125,6 +127,10 @@ export default function Home() {
 					day: "numeric",
 				})}
 			</p>
+			<Card style={{ "margin-bottom": "24px" }}>
+				<a href="/admin/proof">Client proof: {(proofQueue() ?? []).filter((r) => !r.proof || !!r.proof.followUpOn && r.proof.followUpOn <= today).length} baselines or follow-ups need attention</a>
+				<p class="muted">Projects stay in the proof queue after delivery. Collect real results and honest feedback before asking to publish.</p>
+			</Card>
 
 			<Loading fallback={<p class="muted">Loading…</p>}>
 				<Show when={overview()}>
