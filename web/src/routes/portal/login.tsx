@@ -8,6 +8,7 @@ import {
 } from "~/lib/client-queries";
 import { Button, Card } from "@basaltac/ui";
 import Brand from "~/components/Brand";
+import { proofReviewReturnTo } from "~/lib/portal-return";
 
 export default function ClientLogin() {
 	const login = useAction(clientLoginAction);
@@ -18,6 +19,7 @@ export default function ClientLogin() {
 		tokenHash?: string;
 	} | null>(null);
 	const [linkExpired, setLinkExpired] = createSignal(false);
+	const [returnTo, setReturnTo] = createSignal("");
 
 	// Invite emails land on /portal/login#access_token=…&type=invite — the
 	// implicit-flow token only exists in the fragment, so the server never sees
@@ -27,13 +29,15 @@ export default function ClientLogin() {
 		if (typeof window === "undefined") return; // onSettled runs on the server too
 		const hash = new URLSearchParams(window.location.hash.slice(1));
 		const query = new URLSearchParams(window.location.search);
+		const proofPath = proofReviewReturnTo(query.get("returnTo"));
+		setReturnTo(proofPath ?? "");
 		if (hash.get("type") === "invite" && hash.get("access_token"))
 			setInvite({ accessToken: hash.get("access_token")! });
 		else if (query.get("type") === "invite" && query.get("token_hash"))
 			setInvite({ tokenHash: query.get("token_hash")! });
 		else if (hash.get("error") || hash.get("error_description"))
 			setLinkExpired(true);
-		history.replaceState(null, "", window.location.pathname);
+		history.replaceState(null, "", proofPath ? `${window.location.pathname}?returnTo=${encodeURIComponent(proofPath)}` : window.location.pathname);
 	});
 
 	async function handleSubmit(e: Event) {
@@ -128,6 +132,7 @@ export default function ClientLogin() {
 						Access your project documents, invoices, and status.
 					</p>
 					<form onSubmit={handleSubmit}>
+						<input type="hidden" name="returnTo" value={returnTo()} />
 						<div class="form-group">
 							<label for="email">Email</label>
 							<input

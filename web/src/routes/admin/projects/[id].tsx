@@ -244,6 +244,10 @@ export default function ProjectDetail() {
 									</CreateDialog>
 								</div>
 							</div>
+							<Card style={{ "margin-bottom": "24px" }}>
+								<a href={`/admin/proof?project=${p().id}`}>Capture results and request client feedback</a>
+								<p class="muted">Record a baseline now, measure the result after adoption, and get permission before sharing a case study. Completing or billing this project does not close that loop.</p>
+							</Card>
 
 							<Show when={p().notes}>
 								<Card style={{ "margin-bottom": "32px" }}>

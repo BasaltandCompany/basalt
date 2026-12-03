@@ -78,6 +78,18 @@ describe("validateTx", () => {
 		expect(validateTx({ ...ok, kind: "issue", changes: { priority: { from: 0, to: 2.5 } } })).toMatch(/priority must be 0-4/);
 	});
 
+	test("proof txs cannot forge client responses, permission, or publication", () => {
+		const proof = { ...ok, kind: "proof", changes: { baseline: { from: "", to: "20 minutes per form" } } };
+		expect(validateTx(proof)).toBeNull();
+		for (const field of ["testimonial", "feedback", "reviewerId", "approvedAt", "approvedDraft", "publicationScope", "publishedAt", "projectId"]) {
+			expect(validateTx({ ...proof, changes: { [field]: { from: null, to: "forged" } } })).toMatch(/not writable/);
+		}
+		expect(validateTx({ ...proof, op: "create", row: { id: ok.rowId, approvedAt: "forged" } })).toMatch(/workflows/);
+		expect(validateTx({ ...proof, op: "delete" })).toMatch(/workflows/);
+		expect(validateTx({ ...proof, changes: { followUpOn: { from: null, to: "2026-02-30" } } })).toMatch(/date/);
+		expect(validateTx({ ...proof, changes: { evidence: { from: "", to: {} } } })).toMatch(/text/);
+	});
+
 	test("create requires a row id; delete needs nothing more", () => {
 		expect(validateTx({ ...ok, op: "create" })).toMatch(/row.id/);
 		expect(validateTx({ ...ok, op: "create", row: { id: "0f0e0d0c-0b0a-4948-8476-21143210fedc" } })).toBeNull();

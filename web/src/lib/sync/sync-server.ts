@@ -11,7 +11,8 @@ import { eq, inArray } from "drizzle-orm";
 import { getTableName, getTableColumns } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { db } from "~/db";
-import { emailOutbox, emailThreads, ISSUE_STATUSES, issues, OUTREACH_STAGES, outreachProspects, projectStatus, projects, sequenceTemplates } from "~/db/schema";
+import { emailOutbox, emailThreads, ISSUE_STATUSES, issues, OUTREACH_STAGES, outreachProspects, projectStatus, projects, projectProofs, sequenceTemplates } from "~/db/schema";
+import { PROOF_FIELDS, proofFieldError } from "~/lib/proof";
 
 export type WireTx = {
 	id: string;
@@ -31,6 +32,7 @@ export const SYNC_KINDS: Record<string, { table: PgTable; whitelist: readonly st
 	// kinds, and applyTxs enforces the same rule (engine doesn't trust callers).
 	// Editing is a future admin surface.
 	"sequence-template": { table: sequenceTemplates, whitelist: null },
+	proof: { table: projectProofs, whitelist: PROOF_FIELDS },
 	project: {
 		table: projects,
 		whitelist: ["name", "status", "startDate", "endDate", "notes", "hourlyRate", "fixedPrice", "monthlyCapHours"],
@@ -56,11 +58,16 @@ export function validateTx(input: unknown): string | null {
 	if (!def) return `unknown kind: ${tx.kind}`;
 	if (tx.op !== "update" && tx.op !== "create" && tx.op !== "delete") return `unknown op: ${tx.op}`;
 	if (def.whitelist === null) return `kind ${tx.kind} is read-only over the tx API (workflow)`;
+	if (tx.kind === "proof" && tx.op !== "update") return "Proof creation and consent are workflows.";
 	if (tx.op === "update") {
 		if (typeof tx.changes !== "object" || tx.changes === null || !Object.keys(tx.changes).length) return "update requires changes";
 		for (const [field, change] of Object.entries(tx.changes)) {
 			if (!def.whitelist.includes(field)) return `field ${field} not writable on ${tx.kind}`;
 			if (typeof change !== "object" || change === null || !("to" in change)) return `change for ${field} missing "to"`;
+			if (tx.kind === "proof") {
+				const error = proofFieldError(field, change.to);
+				if (error) return error;
+			}
 		}
 		if (tx.kind === "prospect") {
 			const stage = tx.changes.stage?.to;
@@ -134,6 +141,8 @@ export async function applyTxs(
 			if (tx.op === "update") {
 				const set: Record<string, unknown> = {};
 				for (const [field, change] of Object.entries(tx.changes ?? {})) set[field] = change.to;
+				// A changed claim or evidence needs a fresh deliberate publication.
+				if (tx.kind === "proof" && Object.keys(set).some((field) => field !== "followUpOn")) set.publishedAt = null;
 				await txdb.update(table).set(reviveDateFields(table, set)).where(eq(table.id, tx.rowId));
 			} else if (tx.op === "create") {
 				await txdb.insert(table).values(reviveDateFields(table, tx.row ?? {})).onConflictDoNothing({ target: table.id });

@@ -36,6 +36,7 @@ import {
 	issues,
 	issueComments,
 	projectUpdates,
+	projectProofs,
 	pullRequests,
 	securityFindings,
 	reviewerInstallations,
@@ -592,6 +593,19 @@ const funnelItem = defineComponent({
 	ownerQueryLimit: 500,
 });
 
+const proof = defineComponent({
+	kind: "proof",
+	label: "Client proof",
+	description: "Project evidence, follow-up, private client feedback, and exact-copy publication consent. Admin captures baseline/results and requests review; only the authenticated client grants permission, then an admin publishes. Editing claims withdraws publication.",
+	table: projectProofs,
+	title: (r) => r.publicDraft.slice(0, 80) || "Project proof",
+	subtitle: (r) => r.followUpOn ? `Follow up ${r.followUpOn}` : null,
+	status: { get: (r) => r.publishedAt ? "published" : r.respondedAt ? "reviewed" : r.requestedAt ? "requested" : "collecting" },
+	adminPath: (r) => `/admin/proof/${r.id}`,
+	search: { columns: [projectProofs.baseline, projectProofs.result, projectProofs.publicDraft] },
+	ownerLinks: [{ key: "projectId", column: projectProofs.projectId, kind: "project" }],
+});
+
 // NOTE: brain tables (brain_pages, brain_facts, …) are deliberately NOT
 // registered — distilled knowledge is a separate subsystem with its own
 // vocabulary (entity slugs). Unifying the two is a later, deliberate
@@ -616,6 +630,7 @@ export const COMPONENTS: Record<string, AnyComponentDefinition> = {
 	"agent-run": agentRun as AnyComponentDefinition,
 	issue: issue as AnyComponentDefinition,
 	"project-update": projectUpdate as AnyComponentDefinition,
+	proof: proof as AnyComponentDefinition,
 	"pull_request": pullRequest as AnyComponentDefinition,
 	"pr_review": prReview as AnyComponentDefinition,
 	"security_finding": securityFinding as AnyComponentDefinition,
