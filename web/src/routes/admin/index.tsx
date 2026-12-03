@@ -12,7 +12,7 @@ import {
 	getUserQuery,
 	getProjectEntriesQuery,
 } from "~/lib/queries";
-import { getDeliverablesQuery, getProjectQuotePartsQuery } from "~/lib/admin-queries";
+import { getLogTargetsQuery } from "~/lib/admin-queries";
 import {
 	DELIVERABLE_STATUS_META,
 	getOverviewQuery,
@@ -87,16 +87,12 @@ export default function Home() {
 	// Guard + in-flight indicator: a second click while the action runs must
 	// not submit a duplicate entry.
 	const [logging, setLogging] = createSignal(false);
-	// router query() returns a Promise while in flight (Solid 2 async memo).
-	// Read it via isPending()/latest() — plain reads HOLD the frame while the
-	// query is pending, which froze/closed popovers mid-interaction.
+	// One round-trip for all three lookups — three separate RPCs lagged the
+	// selects behind the project pick. Same isPending/latest reads as before.
 	const [logProjectId, setLogProjectId] = createSignal("");
-	const logDeliverables = createMemo(() => (logProjectId() ? getDeliverablesQuery(logProjectId()) : []));
-	const logParts = createMemo(() => (logProjectId() ? getProjectQuotePartsQuery(logProjectId()) : []));
-	const logEntries = createMemo(() => (logProjectId() ? getProjectEntriesQuery(logProjectId()) : []));
-	const logGroups = () => groupQuoteParts(latest(logParts) ?? []);
-	const logDeliverablesLoading = () => logProjectId() !== "" && isPending(logDeliverables);
-	const logPartsLoading = () => logProjectId() !== "" && isPending(logParts);
+	const logTargets = createMemo(() => (logProjectId() ? getLogTargetsQuery(logProjectId()) : Promise.resolve({ deliverables: [], parts: [], entries: [] })));
+	const logGroups = () => groupQuoteParts(latest(logTargets)?.parts ?? []);
+	const logTargetsLoading = () => logProjectId() !== "" && isPending(logTargets);
 	// A part/deliverable picked for the previous project must not ride along
 	// when the project changes — the server would silently null it out.
 	let deliverableSel: HTMLSelectElement | undefined;
@@ -412,26 +408,26 @@ export default function Home() {
 										<select
 											id="deliverable_id"
 											name="deliverable_id"
-											disabled={!logProjectId() || logDeliverablesLoading()}
+											disabled={!logProjectId() || logTargetsLoading()}
 											ref={(el) => (deliverableSel = el)}
 											style={{ width: "100%" }}
 										>
 											<option value="">
-												{logDeliverablesLoading() ? "loading…" : logProjectId() ? "— none —" : "pick a project first"}
+												{logTargetsLoading() ? "loading…" : logProjectId() ? "— none —" : "pick a project first"}
 											</option>
-										<For each={latest(logDeliverables) ?? []}>{(dv) => <option value={dv.id}>{dv.title}</option>}</For>
-									</select>
+											<For each={latest(logTargets)?.deliverables ?? []}>{(dv) => <option value={dv.id}>{dv.title}</option>}</For>
+										</select>
+									</div>
+									<QuotePartSelect
+										groups={logGroups}
+										disabled={logTargetsLoading()}
+										loading={logTargetsLoading()}
+										ref={(el) => (quotePartSel = el)}
+									/>
 								</div>
-								<QuotePartSelect
-									groups={logGroups}
-									disabled={!logProjectId() || logPartsLoading()}
-									loading={logPartsLoading()}
-									ref={(el) => (quotePartSel = el)}
-								/>
-							</div>
-							<Show when={(latest(logParts) ?? []).length > 0}>
-								<QuotePartBurn groups={logGroups} logged={(id) => loggedPartHours(latest(logEntries), id)} />
-							</Show>
+								<Show when={(latest(logTargets)?.parts ?? []).length > 0}>
+									<QuotePartBurn groups={logGroups} logged={(id) => loggedPartHours(latest(logTargets)?.entries, id)} />
+								</Show>
 									<div class="form-row">
 										<div class="form-group">
 											<label for="hours">Hours</label>

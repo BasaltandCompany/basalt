@@ -1726,6 +1726,40 @@ export const getProjectQuotePartsQuery = query(async (projectId: string) => {
 		.where(and(eq(quotes.projectId, projectId), notInArray(quotes.status, ["rejected"])))
 		.orderBy(desc(quotes.updatedAt), asc(quoteItems.sortOrder));
 }, "admin-project-quote-parts");
+
+// One round-trip for the quick-log form's three lookups — firing them as
+// three separate RPCs made the selects lag behind the project pick.
+export const getLogTargetsQuery = query(async (projectId: string) => {
+	"use server";
+	await requireAdmin();
+	const [deliverableRows, partRows, entryRows] = await Promise.all([
+		db
+			.select({ id: deliverables.id, title: deliverables.title })
+			.from(deliverables)
+			.where(eq(deliverables.projectId, projectId))
+			.orderBy(asc(deliverables.sortOrder)),
+		db
+			.select({
+				id: quoteItems.id,
+				quoteId: quotes.id,
+				quoteTitle: quotes.title,
+				quoteStatus: quotes.status,
+				name: quoteItems.name,
+				group: quoteItems.group,
+				quotedHours: quoteItems.hours,
+			})
+			.from(quoteItems)
+			.innerJoin(quotes, eq(quotes.id, quoteItems.quoteId))
+			.where(and(eq(quotes.projectId, projectId), notInArray(quotes.status, ["rejected"])))
+			.orderBy(desc(quotes.updatedAt), asc(quoteItems.sortOrder)),
+		db
+			.select({ id: timeEntries.id, quoteItemId: timeEntries.quoteItemId, hours: timeEntries.hours })
+			.from(timeEntries)
+			.where(eq(timeEntries.projectId, projectId)),
+	]);
+	return { deliverables: deliverableRows, parts: partRows, entries: entryRows };
+}, "admin-log-targets");
+
 export const getQuoteQuery = query(async (id: string) => {
 	"use server";
 	await requireAdmin();
