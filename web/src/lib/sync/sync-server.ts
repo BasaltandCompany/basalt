@@ -27,7 +27,9 @@ export const SYNC_KINDS: Record<string, { table: PgTable; whitelist: readonly st
 	"email-draft": { table: emailOutbox, whitelist: null },
 	prospect: { table: outreachProspects, whitelist: ["stage", "nextActionAt", "nextActionNote", "notes", "sourceNote", "sequenceTemplateId", "sequenceStep"] },
 	// templates are seeded (scripts/seed-sequence-template.ts) and edited rarely —
-	// read-only over the tx API; editing is a future admin surface
+	// read-only over the tx API: validateTx rejects every op for null-whitelist
+	// kinds, and applyTxs enforces the same rule (engine doesn't trust callers).
+	// Editing is a future admin surface.
 	"sequence-template": { table: sequenceTemplates, whitelist: null },
 	project: {
 		table: projects,
@@ -119,6 +121,13 @@ export async function applyTxs(
 	const results: { id: string; ok: boolean; error?: string; row?: Record<string, unknown> }[] = [];
 	await db.transaction(async (txdb) => {
 		for (const tx of txs) {
+			// belt-and-suspenders with validateTx: null-whitelist kinds are
+			// read-only over the tx API — enforced here too so the invariant
+			// holds even for a caller that skipped validation
+			if (SYNC_KINDS[tx.kind]?.whitelist === null) {
+				results.push({ id: tx.id, ok: false, error: `kind ${tx.kind} is read-only over the tx API (workflow)` });
+				continue;
+			}
 			// biome-ignore lint/suspicious/noExplicitAny: generic registry tables —
 			// drizzle's column access on PgTable needs the cast
 			const table = SYNC_KINDS[tx.kind].table as any;

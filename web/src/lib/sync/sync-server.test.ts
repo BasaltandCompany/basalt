@@ -37,6 +37,10 @@ describe("validateTx", () => {
 		expect(validateTx({ ...ok, kind: "nonsense" })).toMatch(/unknown kind/);
 		expect(validateTx({ ...ok, kind: "email-thread" })).toMatch(/read-only/); // Gmail workflow kind
 		expect(validateTx({ ...ok, kind: "email-draft" })).toMatch(/read-only/);
+		// sequence templates are read-only over the tx API: every op rejected
+		expect(validateTx({ ...ok, kind: "sequence-template" })).toMatch(/read-only/);
+		expect(validateTx({ ...ok, kind: "sequence-template", op: "create", row: { id: "0f0e0d0c-0b0a-4948-8476-21143210fedc" } })).toMatch(/read-only/);
+		expect(validateTx({ ...ok, kind: "sequence-template", op: "delete" })).toMatch(/read-only/);
 		expect(validateTx({ ...ok, changes: { company: { from: 1, to: 2 } } })).toMatch(/not writable/);
 		expect(
 			validateTx({ ...ok, kind: "project", changes: { companyId: { from: "a", to: "b" } } }),
