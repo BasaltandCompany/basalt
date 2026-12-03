@@ -1723,7 +1723,7 @@ export const getProjectQuotePartsQuery = query(async (projectId: string) => {
 		})
 		.from(quoteItems)
 		.innerJoin(quotes, eq(quotes.id, quoteItems.quoteId))
-		.where(eq(quotes.projectId, projectId))
+		.where(and(eq(quotes.projectId, projectId), notInArray(quotes.status, ["rejected"])))
 		.orderBy(desc(quotes.updatedAt), asc(quoteItems.sortOrder));
 }, "admin-project-quote-parts");
 export const getQuoteQuery = query(async (id: string) => {

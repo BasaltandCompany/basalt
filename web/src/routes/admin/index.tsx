@@ -2,6 +2,7 @@ import { Title } from "@solidjs/meta";
 import { createMemo } from "solid-js";
 import { useAction } from "@solidjs/router";
 import { For, Show, Loading, createSignal } from "solid-js";
+import { isPending, latest } from "solid-js";
 import Layout from "~/components/Layout";
 import ConfirmButton from "~/components/ConfirmButton";
 import {
@@ -86,12 +87,25 @@ export default function Home() {
 	// Guard + in-flight indicator: a second click while the action runs must
 	// not submit a duplicate entry.
 	const [logging, setLogging] = createSignal(false);
-	// The quick-log form loads deliverables/quote parts for the chosen project.
+	// router query() returns a Promise while in flight (Solid 2 async memo).
+	// Read it via isPending()/latest() — plain reads HOLD the frame while the
+	// query is pending, which froze/closed popovers mid-interaction.
 	const [logProjectId, setLogProjectId] = createSignal("");
 	const logDeliverables = createMemo(() => (logProjectId() ? getDeliverablesQuery(logProjectId()) : []));
 	const logParts = createMemo(() => (logProjectId() ? getProjectQuotePartsQuery(logProjectId()) : []));
 	const logEntries = createMemo(() => (logProjectId() ? getProjectEntriesQuery(logProjectId()) : []));
-	const logGroups = () => groupQuoteParts(logParts() ?? []);
+	const logGroups = () => groupQuoteParts(latest(logParts) ?? []);
+	const logDeliverablesLoading = () => logProjectId() !== "" && isPending(logDeliverables);
+	const logPartsLoading = () => logProjectId() !== "" && isPending(logParts);
+	// A part/deliverable picked for the previous project must not ride along
+	// when the project changes — the server would silently null it out.
+	let deliverableSel: HTMLSelectElement | undefined;
+	let quotePartSel: HTMLSelectElement | undefined;
+	const pickLogProject = (id: string) => {
+		setLogProjectId(id);
+		if (deliverableSel) deliverableSel.value = "";
+		if (quotePartSel) quotePartSel.value = "";
+	};
 
 	const today = new Date().toISOString().slice(0, 10);
 
@@ -384,7 +398,7 @@ export default function Home() {
 														label: `${p.name} — ${p.companyName}`,
 													}))
 												}
-												onChange={setLogProjectId}
+												onChange={pickLogProject}
 											/>
 										</div>
 										<div class="form-group">
@@ -395,16 +409,29 @@ export default function Home() {
 								<div class="form-row">
 									<div class="form-group">
 										<label for="deliverable_id">Deliverable (optional)</label>
-										<select id="deliverable_id" name="deliverable_id" disabled={!logProjectId()} style={{ width: "100%" }}>
-											<option value="">{logProjectId() ? "— none —" : "pick a project first"}</option>
-											<For each={logDeliverables() ?? []}>{(dv) => <option value={dv.id}>{dv.title}</option>}</For>
-										</select>
-									</div>
-									<QuotePartSelect groups={logGroups} disabled={!logProjectId()} />
+										<select
+											id="deliverable_id"
+											name="deliverable_id"
+											disabled={!logProjectId() || logDeliverablesLoading()}
+											ref={(el) => (deliverableSel = el)}
+											style={{ width: "100%" }}
+										>
+											<option value="">
+												{logDeliverablesLoading() ? "loading…" : logProjectId() ? "— none —" : "pick a project first"}
+											</option>
+										<For each={latest(logDeliverables) ?? []}>{(dv) => <option value={dv.id}>{dv.title}</option>}</For>
+									</select>
 								</div>
-								<Show when={logProjectId() && (logParts() ?? []).length > 0}>
-									<QuotePartBurn groups={logGroups} logged={(id) => loggedPartHours(logEntries(), id)} />
-								</Show>
+								<QuotePartSelect
+									groups={logGroups}
+									disabled={!logProjectId() || logPartsLoading()}
+									loading={logPartsLoading()}
+									ref={(el) => (quotePartSel = el)}
+								/>
+							</div>
+							<Show when={(latest(logParts) ?? []).length > 0}>
+								<QuotePartBurn groups={logGroups} logged={(id) => loggedPartHours(latest(logEntries), id)} />
+							</Show>
 									<div class="form-row">
 										<div class="form-group">
 											<label for="hours">Hours</label>

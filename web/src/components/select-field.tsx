@@ -33,6 +33,7 @@ export default function SelectField(props: {
     Array.isArray(props.options) ? props.options : props.options(),
   )
   const labels = createMemo(() => new Map(opts().map((o) => [o.value, o.label])))
+  let open = false;
   return (
     // undefined = uncontrolled; null would be Kobalte "controlled-empty", which
     // swallows selections for selects without onChange (company pickers)
@@ -50,14 +51,19 @@ export default function SelectField(props: {
       // WebKit scrolls the focused portaled listbox into view before the popper
       // positions it — the page yanks to the portal (document bottom). Restore
       // the scroll once the popover has settled.
-      onOpenChange={(open) => {
-        if (open && typeof window !== "undefined") {
+      onOpenChange={(openNow) => {
+        if (openNow && typeof window !== "undefined") {
           const x = window.scrollX;
           const y = window.scrollY;
-          const restore = () => window.scrollTo(x, y);
+          // Restore only while the popover is still open and only if something
+          // actually moved the page — never yank an intentional user scroll.
+          const restore = () => {
+            if (open && window.scrollY !== y) window.scrollTo(x, y);
+          };
           requestAnimationFrame(restore);
           setTimeout(restore, 120);
         }
+        open = openNow;
       }}
       class="w-full"
     >
