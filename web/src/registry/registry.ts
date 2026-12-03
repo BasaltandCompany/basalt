@@ -43,6 +43,7 @@ import {
 	quoteItems,
 	quoteSignatures,
 	secureShares,
+	sequenceTemplates,
 	tools,
 	users,
 	type User,
@@ -182,6 +183,18 @@ const prospect = defineComponent({
 		{ key: "contactId", column: outreachProspects.contactId, kind: "contact" },
 		{ key: "companyId", column: outreachProspects.companyId, kind: "company" },
 	],
+});
+
+const sequenceTemplate = defineComponent({
+	kind: "sequence-template",
+	label: "Sequence template",
+	description:
+		"A multi-touch outreach cadence — ordered touches (channel, day offset, subject/note stub). Applying one to a prospect row schedules its next actions; completing a touch advances the row to the next step.",
+	table: sequenceTemplates,
+	title: (r) => r.name,
+	subtitle: (r) => r.description,
+	adminPath: () => `/admin/sequences`,
+	search: { columns: [sequenceTemplates.name, sequenceTemplates.description] },
 });
 
 const video = defineComponent({
@@ -581,6 +594,7 @@ export const COMPONENTS: Record<string, AnyComponentDefinition> = {
 	"email-draft": emailDraft as AnyComponentDefinition,
 	campaign: campaign as AnyComponentDefinition,
 	prospect: prospect as AnyComponentDefinition,
+	"sequence-template": sequenceTemplate as AnyComponentDefinition,
 	video: video as AnyComponentDefinition,
 	meeting: meeting as AnyComponentDefinition,
 	"short-link": shortLink as AnyComponentDefinition,
