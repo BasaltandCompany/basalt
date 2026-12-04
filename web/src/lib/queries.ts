@@ -308,7 +308,9 @@ function refererFromFormData(formData: FormData) {
 /** A crafted quote_item_id must not attribute hours to another project's part */
 async function resolveQuoteItemId(projectId: string, formData: FormData): Promise<string | null> {
 	const id = String(formData.get("quote_item_id") || "") || null;
-	if (!id) return null;
+	// a crafted non-UUID string would make the id comparison throw a Postgres
+	// syntax error — treat it as unlinked before it reaches the query
+	if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
 	const [owned] = await db
 		.select({ id: quoteItems.id })
 		.from(quoteItems)

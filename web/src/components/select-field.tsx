@@ -61,7 +61,6 @@ export default function SelectField(props: {
             if (open && window.scrollY !== y) window.scrollTo(x, y);
           };
           requestAnimationFrame(restore);
-          setTimeout(restore, 120);
         }
         open = openNow;
       }}

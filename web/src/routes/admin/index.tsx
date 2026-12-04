@@ -89,11 +89,18 @@ export default function Home() {
 	// untrack: the live-edit poll revalidate()s ALL queries every 3s on any
 	// change event (multi-agent dev machine = constantly) — a tracked read made
 	// the quick-log flap loading/disabled every cycle and kill open popups.
-	// The form's data is per-pick, not live: refetch only when the project changes.
+	// The form's data is per-pick, not live: refetch only when the project
+	// changes — or when logTargetsVersion bumps (after an entry logs, so the
+	// burn bars reflect the hours just logged).
 	const [logProjectId, setLogProjectId] = createSignal("");
+	const [logTargetsVersion, setLogTargetsVersion] = createSignal(0);
 	// memoized: groupQuoteParts returns fresh arrays per read — without the memo,
 	// any parent re-render rebuilds the quote-part <For> and kills an open popup
-	const logTargets = createMemo(() => (logProjectId() ? untrack(() => getLogTargetsQuery(logProjectId())) : Promise.resolve({ deliverables: [], parts: [], entries: [] })));
+	const logTargets = createMemo(() => {
+		logProjectId();
+		logTargetsVersion();
+		return logProjectId() ? untrack(() => getLogTargetsQuery(logProjectId())) : Promise.resolve({ deliverables: [], parts: [], entries: [] });
+	});
 	const logGroups = createMemo(() => groupQuoteParts(latest(logTargets)?.parts ?? []));
 	// loading only gates the FIRST fetch per project — with data present the
 	// selects stay enabled (background refetches never flap them)
@@ -121,7 +128,11 @@ export default function Home() {
 			fd.set("_referer", "/admin");
 			const result = (await createEntry(fd)) as { error?: string } | undefined;
 			if (result?.error) setEntryError(result.error);
-			else form.reset();
+			else {
+				form.reset();
+				// refresh the burn bars so they include the hours just logged
+				setLogTargetsVersion((v) => v + 1);
+			}
 		} catch (e) {
 			// A failed action (cold server, network flap) must surface inline, not
 			// escape to the error boundary — the request may still have landed.
@@ -425,7 +436,7 @@ export default function Home() {
 									</div>
 									<QuotePartSelect
 										groups={logGroups}
-										disabled={logTargetsLoading()}
+										disabled={!logProjectId() || logTargetsLoading()}
 										loading={logTargetsLoading()}
 										ref={(el) => (quotePartSel = el)}
 									/>

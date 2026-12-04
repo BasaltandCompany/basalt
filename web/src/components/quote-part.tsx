@@ -59,6 +59,13 @@ export function QuotePartSelect(props: {
 	);
 }
 
+
+/** Summed doubles render artifacts like 0.30000000000000004 — trim them. */
+export function fmtHours(n: number): string {
+	const s = n.toFixed(2);
+	return s.endsWith(".00") ? s.slice(0, -3) : s.endsWith("0") ? s.slice(0, -1) : s;
+}
+
 export function QuotePartBurn(props: { groups: () => PartGroup[]; logged: (id: string) => number }) {
 	return (
 		<div style={{ "margin-top": "20px", "border-top": "1px solid rgba(0,0,0,0.08)", "padding-top": "16px" }}>
@@ -78,7 +85,7 @@ export function QuotePartBurn(props: { groups: () => PartGroup[]; logged: (id: s
 										<div style={{ display: "flex", "justify-content": "space-between", gap: "12px", "font-size": "13px" }}>
 											<span>{part.name}</span>
 											<span class="muted mono" style={{ "white-space": "nowrap" }}>
-												{logged()}h / {part.quotedHours}h{pct() !== 0 ? ` · ${pct()}%` : ""}
+												{fmtHours(logged())}h / {part.quotedHours}h{pct() !== 0 ? ` · ${pct()}%` : ""}
 											</span>
 										</div>
 										<div style={{ height: "4px", background: "rgba(0,0,0,0.06)", "border-radius": "2px", "margin-top": "4px", overflow: "hidden" }}>
