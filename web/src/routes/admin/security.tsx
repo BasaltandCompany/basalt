@@ -4,7 +4,7 @@ import { useAction } from "@solidjs/router";
 import { For, Show, Loading, createMemo as memo } from "solid-js";
 import Layout from "~/components/Layout";
 import { getUserQuery } from "~/lib/queries";
-import { getSecurityFindingsQuery, updateSecurityFindingStatusAction, createFixRequestAction } from "~/lib/admin-queries";
+import { getSecurityFindingsQuery, updateSecurityFindingStatusAction, createFixRequestAction, fixAllOpenFindingsAction } from "~/lib/admin-queries";
 import { Button, Card } from "@basaltac/ui";
 
 /** Weekly security audit — every deduped finding from the scan workflow,
@@ -16,6 +16,7 @@ export default function AdminSecurity() {
 	const data = createMemo(() => getSecurityFindingsQuery(), { deferStream: true });
 	const setStatus = useAction(updateSecurityFindingStatusAction);
 	const fix = useAction(createFixRequestAction);
+	const runFixAll = useAction(fixAllOpenFindingsAction);
 	// company filter — "all" or a company id
 	const [company, setCompany] = createSignal("all");
 
@@ -105,6 +106,17 @@ export default function AdminSecurity() {
 					<option value="all">All companies</option>
 					<For each={companies()}>{(c) => <option value={c.id}>{c.name}</option>}</For>
 				</select>
+				<Show when={company() !== "all"}>
+					<Button
+						onClick={() => {
+							const fd = new FormData();
+							fd.set("company_id", company());
+							return runFixAll(fd);
+						}}
+					>
+						Fix open findings
+					</Button>
+				</Show>
 			</div>
 
 			<Loading fallback={<p class="muted">Loading…</p>}>
