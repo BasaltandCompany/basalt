@@ -41,6 +41,7 @@ jobs:
           bun-version: 1
       - run: bun install
       - working-directory: web
+        run: bun run lint
 
   # Enforces the already-clean classes (unused files/deps, unlisted deps,
   # binaries). Unused exports are excluded from CI — the 30-item baseline is
