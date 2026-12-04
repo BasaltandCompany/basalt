@@ -7,6 +7,7 @@
 // Exit codes: 0 = ran (findings may exist, they live in the scaffold), 1 = config/tool error.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { createSign } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -528,6 +529,33 @@ function ghSeverity(level?: string, fallback?: string): Severity {
   return "medium";
 }
 
+// GH auth: prefer the Basalt & Company PR Reviewer GitHub App — installation
+// tokens are scoped per org and rotate hourly, so no per-client PATs to juggle:
+// a client's repos are scannable the moment they install the app.
+// SECURITY_GH_TOKEN stays as the fallback for orgs that haven't installed it.
+const appTokenCache = new Map<string, string>();
+async function ghTokenFor(owner: string): Promise<string> {
+	const appId = process.env.GH_APP_ID;
+	const key = (process.env.GH_APP_PRIVATE_KEY ?? "").replace(/\\n/g, "\n");
+	if (!appId || !key) return process.env.SECURITY_GH_TOKEN ?? "";
+	const cached = appTokenCache.get(owner.toLowerCase());
+	if (cached) return cached;
+	const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
+	const now = Math.floor(Date.now() / 1000);
+	const claim = `${b64({ alg: "RS256", typ: "JWT" })}.${b64({ iat: now - 60, exp: now + 540, iss: appId })}`;
+	const signer = createSign("RSA-SHA256");
+	signer.update(claim);
+	const jwt = `${claim}.${signer.sign(key).toString("base64url")}`;
+	const H = { Authorization: `Bearer ${jwt}`, Accept: "application/vnd.github+json" };
+	const insts = await (await fetch("https://api.github.com/app/installations?per_page=100", { headers: H })).json();
+	const inst = (Array.isArray(insts) ? insts : []).find((i: { account?: { login?: string } }) => i.account?.login?.toLowerCase() === owner.toLowerCase());
+	if (!inst) return process.env.SECURITY_GH_TOKEN ?? ""; // org hasn't installed the app — PAT fallback
+	const tk = await (await fetch(`https://api.github.com/app/installations/${inst.id}/access_tokens`, { method: "POST", headers: H })).json();
+	if (!tk.token) throw new Error(`GitHub App token for ${owner}: ${tk.message ?? "no token returned"}`);
+	appTokenCache.set(owner.toLowerCase(), tk.token);
+	return tk.token;
+}
+
 async function ghApiJson(url: string, env: Record<string, string>): Promise<any[]> {
   try {
     const { stdout } = await sh("gh", ["api", url, "--paginate"], [0], undefined, env);
@@ -540,9 +568,8 @@ async function ghApiJson(url: string, env: Record<string, string>): Promise<any[
   }
 }
 
-async function scanGh(repo: string, repoName: string): Promise<Finding[]> {
-  const token = process.env.SECURITY_GH_TOKEN;
-  if (!token) throw new Error("SECURITY_GH_TOKEN not set (fine-grained PAT: contents read + security-events read)");
+async function scanGh(repo: string, repoName: string, token: string): Promise<Finding[]> {
+  if (!token) throw new Error("no GitHub token for repo alerts — install the Basalt & Company PR Reviewer app on the org, or set SECURITY_GH_TOKEN");
   const env = { GH_TOKEN: token };
   const findings: Finding[] = [];
   const secrets = await ghApiJson(`repos/${repo}/secret-scanning/alerts?state=open`, env);
@@ -828,8 +855,13 @@ async function main() {
     for (const repo of client.repos) {
       const repoName = repo.split("/").pop() ?? repo;
       const repoDir = path.join(tmp, repoName);
+      const ghToken = await ghTokenFor(repo.split("/")[0]).catch((e: unknown) => {
+        failures.push(`auth ${repo.split("/")[0]}: ${e instanceof Error ? e.message : String(e)}`);
+        return "";
+      });
+      const ghEnv = ghToken ? { GH_TOKEN: ghToken } : {};
       try {
-        await sh("gh", ["repo", "clone", repo, repoDir, "--", "--quiet"]);
+        await sh("gh", ["repo", "clone", repo, repoDir, "--", "--quiet"], [0], undefined, ghEnv);
       } catch (e: any) {
         failures.push(`clone ${repo}: ${e.message}`);
         continue;
@@ -838,7 +870,7 @@ async function main() {
       if (wanted.has("secrets")) await scanSecrets(repoDir, repoName, tmp).then((f) => findings.push(...f)).catch((e) => failures.push(`secrets ${repoName}: ${e.message}`));
       if (wanted.has("sast")) await scanSast(repoDir, repoName).then((f) => findings.push(...f)).catch((e) => failures.push(`sast ${repoName}: ${e.message}`));
       if (wanted.has("rls")) await scanRls(repoDir, repoName).then((f) => findings.push(...f)).catch((e) => failures.push(`rls ${repoName}: ${e.message}`));
-      if (wanted.has("gh")) await scanGh(repo, repoName).then((f) => findings.push(...f)).catch((e) => failures.push(`gh ${repoName}: ${e.message}`));
+      if (wanted.has("gh")) await scanGh(repo, repoName, ghToken).then((f) => findings.push(...f)).catch((e) => failures.push(`gh ${repoName}: ${e.message}`));
     }
 
     if (wanted.has("web")) {
