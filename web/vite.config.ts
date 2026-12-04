@@ -63,7 +63,8 @@ export default defineConfig({
 	// silently: SSR renders fine while nothing updates in the browser.
 	optimizeDeps: { exclude: ["cmdk-solid", "@aspectrr/feedback-widget", "@solidjs/router"] },
 	server: {
-		port: 3011,
+		// Per-worktree dev port, written to .env.local by scripts/dev-setup.sh.
+		port: Number(process.env.DEV_PORT) || 3011,
 	},
 	build: {
 		target: "esnext",
