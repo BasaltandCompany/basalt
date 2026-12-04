@@ -1707,6 +1707,60 @@ export const getProjectQuotesQuery = query(async (projectId: string) => {
 	}));
 }, "admin-project-quotes");
 
+// Quote line items across this project's quotes — the "parts" hours can be
+// attributed to. Feeds the Log Time form and the per-part burn summary.
+export const getProjectQuotePartsQuery = query(async (projectId: string) => {
+	"use server";
+	await requireAdmin();
+	return db
+		.select({
+			id: quoteItems.id,
+			quoteId: quotes.id,
+			quoteTitle: quotes.title,
+			quoteStatus: quotes.status,
+			name: quoteItems.name,
+			group: quoteItems.group,
+			quotedHours: quoteItems.hours,
+		})
+		.from(quoteItems)
+		.innerJoin(quotes, eq(quotes.id, quoteItems.quoteId))
+		.where(and(eq(quotes.projectId, projectId), notInArray(quotes.status, ["rejected"])))
+		.orderBy(desc(quotes.updatedAt), asc(quoteItems.sortOrder));
+}, "admin-project-quote-parts");
+
+// One round-trip for the quick-log form's three lookups — firing them as
+// three separate RPCs made the selects lag behind the project pick.
+export const getLogTargetsQuery = query(async (projectId: string) => {
+	"use server";
+	await requireAdmin();
+	const [deliverableRows, partRows, entryRows] = await Promise.all([
+		db
+			.select({ id: deliverables.id, title: deliverables.title })
+			.from(deliverables)
+			.where(eq(deliverables.projectId, projectId))
+			.orderBy(asc(deliverables.sortOrder)),
+		db
+			.select({
+				id: quoteItems.id,
+				quoteId: quotes.id,
+				quoteTitle: quotes.title,
+				quoteStatus: quotes.status,
+				name: quoteItems.name,
+				group: quoteItems.group,
+				quotedHours: quoteItems.hours,
+			})
+			.from(quoteItems)
+			.innerJoin(quotes, eq(quotes.id, quoteItems.quoteId))
+			.where(and(eq(quotes.projectId, projectId), notInArray(quotes.status, ["rejected"])))
+			.orderBy(desc(quotes.updatedAt), asc(quoteItems.sortOrder)),
+		db
+			.select({ id: timeEntries.id, quoteItemId: timeEntries.quoteItemId, hours: timeEntries.hours })
+			.from(timeEntries)
+			.where(eq(timeEntries.projectId, projectId)),
+	]);
+	return { deliverables: deliverableRows, parts: partRows, entries: entryRows };
+}, "admin-log-targets");
+
 export const getQuoteQuery = query(async (id: string) => {
 	"use server";
 	await requireAdmin();
@@ -1728,11 +1782,22 @@ export const getQuoteQuery = query(async (id: string) => {
 		db.select().from(quoteVersions).where(eq(quoteVersions.quoteId, id)).orderBy(desc(quoteVersions.version)),
 		db.select().from(quoteSignatures).where(eq(quoteSignatures.quoteId, id)).orderBy(desc(quoteSignatures.createdAt)),
 	]);
+	// logged hours per line item — the estimate-vs-actual calibration loop
+	const loggedByItem = new Map(
+		items.length
+			? (await db
+					.select({ quoteItemId: timeEntries.quoteItemId, logged: sql<number>`sum(${timeEntries.hours})` })
+					.from(timeEntries)
+					.where(inArray(timeEntries.quoteItemId, items.map((i) => i.id)))
+					.groupBy(timeEntries.quoteItemId)).map((r) => [r.quoteItemId as string, Number(r.logged)])
+			: [] as [string, number][],
+	);
+	const itemsWithLogged = items.map((i) => ({ ...i, loggedHours: loggedByItem.get(i.id) ?? 0 }));
 	return {
 		...row.quote,
 		companyName: row.companyName,
 		projectName: row.projectName,
-		items,
+		items: itemsWithLogged,
 		totals: computeQuoteTotals(items),
 		bodyDoc: bodyDoc[0] ?? null,
 		versions,

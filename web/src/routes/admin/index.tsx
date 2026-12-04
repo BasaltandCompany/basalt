@@ -1,7 +1,7 @@
 import { Title } from "@solidjs/meta";
 import { createMemo } from "solid-js";
 import { useAction } from "@solidjs/router";
-import { For, Show, Loading, createSignal } from "solid-js";
+import { For, Show, Loading, createSignal, isPending, latest, untrack } from "solid-js";
 import Layout from "~/components/Layout";
 import ConfirmButton from "~/components/ConfirmButton";
 import {
@@ -9,7 +9,9 @@ import {
 	deleteTimeEntryAction,
 	getDashboardQuery,
 	getUserQuery,
+	getProjectEntriesQuery,
 } from "~/lib/queries";
+import { getLogTargetsQuery } from "~/lib/admin-queries";
 import {
 	DELIVERABLE_STATUS_META,
 	getOverviewQuery,
@@ -17,6 +19,7 @@ import {
 } from "~/lib/overview";
 import { Button, Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@basaltac/ui";
 import SelectField from "~/components/select-field";
+import { groupQuoteParts, loggedPartHours, QuotePartSelect, QuotePartBurn } from "~/components/quote-part";
 import { getProofQueueQuery } from "~/lib/proof-queries";
 
 /** Render an external-source metric, degrading to a muted "not connected" tile. */
@@ -83,6 +86,34 @@ export default function Home() {
 	// Guard + in-flight indicator: a second click while the action runs must
 	// not submit a duplicate entry.
 	const [logging, setLogging] = createSignal(false);
+	// untrack: the live-edit poll revalidate()s ALL queries every 3s on any
+	// change event (multi-agent dev machine = constantly) — a tracked read made
+	// the quick-log flap loading/disabled every cycle and kill open popups.
+	// The form's data is per-pick, not live: refetch only when the project
+	// changes — or when logTargetsVersion bumps (after an entry logs, so the
+	// burn bars reflect the hours just logged).
+	const [logProjectId, setLogProjectId] = createSignal("");
+	const [logTargetsVersion, setLogTargetsVersion] = createSignal(0);
+	// memoized: groupQuoteParts returns fresh arrays per read — without the memo,
+	// any parent re-render rebuilds the quote-part <For> and kills an open popup
+	const logTargets = createMemo(() => {
+		logProjectId();
+		logTargetsVersion();
+		return logProjectId() ? untrack(() => getLogTargetsQuery(logProjectId())) : Promise.resolve({ deliverables: [], parts: [], entries: [] });
+	});
+	const logGroups = createMemo(() => groupQuoteParts(latest(logTargets)?.parts ?? []));
+	// loading only gates the FIRST fetch per project — with data present the
+	// selects stay enabled (background refetches never flap them)
+	const logTargetsLoading = () => logProjectId() !== "" && isPending(logTargets) && !latest(logTargets);
+	// A part/deliverable picked for the previous project must not ride along
+	// when the project changes — the server would silently null it out.
+	let deliverableSel: HTMLSelectElement | undefined;
+	let quotePartSel: HTMLSelectElement | undefined;
+	const pickLogProject = (id: string) => {
+		setLogProjectId(id);
+		if (deliverableSel) deliverableSel.value = "";
+		if (quotePartSel) quotePartSel.value = "";
+	};
 
 	const today = new Date().toISOString().slice(0, 10);
 
@@ -97,7 +128,11 @@ export default function Home() {
 			fd.set("_referer", "/admin");
 			const result = (await createEntry(fd)) as { error?: string } | undefined;
 			if (result?.error) setEntryError(result.error);
-			else form.reset();
+			else {
+				form.reset();
+				// refresh the burn bars so they include the hours just logged
+				setLogTargetsVersion((v) => v + 1);
+			}
 		} catch (e) {
 			// A failed action (cold server, network flap) must surface inline, not
 			// escape to the error boundary — the request may still have landed.
@@ -118,8 +153,10 @@ export default function Home() {
 					day: "numeric",
 				})}
 			</p>
-			<Card style={{ "margin-bottom": "24px" }}>
-				<a href="/admin/proof">Client proof: {(proofQueue() ?? []).filter((r) => !r.proof || !!r.proof.followUpOn && r.proof.followUpOn <= today).length} baselines or follow-ups need attention</a>
+			<Card class="p-6" style={{ "margin-bottom": "24px" }}>
+				<a href="/admin/proof" class="block" style={{ color: "inherit", "text-decoration": "none" }}>
+					Client proof: {(proofQueue() ?? []).filter((r) => !r.proof || !!r.proof.followUpOn && r.proof.followUpOn <= today).length} baselines or follow-ups need attention
+				</a>
 				<p class="muted">Projects stay in the proof queue after delivery. Collect real results and honest feedback before asking to publish.</p>
 			</Card>
 
@@ -200,6 +237,14 @@ export default function Home() {
 										</div>
 										</a>
 								</Show>
+								<a class="stat-card" href="/admin/projects" target="_blank" rel="noreferrer">
+									<div class="label">Logged This Month</div>
+									<div class="value">
+										{data()?.monthTotal ?? "—"}
+										<span class="unit"> hrs</span>
+									</div>
+									<div class="sub">{data()?.weekTotal ?? "—"} hrs this week</div>
+								</a>
 							</div>
 
 							{/* ── Work needing attention ── */}
@@ -375,13 +420,40 @@ export default function Home() {
 														label: `${p.name} — ${p.companyName}`,
 													}))
 												}
+												onChange={pickLogProject}
 											/>
 										</div>
 										<div class="form-group">
 											<label for="entry_date">Date</label>
 											<input type="date" id="entry_date" name="entry_date" value={today} required />
-										</div>
 									</div>
+								</div>
+								<div class="form-row">
+									<div class="form-group">
+										<label for="deliverable_id">Deliverable (optional)</label>
+										<select
+											id="deliverable_id"
+											name="deliverable_id"
+											disabled={!logProjectId() || logTargetsLoading()}
+											ref={(el) => (deliverableSel = el)}
+											style={{ width: "100%" }}
+										>
+											<option value="">
+												{logTargetsLoading() ? "loading…" : logProjectId() ? "— none —" : "pick a project first"}
+											</option>
+											<For each={latest(logTargets)?.deliverables ?? []}>{(dv) => <option value={dv.id}>{dv.title}</option>}</For>
+										</select>
+									</div>
+									<QuotePartSelect
+										groups={logGroups}
+										disabled={!logProjectId() || logTargetsLoading()}
+										loading={logTargetsLoading()}
+										ref={(el) => (quotePartSel = el)}
+									/>
+								</div>
+								<Show when={(latest(logTargets)?.parts ?? []).length > 0}>
+									<QuotePartBurn groups={logGroups} logged={(id) => loggedPartHours(latest(logTargets)?.entries, id)} />
+								</Show>
 									<div class="form-row">
 										<div class="form-group">
 											<label for="hours">Hours</label>

@@ -323,6 +323,12 @@ declare module "virtual:file-routes" {
       $$route?: undefined;
     },
     {
+      path: "/admin/tech";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/tech"), Extract<"default", keyof typeof import("./src/routes/admin/tech")>>>;
+      $$route?: undefined;
+    },
+    {
       path: "/admin/users/";
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/users/index"), Extract<"default", keyof typeof import("./src/routes/admin/users/index")>>>;
@@ -734,6 +740,19 @@ declare module "virtual:file-routes" {
       path: "/api/security/fix-requests";
       page: false;
       $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/security/fix-requests"), Extract<"POST", keyof typeof import("./src/routes/api/security/fix-requests")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/api/security/notify";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/security/notify"), Extract<"POST", keyof typeof import("./src/routes/api/security/notify")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/api/security/targets";
+      page: false;
+      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/security/targets"), Extract<"GET", keyof typeof import("./src/routes/api/security/targets")>>>;
+      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/security/targets"), Extract<"GET", keyof typeof import("./src/routes/api/security/targets")>>>;
       $$route?: undefined;
     },
     {
@@ -1164,6 +1183,14 @@ declare module "virtual:file-routes" {
       id: "/proof/:id";
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/proof/[id]"), Extract<"default", keyof typeof import("./src/routes/proof/[id]")>>>;
+      $$route?: undefined;
+      children?: undefined;
+    },
+    {
+      path: "/admin/tech";
+      id: "/admin/tech";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/tech"), Extract<"default", keyof typeof import("./src/routes/admin/tech")>>>;
       $$route?: undefined;
       children?: undefined;
     },
