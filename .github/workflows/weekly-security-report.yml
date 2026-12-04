@@ -3,7 +3,14 @@
 # Scan battery → optional agent triage → branded HTML + PDF → findings POST to
 # the dashboard (security_findings table) → portal delivery → commit reports.
 # Requires these repo secrets (Actions secrets of THIS repo):
-#   SECURITY_GH_TOKEN           — fine-grained PAT: contents read + security-events read on client repos
+#   GH_APP_ID                   — Basalt & Company PR Reviewer app id. The scan mints an
+#                                 installation token per org, so client repos are scannable
+#                                 the moment they install the app (no per-client PATs).
+#   GH_APP_PRIVATE_KEY          — same app's private key (\n-escaped, same value as the
+#                                 reviewer's REVIEWER_GITHUB_APP_PRIVATE_KEY). The app needs
+#                                 contents:read + security_events:read.
+#   SECURITY_GH_TOKEN           — OPTIONAL fallback fine-grained PAT for orgs that haven't
+#                                 installed the app yet
 #   SUPABASE_URL                — Basalt prod Supabase project URL
 #   SUPABASE_SERVICE_ROLE_KEY   — service key (uploads + row inserts; never logs)
 #   CRON_SECRET                 — the dashboard's CRON_SECRET (findings POST auth)
@@ -69,13 +76,15 @@ jobs:
       # untrusted data and must never see the Supabase service key.
       - name: Scan, triage, render, deliver — per client
         env:
-                              OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-                              OPENCODE_MODEL: ${{ secrets.OPENCODE_MODEL }}
-                              SECURITY_GH_TOKEN: ${{ secrets.SECURITY_GH_TOKEN }} # the gh-alerts section checks this name explicitly
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          OPENCODE_MODEL: ${{ secrets.OPENCODE_MODEL }}
+          SECURITY_GH_TOKEN: ${{ secrets.SECURITY_GH_TOKEN }} # fallback for orgs without the app installed
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           DASHBOARD_PUBLIC_URL: ${{ secrets.DASHBOARD_PUBLIC_URL }}
+          GH_APP_ID: ${{ secrets.GH_APP_ID }}
+          GH_APP_PRIVATE_KEY: ${{ secrets.GH_APP_PRIVATE_KEY }}
         run: |
           set -uo pipefail
           npm install --global @opencode/cli
