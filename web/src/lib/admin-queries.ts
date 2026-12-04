@@ -2512,7 +2512,7 @@ export const fixAllOpenFindingsAction = formAction(async (formData: FormData) =>
 				sql`${securityFindings.where} NOT LIKE '%://%' AND ${securityFindings.where} NOT LIKE '%.%'`,
 			),
 		)
-		.orderBy(sevRank, asc(securityFindings.createdAt))
+		.orderBy(sevRank, asc(securityFindings.firstSeenAt))
 		.limit(5);
 	if (!rows.length) return { success: "No open repo-scoped findings to fix." };
 
