@@ -1,12 +1,10 @@
 # LinkedIn Connections — KnowledgeNet Companies
 
-**Counter: 17 / 20 verified pending (LinkedIn Sent list, 12/3)**
+**Counter: 19 / 20 verified pending (LinkedIn Sent list + pending search card, 12/4)**
 
 Rule: one invite per person, default no-note. TARGET BAR v3 (Collin correction 12/3): Owner/CEO/President/COO/GM/CTO/VP Ops/VP Sales/VP Estimating ONLY. NO CXO-as-class: no CFO, no VP Finance, no Controller, no Supply Chain, no HR, no Engineering/QA/IT/Client Services (technical is inbound-only). If a company's list is thin, invite fewer people — never pad with finance titles.
 
-**Retry queue (LinkedIn withheld Connect — retry next session, ~24h):**
-- Jim Jenson — VP Sales, American Surgical Inc. (IN ICP: sales-side quoting pain)
-- (Jeff Hurst — Dir Engineering Moeller: below bar anyway, dropped)
+**Retry queue: EMPTY (12/4) — both withheld invites landed (Jenson pending in Sent list; Hope pending on search card).**
 
 **Saved accounts (all verified):** Manar, TuscoMFG, BCW Supplies, American Surgical, Moeller Aerospace, Redwire, Air Flo Spray Equipment
 
@@ -29,8 +27,8 @@ Rule: one invite per person, default no-note. TARGET BAR v3 (Collin correction 1
 | 15 | Al Tadros | CTO | Redwire | KnowledgeNet logo rail | 12/3 | pending ✓ |
 | 16 | Allen Gardner | CTO | Redwire | KnowledgeNet logo rail | 12/3 | pending ✓ |
 | 17 | Tom Westrich | VP Technology | Redwire | KnowledgeNet logo rail | 12/3 | pending ✓ |
-| 18 | Jim Jenson | VP Sales | American Surgical Inc. | AmSurg people search | 12/3 | withheld — retry |
-| 19 | Jordan Hope CPA | Corporate Controller | Moeller Aerospace | Moeller people search | 12/3 | withheld | Bad — finance, dropped from retry |
+| 18 | Jim Jenson | VP Sales | American Surgical Inc. | AmSurg people search | 12/3 | pending ✓ (Sent list, 12/4) |
+| 19 | Jordan Hope CPA | Corporate Controller | Moeller Aerospace | Moeller people search | 12/3 | pending ✓ (12/4) | Bad — finance, sent-and-ignore |
 
 Extra (not counted, sent as flow test): Grant Seligman — Machine Shop Manager, NXP Semiconductors (machine-shop search) — pending ✓
 
