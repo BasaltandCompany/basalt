@@ -2,28 +2,27 @@
 
 **Counter: 17 / 20 verified pending (LinkedIn Sent list, 12/3)**
 
-Rule: one invite per person, default no-note. TARGET BAR (tightened 12/3): Owner/CEO/President/COO/GM/C-suite/VP, plus VP Sales/Estimating (quoting pain). Ops/Manufacturing Directors OK only at <=100-employee companies. SKIP function managers/directors of Engineering, HR, IT, Client Services, Supply Chain at larger cos — and QA (top-down rule: technical is inbound-only).
+Rule: one invite per person, default no-note. TARGET BAR v3 (Collin correction 12/3): Owner/CEO/President/COO/GM/CTO/VP Ops/VP Sales/VP Estimating ONLY. NO CXO-as-class: no CFO, no VP Finance, no Controller, no Supply Chain, no HR, no Engineering/QA/IT/Client Services (technical is inbound-only). If a company's list is thin, invite fewer people — never pad with finance titles.
 
 **Retry queue (LinkedIn withheld Connect — retry next session, ~24h):**
-- Jim Jenson — VP Sales, American Surgical Inc.
-- Jordan Hope CPA — Corporate Controller, Moeller Aerospace (profile /in/jordan-hope-cpa-448a881ab)
+- Jim Jenson — VP Sales, American Surgical Inc. (IN ICP: sales-side quoting pain)
 - (Jeff Hurst — Dir Engineering Moeller: below bar anyway, dropped)
 
 **Saved accounts (all verified):** Manar, TuscoMFG, BCW Supplies, American Surgical, Moeller Aerospace, Redwire, Air Flo Spray Equipment
 
-| # | Name | Title | Company | Source | Date | Status |
-| - | ---- | ----- | ------- | ------ | ---- | ------ |
-| 1 | Billy Howland | Co-Owner | American Surgical Specialties | KnowledgeNet logo rail | 12/3 | pending ✓ |
-| 2 | Erik Piasio | President | American Surgical | KnowledgeNet logo rail | 12/3 | pending ✓ |
-| 3 | Ron Felix | CEO & President | Moeller Aerospace | KnowledgeNet logo rail | 12/3 | pending ✓ |
-| 4 | Linda Sayther | CFO | Moeller Aerospace | KnowledgeNet logo rail | 12/3 | pending ✓ |
-| 5 | Gail Gruener | Director of Supply Chain | Moeller Aerospace | Moeller people search | 12/3 | pending ✓ (soft — below new bar) |
-| 6 | Elizabeth Ward | Director of Sales & BD | Moeller Aerospace | Moeller people search | 12/3 | pending ✓ (sales-side, borderline) |
-| 7 | Chris Enos | Director of Operations & Facilities | TuscoMFG | KnowledgeNet named case | 12/3 | pending ✓ |
+| # | Name | Title | Company | Source | Date | Status | Good/Bad Connection |
+| - | ---- | ----- | ------- | ------ | ---- | ------ | ------------------- |
+| 1 | Billy Howland | Co-Owner | American Surgical Specialties | KnowledgeNet logo rail | 12/3 | pending ✓ | Good |
+| 2 | Erik Piasio | President | American Surgical | KnowledgeNet logo rail | 12/3 | pending ✓ | Good |
+| 3 | Ron Felix | CEO & President | Moeller Aerospace | KnowledgeNet logo rail | 12/3 | pending ✓ | Good |
+| 4 | Linda Sayther | CFO | Moeller Aerospace | KnowledgeNet logo rail | 12/3 | pending ✓ | Bad — out of ICP, sent-and-ignore |
+| 5 | Gail Gruener | Director of Supply Chain | Moeller Aerospace | Moeller people search | 12/3 | pending ✓ | Bad — out of ICP, sent-and-ignore |
+| 6 | Elizabeth Ward | Director of Sales & BD | Moeller Aerospace | Moeller people search | 12/3 | pending ✓ | Good — sales-side quoting pain |
+| 7 | Chris Enos | Director of Operations & Facilities | TuscoMFG | KnowledgeNet named case | 12/3 | pending ✓ | Good — ops de facto #2 |
 | 8 | Gene Reiser | President & COO | Tusco Display | Tusco people search | 12/3 | pending ✓ |
-| 9 | Courtney Bick | VP Finance & Analytics | TuscoMFG | Tusco people search | 12/3 | pending ✓ |
-| 10 | Brad Parrish | Director of Engineering & Design | Tusco Display | Tusco people search | 12/3 | pending ✓ (soft — below new bar) |
-| 11 | Roger Mathews | Director of Client Services | Tusco Display | Tusco people search | 12/3 | pending ✓ (soft — below new bar) |
+| 9 | Courtney Bick | VP Finance & Analytics | TuscoMFG | Tusco people search | 12/3 | pending ✓ | Bad — out of ICP, sent-and-ignore |
+| 10 | Brad Parrish | Director of Engineering & Design | Tusco Display | Tusco people search | 12/3 | pending ✓ | Bad — engineering, inbound-only |
+| 11 | Roger Mathews | Director of Client Services | Tusco Display | Tusco people search | 12/3 | pending ✓ | Bad — client services, not buyer |
 | 12 | Mike Lauber | Chairman | TuscoMFG | named in research doc | 12/3 | pending ✓ |
 | 13 | Christopher Ludwig | CEO | Air Flo Spray Equipment | KnowledgeNet named case | 12/3 | pending ✓ |
 | 14 | LaShawn Buckley | EVP & COO | Redwire | KnowledgeNet logo rail | 12/3 | pending ✓ |
@@ -31,7 +30,7 @@ Rule: one invite per person, default no-note. TARGET BAR (tightened 12/3): Owner
 | 16 | Allen Gardner | CTO | Redwire | KnowledgeNet logo rail | 12/3 | pending ✓ |
 | 17 | Tom Westrich | VP Technology | Redwire | KnowledgeNet logo rail | 12/3 | pending ✓ |
 | 18 | Jim Jenson | VP Sales | American Surgical Inc. | AmSurg people search | 12/3 | withheld — retry |
-| 19 | Jordan Hope CPA | Corporate Controller | Moeller Aerospace | Moeller people search | 12/3 | withheld — retry |
+| 19 | Jordan Hope CPA | Corporate Controller | Moeller Aerospace | Moeller people search | 12/3 | withheld | Bad — finance, dropped from retry |
 
 Extra (not counted, sent as flow test): Grant Seligman — Machine Shop Manager, NXP Semiconductors (machine-shop search) — pending ✓
 
