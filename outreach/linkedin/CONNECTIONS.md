@@ -1,6 +1,6 @@
 # LinkedIn Connections — KnowledgeNet Companies
 
-**Counter: 19 / 20 verified pending (LinkedIn Sent list + pending search card, 12/4)**
+**Counter: 33 total sent, 27 Good under bar v3 — 12/3: 19 invites; 12/4: 14 invites (all Sent-list verified)**
 
 Rule: one invite per person, default no-note. TARGET BAR v3 (Collin correction 12/3): Owner/CEO/President/COO/GM/CTO/VP Ops/VP Sales/VP Estimating ONLY. NO CXO-as-class: no CFO, no VP Finance, no Controller, no Supply Chain, no HR, no Engineering/QA/IT/Client Services (technical is inbound-only). If a company's list is thin, invite fewer people — never pad with finance titles.
 
@@ -27,8 +27,22 @@ Rule: one invite per person, default no-note. TARGET BAR v3 (Collin correction 1
 | 15 | Al Tadros | CTO | Redwire | KnowledgeNet logo rail | 12/3 | pending ✓ |
 | 16 | Allen Gardner | CTO | Redwire | KnowledgeNet logo rail | 12/3 | pending ✓ |
 | 17 | Tom Westrich | VP Technology | Redwire | KnowledgeNet logo rail | 12/3 | pending ✓ |
-| 18 | Jim Jenson | VP Sales | American Surgical Inc. | AmSurg people search | 12/3 | pending ✓ (Sent list, 12/4) |
+| 18 | Jim Jenson | VP Sales | American Surgical Inc. | AmSurg people search | 12/3 | pending ✓ (Sent list, 12/4) | Good — sales-side quoting pain |
 | 19 | Jordan Hope CPA | Corporate Controller | Moeller Aerospace | Moeller people search | 12/3 | pending ✓ (12/4) | Bad — finance, sent-and-ignore |
+| 20 | Michael Corcoran | VP Operations | Intek Plastics | MAPP 2026 winner people search | 12/4 | pending ✓ (Sent list) | Good |
+| 21 | Kevin Hogan | CEO | Intek Plastics | MAPP 2026 winner people search | 12/4 | pending ✓ (Sent list) | Good |
+| 22 | Paul Pedersen | VP Strategy & Market Dev | Intek Plastics | MAPP 2026 winner people search | 12/4 | pending ✓ (Sent list) | Good |
+| 23 | Martin McLean | Sr VP of Sales | Intek Plastics | MAPP 2026 winner people search | 12/4 | pending ✓ (Sent list) | Good |
+| 24 | Pieter Faure | CEO | Mergon | MAPP 2026 winner people search | 12/4 | pending ✓ (Sent list) | Good — group CEO (SC plant is US arm) |
+| 25 | Shawn Gross | President/CEO | Viking Plastics | MAPP 2026 entrant people search | 12/4 | pending ✓ (Sent list) | Good |
+| 26 | Bob Senz | Exec Director of Operations | Viking Plastics | MAPP 2026 entrant people search | 12/4 | pending ✓ (Sent list) | Good |
+| 27 | Tom Lynett | VP Manufacturing | TASUS Corporation | MAPP 2026 entrant people search | 12/4 | pending ✓ (Sent list) | Good |
+| 28 | Walt Barkalow | General Manager | TASUS Texas | MAPP 2026 entrant people search | 12/4 | pending ✓ (Sent list) | Good |
+| 29 | Kent Seeley | COO | PTA Plastics | MAPP 2026 entrant people search | 12/4 | pending ✓ (Sent list) | Good |
+| 30 | Rich Dorans | President | PTA Plastics | MAPP 2026 entrant people search | 12/4 | pending ✓ (Sent list) | Good |
+| 31 | Charlie Braun | President | Custom Rubber Corp. | MAPP 2026 entrant people search | 12/4 | pending ✓ (Sent list) | Good |
+| 32 | Tim Zeigler | VP Manufacturing | Custom Rubber Corp. | MAPP 2026 entrant people search | 12/4 | pending ✓ (Sent list) | Good |
+| 33 | Jerry Grangier | General Manager | Zoeller Custom Molding | MAPP 2026 entrant people search | 12/4 | pending ✓ (Sent list) | Good |
 
 Extra (not counted, sent as flow test): Grant Seligman — Machine Shop Manager, NXP Semiconductors (machine-shop search) — pending ✓
 
