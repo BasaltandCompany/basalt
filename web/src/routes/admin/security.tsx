@@ -213,8 +213,8 @@ export default function AdminSecurity() {
 									<span class="muted" style={{ "font-size": "12px" }}>{r.report.verdict}</span>
 								</Show>
 								<span style={{ "margin-left": "auto", display: "flex", gap: "12px", "font-size": "12px" }}>
-												<a href={`/api/security-report?path=${encodeURIComponent(r.report.htmlPath)}`}>HTML</a>
-												<a href={`/api/security-report?path=${encodeURIComponent(r.report.pdfPath)}&download=1`}>PDF</a>
+												<a target="_blank" rel="noreferrer" href={`/api/security-report?path=${encodeURIComponent(r.report.htmlPath)}`}>HTML</a>
+												<a target="_blank" rel="noreferrer" href={`/api/security-report?path=${encodeURIComponent(r.report.pdfPath)}&download=1`}>PDF</a>
 								</span>
 							</Card>
 						)}
