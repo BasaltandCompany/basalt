@@ -7,6 +7,7 @@ import { parseReviewJson } from "./parse";
 import { GitHub, isBotAuthor, type PullRequestEvent } from "./github";
 import { fastSystemPrompt, fastUserPrompt } from "./prompt";
 import { renderInlineBody, renderReview } from "./render";
+import { postLimitNotice, quotaError } from "./limit-notice";
 import { runWithLadder } from "./pi";
 import { installCaps, ladderFor } from "./caps";
 import { evaluateApprovals } from "./approvals";
@@ -84,11 +85,25 @@ export async function runFastLane(deps: ReviewerDeps, payload: PullRequestEvent)
 	);
 
 	if (!result.ok) {
-		// never fail silently: one plain comment (upsert key dedupes re-runs)
-		try {
-			await gh.comment(repo, pr.number, "🪨 Basalt review is temporarily unavailable — every model attempt failed. Re-run with `/review`.", token);
-		} catch {
-			// the ledger row still records the failure
+		// out of OpenCode Go credits/rate? tell the PR plainly (deduped daily)
+		if (quotaError(result.lastOutput)) {
+			await postLimitNotice(env, gh, {
+				installationId,
+				repo,
+				prNumber: pr.number,
+				prGithubId: pr.id,
+				commitSha: meta.headSha,
+				meta,
+				token,
+				lastOutput: result.lastOutput,
+			});
+		} else {
+			// never fail silently: one plain comment (upsert key dedupes re-runs)
+			try {
+				await gh.comment(repo, pr.number, "Basalt review is temporarily unavailable — every model attempt failed. Re-run with `/review`.", token);
+			} catch {
+				// the ledger row still records the failure
+			}
 		}
 		await row("failed", { model: env.reviewModel, requests: result.attempts, error: "all model attempts failed" });
 		return;

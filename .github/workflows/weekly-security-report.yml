@@ -69,8 +69,9 @@ jobs:
       # untrusted data and must never see the Supabase service key.
       - name: Scan, triage, render, deliver — per client
         env:
-          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-          OPENCODE_MODEL: ${{ secrets.OPENCODE_MODEL }}
+                              OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+                              OPENCODE_MODEL: ${{ secrets.OPENCODE_MODEL }}
+                              SECURITY_GH_TOKEN: ${{ secrets.SECURITY_GH_TOKEN }} # the gh-alerts section checks this name explicitly
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}

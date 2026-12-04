@@ -30,6 +30,8 @@ export function loadEnv() {
 		checkLogMaxChars: num("CHECK_LOG_MAX_CHARS", 8000),
 		// login the reviewer bot listens for in PR comments (no [bot] suffix)
 		botLogin: process.env.REVIEWER_BOT_LOGIN ?? "basalt-company-pr-reviewer",
+		// OpenCode Go daily reset (UTC "HH:MM") — powers the out-of-limits countdown comment; unset = generic wording
+		limitResetUtc: process.env.REVIEWER_LIMIT_RESET_UTC || undefined,
 		globalMonthlyRequests: num("GLOBAL_MONTHLY_REQUESTS", 15000),
 		diffMaxChars: num("DIFF_MAX_CHARS", 300_000),
 		// Deep lane + fix requests: Fly Machines API spawns the sandbox.

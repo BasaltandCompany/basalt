@@ -8,6 +8,7 @@ import { decideGlobal, decideInstall, startModel, type Caps } from "./caps";
 import { renderReview } from "./render";
 import { verifySignature, type PrMeta } from "./github";
 import { isBotMention, askUserPrompt } from "./ask";
+import { quotaError, resetIn, limitMessage } from "./limit-notice";
 import { stewardGate, fixAgentSystem, fixAgentUser } from "./steward";
 import { parseApprovalJson } from "./parse";
 import { securityHardBlock } from "./approvals";
@@ -288,5 +289,31 @@ describe("securityHardBlock", () => {
 			expect(p).toContain("@alice");
 			expect(p).toContain("why?");
 		});
+	});
+});
+
+describe("limit notice pure parts", () => {
+	test("quotaError detects provider limit shapes", () => {
+		expect(quotaError('402: {"message":"Insufficient balance"}')).toBe(true);
+		expect(quotaError("rate limit exceeded, retry later")).toBe(true);
+		expect(quotaError("some other model crash")).toBe(false);
+		expect(quotaError("")).toBe(false);
+	});
+	test("resetIn computes the countdown to the next UTC reset", () => {
+		// 2026-12-04T03:00:00Z; reset at 05:30 → 2h 30m
+		const now = new Date("2026-12-04T03:00:00Z");
+		expect(resetIn("05:30", now)).toBe("2h 30m");
+		// past today's reset → rolls to tomorrow: 03:00 → 22h 0m for a 01:00 reset
+		expect(resetIn("01:00", now)).toBe("22h 0m");
+		// same-minute boundary → next day
+		expect(resetIn("03:00", now)).toBe("24h 0m");
+		expect(resetIn(undefined, now)).toBeNull();
+		expect(resetIn("99:99", now)).toBeNull();
+	});
+	test("limitMessage mentions reset when configured", () => {
+		const withReset = limitMessage("05:30");
+		expect(withReset).toContain("reached its model limit");
+		expect(withReset).toContain("/review");
+		expect(limitMessage(undefined)).toContain("billing window");
 	});
 });
