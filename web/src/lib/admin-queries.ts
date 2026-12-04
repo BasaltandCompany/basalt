@@ -2490,3 +2490,45 @@ export const importClientsJsonAction = formAction(async () => {
 	await revalidate([getTechAssetsQuery.key]);
 	return created ? { success: `Imported ${created} assets from clients.json.` } : { success: "Nothing to import (companies already populated)." };
 }, "import-clients-json");
+
+/** One click: spawn fix-PR jobs for up to 5 open repo-scoped findings of a
+ *  company, most severe first. Each finding gets its own review + PR (the
+ *  per-finding caps and sandbox machinery apply unchanged). Site/infra
+ *  findings are skipped — they aren't repo-scoped and need a human. */
+export const fixAllOpenFindingsAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const companyId = String(formData.get("company_id") || "");
+	if (!companyId) return { error: "Missing company" };
+	const sevRank = sql`CASE ${securityFindings.severity} WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END`;
+	const rows = await db
+		.select({ id: securityFindings.id, title: securityFindings.title })
+		.from(securityFindings)
+		.where(
+			and(
+				eq(securityFindings.companyId, companyId),
+				inArray(securityFindings.status, ["new", "open"]),
+				notInArray(securityFindings.severity, ["info"]),
+				sql`${securityFindings.where} NOT LIKE '%://%' AND ${securityFindings.where} NOT LIKE '%.%'`,
+			),
+		)
+		.orderBy(sevRank, asc(securityFindings.firstSeenAt))
+		.limit(5);
+	if (!rows.length) return { success: "No open repo-scoped findings to fix." };
+
+	const { createFixRequest } = await import("~/lib/security/finding-fix");
+	const { reviewerDeps } = await import("~/lib/reviewer/deps");
+	let started = 0;
+	const errors: string[] = [];
+	for (const r of rows) {
+		try {
+			await createFixRequest(reviewerDeps(), { kind: "security_finding", findingId: r.id });
+			started++;
+		} catch (err) {
+			errors.push(`${r.title}: ${err instanceof Error ? err.message : String(err)}`);
+		}
+	}
+	await revalidate([getSecurityFindingsQuery.key]);
+	const note = errors.length ? ` ${errors.length} failed: ${errors.join("; ")}` : "";
+	return { success: `Started ${started} fix review${started === 1 ? "" : "s"} — PR links appear on each finding as they open.${note}` };
+}, "fix-all-open-findings");
