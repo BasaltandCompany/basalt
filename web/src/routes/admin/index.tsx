@@ -153,8 +153,10 @@ export default function Home() {
 					day: "numeric",
 				})}
 			</p>
-			<Card style={{ "margin-bottom": "24px" }}>
-				<a href="/admin/proof">Client proof: {(proofQueue() ?? []).filter((r) => !r.proof || !!r.proof.followUpOn && r.proof.followUpOn <= today).length} baselines or follow-ups need attention</a>
+			<Card class="p-6" style={{ "margin-bottom": "24px" }}>
+				<a href="/admin/proof" class="block" style={{ color: "inherit", "text-decoration": "none" }}>
+					Client proof: {(proofQueue() ?? []).filter((r) => !r.proof || !!r.proof.followUpOn && r.proof.followUpOn <= today).length} baselines or follow-ups need attention
+				</a>
 				<p class="muted">Projects stay in the proof queue after delivery. Collect real results and honest feedback before asking to publish.</p>
 			</Card>
 
