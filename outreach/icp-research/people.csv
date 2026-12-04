@@ -1,0 +1,34 @@
+tracker_no,name,title,company,source,date_sent,status,verdict
+1,Billy Howland,Co-Owner,American Surgical Specialties,KnowledgeNet logo rail,12/3,pending ✓,Good
+2,Erik Piasio,President,American Surgical,KnowledgeNet logo rail,12/3,pending ✓,Good
+3,Ron Felix,CEO & President,Moeller Aerospace,KnowledgeNet logo rail,12/3,pending ✓,Good
+4,Linda Sayther,CFO,Moeller Aerospace,KnowledgeNet logo rail,12/3,pending ✓,"Bad — out of ICP, sent-and-ignore "
+5,Gail Gruener,Director of Supply Chain,Moeller Aerospace,Moeller people search,12/3,pending ✓,"Bad — out of ICP, sent-and-ignore "
+6,Elizabeth Ward,Director of Sales & BD,Moeller Aerospace,Moeller people search,12/3,pending ✓,Good — sales-side quoting pain
+7,Chris Enos,Director of Operations & Facilities,TuscoMFG,KnowledgeNet named case,12/3,pending ✓,Good — ops de facto #2
+8,Gene Reiser,President & COO,Tusco Display,Tusco people search,12/3,pending ✓,
+9,Courtney Bick,VP Finance & Analytics,TuscoMFG,Tusco people search,12/3,pending ✓,"Bad — out of ICP, sent-and-ignore "
+10,Brad Parrish,Director of Engineering & Design,Tusco Display,Tusco people search,12/3,pending ✓,"Bad — engineering, inbound-only "
+11,Roger Mathews,Director of Client Services,Tusco Display,Tusco people search,12/3,pending ✓,"Bad — client services, not buyer "
+12,Mike Lauber,Chairman,TuscoMFG,named in research doc,12/3,pending ✓,
+13,Christopher Ludwig,CEO,Air Flo Spray Equipment,KnowledgeNet named case,12/3,pending ✓,
+14,LaShawn Buckley,EVP & COO,Redwire,KnowledgeNet logo rail,12/3,pending ✓,
+15,Al Tadros,CTO,Redwire,KnowledgeNet logo rail,12/3,pending ✓,
+16,Allen Gardner,CTO,Redwire,KnowledgeNet logo rail,12/3,pending ✓,
+17,Tom Westrich,VP Technology,Redwire,KnowledgeNet logo rail,12/3,pending ✓,
+18,Jim Jenson,VP Sales,American Surgical Inc.,AmSurg people search,12/3,"pending ✓ (Sent list, 12/4)",Good — sales-side quoting pain
+19,Jordan Hope CPA,Corporate Controller,Moeller Aerospace,Moeller people search,12/3,pending ✓ (12/4),"Bad — finance, sent-and-ignore "
+20,Michael Corcoran,VP Operations,Intek Plastics,MAPP 2026 winner people search,12/4,pending ✓ (Sent list),Good
+21,Kevin Hogan,CEO,Intek Plastics,MAPP 2026 winner people search,12/4,pending ✓ (Sent list),Good
+22,Paul Pedersen,VP Strategy & Market Dev,Intek Plastics,MAPP 2026 winner people search,12/4,pending ✓ (Sent list),Good
+23,Martin McLean,Sr VP of Sales,Intek Plastics,MAPP 2026 winner people search,12/4,pending ✓ (Sent list),Good
+24,Pieter Faure,CEO,Mergon,MAPP 2026 winner people search,12/4,pending ✓ (Sent list),Good — group CEO (SC plant is US arm)
+25,Shawn Gross,President/CEO,Viking Plastics,MAPP 2026 entrant people search,12/4,pending ✓ (Sent list),Good
+26,Bob Senz,Exec Director of Operations,Viking Plastics,MAPP 2026 entrant people search,12/4,pending ✓ (Sent list),Good
+27,Tom Lynett,VP Manufacturing,TASUS Corporation,MAPP 2026 entrant people search,12/4,pending ✓ (Sent list),Good
+28,Walt Barkalow,General Manager,TASUS Texas,MAPP 2026 entrant people search,12/4,pending ✓ (Sent list),Good
+29,Kent Seeley,COO,PTA Plastics,MAPP 2026 entrant people search,12/4,pending ✓ (Sent list),Good
+30,Rich Dorans,President,PTA Plastics,MAPP 2026 entrant people search,12/4,pending ✓ (Sent list),Good
+31,Charlie Braun,President,Custom Rubber Corp.,MAPP 2026 entrant people search,12/4,pending ✓ (Sent list),Good
+32,Tim Zeigler,VP Manufacturing,Custom Rubber Corp.,MAPP 2026 entrant people search,12/4,pending ✓ (Sent list),Good
+33,Jerry Grangier,General Manager,Zoeller Custom Molding,MAPP 2026 entrant people search,12/4,pending ✓ (Sent list),Good
