@@ -13,7 +13,7 @@ import {
 	getProjectQuery,
 	getUserQuery,
 } from "~/lib/queries";
-import { createDeliverableAction, getDeliverablesQuery, deleteDeliverableAction, updateQuoteMetaAction, importQuoteToProjectAction, getProjectQuotesQuery, getQuotesQuery, getCompaniesForSelectQuery, postProjectUpdateAction, getProjectUpdatesQuery } from "~/lib/admin-queries";
+import { createDeliverableAction, getDeliverablesQuery, deleteDeliverableAction, updateQuoteMetaAction, importQuoteToProjectAction, getProjectQuotesQuery, getProjectQuotePartsQuery, getQuotesQuery, getCompaniesForSelectQuery, postProjectUpdateAction, getProjectUpdatesQuery } from "~/lib/admin-queries";
 import { getDeliverableAgentTotalsQuery } from "~/lib/agent-run-queries";
 import type { LintViolation } from "~/lib/voice-lint";
 import { updateProjectAction } from "~/lib/queries";
@@ -25,6 +25,7 @@ import { poolRow } from "~/lib/sync/pool";
 import type { PoolRow } from "~/lib/sync/merge";
 import { Button, Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@basaltac/ui";
 import SelectField from "~/components/select-field";
+import { groupQuoteParts, loggedPartHours, QuotePartSelect, QuotePartBurn } from "~/components/quote-part";
 
 const STATUS_OPTIONS: DeliverableStatus[] = [
 	"planned",
@@ -61,6 +62,7 @@ export default function ProjectDetail() {
 	const agentTotals = createMemo(() => getDeliverableAgentTotalsQuery(params.id!), { deferStream: true });
 	const companies = createMemo(() => getCompaniesForSelectQuery(), { deferStream: true });
 	const projectQuotes = createMemo(() => getProjectQuotesQuery(params.id!), { deferStream: true });
+	const quoteParts = createMemo(() => getProjectQuotePartsQuery(params.id!), { deferStream: true });
 	const projectUpdates = createMemo(() => getProjectUpdatesQuery(params.id!), { deferStream: true });
 	const allQuotes = createMemo(() => getQuotesQuery(), { deferStream: true });
 	const createEntry = useAction(createTimeEntryAction);
@@ -126,6 +128,10 @@ export default function ProjectDetail() {
 	// hours linked to one deliverable (rollup on each deliverable card)
 	const linkedHours = (deliverableId: string) =>
 		(entries() ?? []).filter((e) => e.deliverableId === deliverableId).reduce((sum, e) => sum + e.hours, 0);
+	// hours attributed to a quote line item ("part" of the quote)
+	const loggedForPart = (quoteItemId: string) => loggedPartHours(entries(), quoteItemId);
+	const quoteGroups = () => groupQuoteParts(quoteParts() ?? []);
+	const partName = (id: string | null) => (quoteParts() ?? []).find((p) => p.id === id)?.name;
 
 	async function handleLog(e: Event) {
 		e.preventDefault();
@@ -574,6 +580,7 @@ export default function ProjectDetail() {
 											<For each={deliverables() ?? []}>{(d) => <option value={d.id}>{d.title}</option>}</For>
 										</select>
 									</div>
+									<QuotePartSelect groups={quoteGroups} />
 									<div class="form-group">
 										<label style={{ display: "flex", "align-items": "center", gap: "8px", cursor: "pointer" }}>
 											<input type="checkbox" name="billable" checked style={{ width: "auto" }} />
@@ -587,6 +594,11 @@ export default function ProjectDetail() {
 							{logging() ? "Logging…" : "Log Entry"}
 						</Button>
 								</form>
+								{/* Per-part burn: quoted vs logged hours for every line item of
+									this project's quotes */}
+								<Show when={(quoteParts() ?? []).length > 0}>
+									<QuotePartBurn groups={quoteGroups} logged={loggedForPart} />
+								</Show>
 							</Card>
 
 							{/* Entries */}
@@ -622,7 +634,12 @@ export default function ProjectDetail() {
 															year: "numeric",
 														})}
 													</TableCell>
-													<TableCell>{e.description}</TableCell>
+													<TableCell>
+														{e.description}
+														<Show when={partName(e.quoteItemId)}>
+															<span class="muted" style={{ "font-size": "12px" }}> · {partName(e.quoteItemId)}</span>
+														</Show>
+													</TableCell>
 													<TableCell class="hours" style={{ "text-align": "right" }}>{e.hours}</TableCell>
 													<TableCell style={{ width: "40px" }}>
 														<ConfirmButton

@@ -43,6 +43,21 @@ jobs:
       - working-directory: web
         run: bun run lint
 
+  # Enforces the already-clean classes (unused files/deps, unlisted deps,
+  # binaries). Unused exports are excluded from CI — the 30-item baseline is
+  # mostly 'use server' actions callable over RPC, pruned manually via local
+  # `bun run knip`.
+  knip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1
+      - run: bun install
+      - working-directory: web
+        run: bun run knip -- --include files,dependencies,unlisted,binaries
+
   # Marketing/admin pages must render on the prod server, not just in dev —
   # client-style relative fetch() and thrown redirect()s only fail during SSR
   # (PR #213 /writing, /iu). A dummy DB is fine: the probe asserts the initial
