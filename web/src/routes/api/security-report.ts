@@ -16,10 +16,6 @@ export async function GET(event: APIEvent) {
 	const path = url.searchParams.get("path");
 	const download = url.searchParams.get("download");
 	if (!path) return new Response("Missing path", { status: 400 });
-
-	const member = await getClient();
-	if (!member) return new Response("Unauthorized", { status: 401 });
-
 	// Admins preview any client's report; clients are scoped to their own companies.
 	const user = await getCurrentUser();
 	if (!user) {
