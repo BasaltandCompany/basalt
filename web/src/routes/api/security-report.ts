@@ -3,13 +3,14 @@ import { eq } from "drizzle-orm";
 import { db } from "~/db";
 import { clientCompanyMembers } from "~/db/schema";
 import { getClient } from "~/lib/client-session";
+import { getCurrentUser } from "~/lib/session";
 import { supabaseService } from "~/lib/supabase";
 import { reportPathAllowed } from "~/lib/security-reports";
 
 /** Signed URLs for weekly security reports in the private `security-reports`
- *  bucket. Auth: portal client session only, scoped by path prefix to the
- *  member's own companies (same app-level model as every portal query).
- *  ?download=1 forces a PDF download instead of inline view. */
+ *  bucket. Auth: admin session (preview any) or portal client session scoped
+ *  by path prefix to the member's own companies (same app-level model as
+ *  every portal query). ?download=1 forces a PDF download instead of inline view. */
 export async function GET(event: APIEvent) {
 	const url = new URL(event.request.url);
 	const path = url.searchParams.get("path");
@@ -19,13 +20,18 @@ export async function GET(event: APIEvent) {
 	const member = await getClient();
 	if (!member) return new Response("Unauthorized", { status: 401 });
 
-	const memberships = await db
-		.select({ companyId: clientCompanyMembers.companyId })
-		.from(clientCompanyMembers)
-		.where(eq(clientCompanyMembers.memberId, member.id));
-
-	if (!reportPathAllowed(path, memberships.map((m) => m.companyId))) {
-		return new Response("Unauthorized", { status: 401 });
+	// Admins preview any client's report; clients are scoped to their own companies.
+	const user = await getCurrentUser();
+	if (!user) {
+		const member = await getClient();
+		if (!member) return new Response("Unauthorized", { status: 401 });
+		const memberships = await db
+			.select({ companyId: clientCompanyMembers.companyId })
+			.from(clientCompanyMembers)
+			.where(eq(clientCompanyMembers.memberId, member.id));
+		if (!reportPathAllowed(path, memberships.map((m) => m.companyId))) {
+			return new Response("Unauthorized", { status: 401 });
+		}
 	}
 
 	const svc = supabaseService();
