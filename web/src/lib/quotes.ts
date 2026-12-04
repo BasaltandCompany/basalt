@@ -5,6 +5,8 @@
 // PURE module (no db imports): client components import it directly, so any
 // db-touching code belongs in lib/quote-actuals.ts instead.
 
+import { SITE_URL } from "./notify-emails";
+
 export type QuoteItemLike = {
 	group: "required" | "optional";
 	name: string;
@@ -115,17 +117,20 @@ export function composeQuoteMarkdown(opts: {
 	}
 	if (quote.quotedCapHours) lines.push("", `Quoted cap: ${quote.quotedCapHours} hours.`);
 
-	// Standard terms on every quote: honest feedback is welcome but never owed, and
-	// Basalt's own tooling stays Basalt's — the client licenses what ships to them.
+	// Standard terms on every quote: marketing rights (name/logo/project, agreed
+	// metrics only), Basalt's tooling stays Basalt's, and the MSA at /msa governs
+	// everything the quote doesn't. Kept pure: SITE_URL comes from notify-emails.
 	lines.push(
 		"",
 		"## Results, feedback, and case studies",
 		"",
-		"After the work ships, Basalt may ask how it went and propose a short case study. Honest feedback is always welcome and can stay private; a testimonial or case study is optional and never a condition of this engagement. Nothing about you or your results is published or shared unless someone authorized for your company approves the exact wording in the client portal, and that permission can be withdrawn at any time for anything not yet published.",
+		"After the work ships, Basalt may use your company's name and logo, and describe the work we did together, in Basalt's posts, newsletters, website, and social media — no approval needed each time. We can also share performance numbers from the work, but only ones we agreed on in writing first (an email or a note in the client portal counts). We never publish your confidential information, your internal details, your customers' data, or any numbers we haven't agreed on. If you ask us to stop, we won't use your name or logo in anything new. Quoted words from a named person still need that person's OK. Honest feedback is always welcome and can stay private; it's optional and never a condition of this engagement.",
 		"",
 		"## Tools, builds, and license",
 		"",
 		"Custom deliverables built for you under this quote (your data, your forms, your reports, your integrations) are yours to use. Basalt keeps ownership of its own platform, frameworks, templates, agent tooling, and anything Basalt built before or beyond this engagement. You may use everything delivered under this quote for as long as this engagement is active; afterwards, continued use of Basalt's own tools is at Basalt's discretion and can be granted per tool. You may not resell, redistribute, or rebrand Basalt's tools. Your business data always stays yours.",
+		"",
+		`This engagement follows Basalt's [Master Services Agreement](${SITE_URL}/msa); if this quote and the MSA disagree about scope or price, this quote controls.`,
 	);
 
 	const clientBlock = signature
