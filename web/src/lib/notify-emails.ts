@@ -2,7 +2,9 @@
 // publish-core's issue emails. Deliberately NOT importing emails/kit.tsx:
 // it's Solid JSX, which bun test can't evaluate outside vite. The palette
 // mirrors the kit; kit itself inlines SIGNAL_RED for the same reason.
-export const SITE_URL = (process.env.PUBLIC_SITE_URL?.replace(/\/$/, "") ?? "https://basalt.ac") as string;
+import { SITE_URL } from "./site-url";
+
+export { SITE_URL };
 
 const BRAND = {
 	red: "#C8102E",

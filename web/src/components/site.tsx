@@ -55,6 +55,7 @@ export function SiteFooter() {
         </div>
         <div class="flex items-center gap-6">
           <NavLink href="/newsletter">Newsletter</NavLink>
+          <NavLink href="/msa">MSA</NavLink>
           <Button variant="link" size="link" as="a" href="mailto:cpfeifer@basalt.ac">
             Email
           </Button>
