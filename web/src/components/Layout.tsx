@@ -46,6 +46,7 @@ const links = [
 	{ href: "/admin/oauth", label: "OAuth Apps", icon: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" },
 	{ href: "/admin/github", label: "GitHub App", icon: "M16 3h4a2 2 0 0 1 2 2v4M8 3H4a2 2 0 0 0-2 2v4m4 12h12a2 2 0 0 0 2-2v-4M3 15v4a2 2 0 0 0 2 2" },
 	{ href: "/admin/security", label: "Security", icon: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4" },
+	{ href: "/admin/tech", label: "Tech footprint", icon: "M4 6h16M4 12h10M4 18h7" },
 ];
 
 const NavIcon: ParentComponent<{ d: string }> = (p) => (

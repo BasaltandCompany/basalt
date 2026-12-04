@@ -45,6 +45,7 @@ import {
 	reviewerInstallations,
 	reviewerReviews,
 	securityFindings,
+	techAssets,
 	securityReports,
 	fixRequests,
 	SECURITY_FINDING_STATUSES,
@@ -2469,3 +2470,88 @@ export const createFixRequestAction = formAction(async (formData: FormData) => {
 	await revalidate([getSecurityFindingsQuery.key, getReviewerReviewsQuery.key]);
 	return { success: "Fix started — the PR link appears on the page when it opens." };
 }, "create-fix-request");
+
+// ── Tech assets: the per-company tech footprint behind the weekly scan ──
+
+export const getTechAssetsQuery = query(async () => {
+	"use server";
+	await requireAdmin();
+	const rows = await db
+		.select({ asset: techAssets, companyName: companies.name })
+		.from(techAssets)
+		.innerJoin(companies, eq(techAssets.companyId, companies.id))
+		.orderBy(asc(companies.name), asc(techAssets.kind), asc(techAssets.name));
+	const companyList = await db.select({ id: companies.id, name: companies.name }).from(companies).orderBy(asc(companies.name));
+	return { assets: rows, companies: companyList };
+}, "tech-assets");
+
+const TECH_ASSET_KINDS = ["repo", "site", "host"] as const;
+
+export const createTechAssetAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const companyId = String(formData.get("company_id") || "");
+	const kind = String(formData.get("kind") || "");
+	const name = String(formData.get("name") || "").trim();
+	const cpe = String(formData.get("cpe") || "").trim() || null;
+	const notes = String(formData.get("notes") || "").trim() || null;
+	const activeScan = formData.get("active_scan") === "on";
+	if (!companyId || !name) return { error: "Company and name are required." };
+	if (!(TECH_ASSET_KINDS as readonly string[]).includes(kind)) return { error: "Bad kind" };
+	if (kind === "repo" && !/^[^/\s]+\/[^/\s]+$/.test(name)) return { error: "Repo must look like owner/name" };
+	if (kind === "site" && !/^https?:\/\//.test(name)) return { error: "Site must be an http(s) URL" };
+	await db.insert(techAssets).values({ companyId, kind, name, cpe: kind === "host" ? cpe : null, notes, activeScan: kind === "site" ? activeScan : false });
+	await revalidate([getTechAssetsQuery.key]);
+	return { success: "Asset added." };
+}, "create-tech-asset");
+
+export const deleteTechAssetAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const id = String(formData.get("asset_id") || "");
+	if (!id) return { error: "Missing asset" };
+	await db.delete(techAssets).where(eq(techAssets.id, id));
+	await revalidate([getTechAssetsQuery.key]);
+	return { success: "Asset removed." };
+}, "delete-tech-asset");
+
+export const toggleTechAssetScanAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const id = String(formData.get("asset_id") || "");
+	if (!id) return { error: "Missing asset" };
+	const [row] = await db.select().from(techAssets).where(eq(techAssets.id, id)).limit(1);
+	if (!row || row.kind !== "site") return { error: "Only sites toggle active scan" };
+	await db.update(techAssets).set({ activeScan: !row.activeScan }).where(eq(techAssets.id, id));
+	await revalidate([getTechAssetsQuery.key]);
+	return { success: row.activeScan ? "Switched to passive." : "Switched to active scan." };
+}, "toggle-tech-asset-scan");
+
+/** One-time seed: pull the committed clients.json manifest into tech_assets so
+ *  the admin page starts populated; the workflow then reads the DB, not the file. */
+export const importClientsJsonAction = formAction(async () => {
+	"use server";
+	await requireAdmin();
+	const { readFile } = await import("node:fs/promises");
+	const path = await import("node:path");
+	const manifest: { clients: Array<{ slug: string; label: string; repos?: string[]; sites?: { url: string; activeScan?: boolean }[]; infra?: { label: string; cpe: string }[]; basaltCompanyId?: string }> } = JSON.parse(
+		await readFile(path.join(process.cwd(), "scripts/security/assets/clients.json"), "utf8"),
+	);
+	let created = 0;
+	for (const c of manifest.clients) {
+		if (!c.basaltCompanyId) continue;
+		const existing = await db.select({ id: techAssets.id }).from(techAssets).where(eq(techAssets.companyId, c.basaltCompanyId)).limit(1);
+		if (existing.length) continue;
+		const rows = [
+			...(c.repos ?? []).map((name) => ({ companyId: c.basaltCompanyId!, kind: "repo", name })),
+			...(c.sites ?? []).map((s) => ({ companyId: c.basaltCompanyId!, kind: "site", name: s.url, activeScan: !!s.activeScan })),
+			...(c.infra ?? []).map((i) => ({ companyId: c.basaltCompanyId!, kind: "host", name: i.label, cpe: i.cpe })),
+		];
+		if (rows.length) {
+			await db.insert(techAssets).values(rows);
+			created += rows.length;
+		}
+	}
+	await revalidate([getTechAssetsQuery.key]);
+	return created ? { success: `Imported ${created} assets from clients.json.` } : { success: "Nothing to import (companies already populated)." };
+}, "import-clients-json");

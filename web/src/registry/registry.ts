@@ -39,6 +39,7 @@ import {
 	projectProofs,
 	pullRequests,
 	securityFindings,
+	techAssets,
 	reviewerInstallations,
 	reviewerReviews,
 	quotes,
@@ -458,6 +459,23 @@ const securityFinding = defineComponent({
 	search: { columns: [securityFindings.title, securityFindings.where, securityFindings.fingerprint] },
 });
 
+const techAsset = defineComponent({
+	kind: "tech_asset",
+	label: "Tech asset",
+	description:
+		"One piece of a client's declared tech footprint — a git repo, a public-facing site, or a hosted system with its CPE. Drives the weekly security scan's targets (GET /api/security/targets) and what the client's report covers. Managed on /admin/tech.",
+	table: techAssets,
+	title: (r) => r.name,
+	subtitle: (r) => `${r.kind}${r.kind === "site" ? (r.activeScan ? " · active scan" : " · passive") : r.kind === "host" && r.cpe ? ` · ${r.cpe}` : ""}`,
+	status: {
+		get: (r) => (r.activeScan ? "active" : "in_roster"),
+		all: ["in_roster", "active"],
+		labels: { in_roster: "in roster", active: "active-scanned" },
+	},
+	adminPath: () => `/admin/tech`,
+	search: { columns: [techAssets.name, techAssets.notes] },
+});
+
 // Quote = fixed-price proposal that becomes the contract once accepted and
 // signed in the client portal. Narrative body lives in a docs row; the priced
 // structure is quote_line_items in two groups (required / optional). Totals
@@ -631,6 +649,7 @@ export const COMPONENTS: Record<string, AnyComponentDefinition> = {
 	issue: issue as AnyComponentDefinition,
 	"project-update": projectUpdate as AnyComponentDefinition,
 	proof: proof as AnyComponentDefinition,
+	techAsset: techAsset as AnyComponentDefinition,
 	"pull_request": pullRequest as AnyComponentDefinition,
 	"pr_review": prReview as AnyComponentDefinition,
 	"security_finding": securityFinding as AnyComponentDefinition,
