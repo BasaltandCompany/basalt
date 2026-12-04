@@ -110,6 +110,15 @@ jobs:
 
             bun deliver.ts --client "$slug" --manifest /tmp/targets.json --date "$date" --verdict "$(cat verdict.txt)" --reports-dir "$GITHUB_WORKSPACE/security-reports"
 
+            # email the client's portal members that their review is ready (Resend, via the dashboard)
+            company_id=$(jq -r --arg s "$slug" '.clients[] | select(.slug==$s) | .basaltCompanyId // empty' /tmp/targets.json)
+            if [ -n "$company_id" ]; then
+              curl -sf --max-time 60 -X POST -H "x-cron-secret: $CRON_SECRET" -H "content-type: application/json" \
+                -d "{\"company_id\":\"$company_id\",\"week_of\":\"$date\"}" \
+                "$DASHBOARD_PUBLIC_URL/api/security/notify" \
+                || echo "::warning::security notify email failed for $slug — report is still delivered"
+            fi
+
             # Land the findings in the dashboard (security_findings). Additive —
             # a failed POST never breaks the report above.
             if [ -n "${DASHBOARD_PUBLIC_URL:-}" ] && jq -e '.client.basaltCompanyId' "$report.findings.json" > /dev/null 2>&1; then
