@@ -5,7 +5,7 @@
 // PURE module (no db imports): client components import it directly, so any
 // db-touching code belongs in lib/quote-actuals.ts instead.
 
-import { SITE_URL } from "./notify-emails";
+import { SITE_URL } from "./site-url";
 
 export type QuoteItemLike = {
 	group: "required" | "optional";
@@ -119,7 +119,7 @@ export function composeQuoteMarkdown(opts: {
 
 	// Standard terms on every quote: marketing rights (name/logo/project, agreed
 	// metrics only), Basalt's tooling stays Basalt's, and the MSA at /msa governs
-	// everything the quote doesn't. Kept pure: SITE_URL comes from notify-emails.
+	// everything the quote doesn't. SITE_URL comes from lib/site-url (pure).
 	lines.push(
 		"",
 		"## Results, feedback, and case studies",

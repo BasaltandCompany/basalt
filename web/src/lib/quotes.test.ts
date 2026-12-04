@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { composeQuoteMarkdown, computeQuoteTotals, money, quoteRateLine } from "./quotes";
-import { SITE_URL } from "./notify-emails";
+import { SITE_URL } from "./site-url";
 
 const BCW_ITEMS = [
 	{ group: "required" as const, name: "Data foundation", detail: "Supabase tables + RLS", hours: 5, unitRate: 120 },
