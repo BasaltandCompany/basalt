@@ -237,6 +237,14 @@ export default function Home() {
 										</div>
 										</a>
 								</Show>
+								<a class="stat-card" href="/admin/projects" target="_blank" rel="noreferrer">
+									<div class="label">Logged This Month</div>
+									<div class="value">
+										{data()?.monthTotal ?? "—"}
+										<span class="unit"> hrs</span>
+									</div>
+									<div class="sub">{data()?.weekTotal ?? "—"} hrs this week</div>
+								</a>
 							</div>
 
 							{/* ── Work needing attention ── */}
