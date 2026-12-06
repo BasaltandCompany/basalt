@@ -38,5 +38,11 @@ export async function GET(event: APIEvent) {
 	);
 	if (error || !data?.signedUrl) return new Response("Report not found", { status: 404 });
 
-	return new Response(null, { status: 302, headers: { Location: data.signedUrl } });
+	// Force-download keeps the signed-URL redirect (names the PDF); inline views are
+	// streamed through the app — Supabase serves stored HTML as a download/raw text.
+	if (download) return new Response(null, { status: 302, headers: { Location: data.signedUrl } });
+	const ctype = path.endsWith(".pdf") ? "application/pdf" : "text/html; charset=utf-8";
+	const res = await fetch(data.signedUrl);
+	if (!res.ok || !res.body) return new Response("Report not found", { status: 404 });
+	return new Response(res.body, { headers: { "Content-Type": ctype, "Cache-Control": "private, no-store" } });
 }
