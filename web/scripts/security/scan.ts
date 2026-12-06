@@ -182,7 +182,9 @@ function fixedFromVuln(vuln: any, pkgName: string): string | null {
 }
 
 function severityFromVuln(vuln: any): Severity {
-  const s: string = (vuln.database_specific?.severity ?? vuln.severity ?? "").toLowerCase();
+  // OSV shapes vary: severity can be a string, an array of score objects, or absent.
+  const raw = vuln.database_specific?.severity ?? vuln.severity;
+  const s = typeof raw === "string" ? raw.toLowerCase() : "";
   if (s.includes("critical")) return "critical";
   if (s.includes("high")) return "high";
   if (s.includes("low")) return "low";
