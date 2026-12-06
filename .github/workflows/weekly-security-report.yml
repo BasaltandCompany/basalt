@@ -26,6 +26,11 @@ on:
   schedule:
     - cron: "0 13 * * 1" # Mondays 13:00 UTC (Monday morning US)
   workflow_dispatch:
+    inputs:
+      clients:
+        description: "Comma-separated client slugs (empty = all) — for scoped test runs"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -85,6 +90,7 @@ jobs:
           DASHBOARD_PUBLIC_URL: ${{ secrets.DASHBOARD_PUBLIC_URL }}
           GH_APP_ID: ${{ secrets.GH_APP_ID }}
           GH_APP_PRIVATE_KEY: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          CLIENTS: ${{ inputs.clients }}
         run: |
           set -uo pipefail
           npm install --global @opencode/cli
@@ -96,6 +102,14 @@ jobs:
           fi
           # empty DB manifest (nothing on /admin/tech yet) → also fall back
           [ "$(jq '.clients | length' /tmp/targets.json)" -gt 0 ] || cp assets/clients.json /tmp/targets.json
+          # Optional scoped test run (workflow_dispatch input)
+          if [ -n "${CLIENTS:-}" ]; then
+            wanted=",$(echo "$CLIENTS" | tr -d ' '),"
+            jq --arg w "$wanted" '{clients: [.clients[] | select(.slug as $s | $w | contains("," + $s + ","))]}' /tmp/targets.json > /tmp/targets.scoped.json
+            [ "$(jq '.clients | length' /tmp/targets.scoped.json)" -gt 0 ] || { echo "::error::CLIENTS '$CLIENTS' matched nothing — available: $(jq -r '.clients[].slug' /tmp/targets.json | paste -sd,)"; exit 1; }
+            mv /tmp/targets.scoped.json /tmp/targets.json
+          fi
+
           for slug in $(jq -r '.clients[].slug' /tmp/targets.json); do
             echo "=== client: $slug ==="
             bun scan.ts --client "$slug" --manifest /tmp/targets.json --state-dir "$GITHUB_WORKSPACE/.security-state" --reports-dir "$GITHUB_WORKSPACE/security-reports"
