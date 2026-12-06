@@ -18,7 +18,7 @@ flyctl auth logout                   # optional but recommended: nothing local n
 ./scripts/dev-setup.sh               # Postgres + schema + seed, in any worktree
 ```
 
-Then `cd web && bun dev` → http://localhost:3000/admin.
+Then `cd web && bun run dev` → the dev port dev-setup printed (DEV_PORT in web/.env.local), e.g. http://localhost:4311/admin.
 
 - Secrets come from a machine-local Keychain cache — no Fly token exists locally,
   so nothing in a worktree can deploy. Deploys ship via GitHub Actions on merge.
@@ -29,8 +29,12 @@ Then `cd web && bun dev` → http://localhost:3000/admin.
   Supabase SQL Editor, put `PROD_RO_DB_URL=…` in `web/.env`, re-run.
   Second guard: `db:push`/`db:migrate` refuse any non-local `DATABASE_URL`
   (`web/scripts/db-guard.sh`; `ALLOW_REMOTE=1` overrides the guard, never the role).
-- Each worktree gets its own Postgres port (per-directory hash); set
-  `WORKTREE_DB_PORT` to pin one. `./scripts/dev-teardown.sh` removes it all.
+- Each checkout provisions its **own ephemeral Supabase stack** (project id
+  `aspectrr-<worktree-name>`, ports hashed per path, isolated DB) — parallel
+  worktrees never collide and `supabase stop` is checkout-scoped.
+  `./scripts/dev-teardown.sh` stops it; `--destroy` also wipes its data;
+  `--gc` sweeps stacks orphaned by deleted worktrees; `--shared` restores the
+  legacy machine-global stack. The dev port is printed by dev-setup.
 
 Commit hook typechecks (`bunx tsc --noEmit`) — run `bun install` first.
 
