@@ -1,4 +1,7 @@
-# Orca runs `scripts.setup` when a new worktree is created (setup policy "run").
-# Env available to the script: ORCA_WORKTREE_PATH, ORCA_WORKSPACE_NAME.
+# Orca runs `scripts.setup` when a new worktree is created (setup policy "run"),
+# and `scripts.archive` when a worktree is removed — CLI: `orca worktree rm --run-hooks`;
+# the app's delete flow runs it too ("Delete Anyway" waives a failed hook).
+# Env available to both: ORCA_WORKTREE_PATH, ORCA_WORKSPACE_NAME.
 scripts:
   setup: ./scripts/dev-setup.sh
+  archive: ./scripts/dev-teardown.sh --destroy
