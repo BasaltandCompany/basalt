@@ -40,6 +40,14 @@ export function loadEnv() {
 		flySandboxApp: process.env.FLY_SANDBOX_APP ?? "basalt-reviewer-sandbox",
 		sandboxImage: process.env.SANDBOX_IMAGE ?? "registry.fly.io/basalt-reviewer-sandbox:latest",
 		sandboxTimeoutMs: num("SANDBOX_TIMEOUT_MS", 15 * 60 * 1000),
+		// Audit lane (OpenSec-style PR audits): bigger machine, longer clock.
+		auditTimeoutMs: num("AUDIT_TIMEOUT_MS", 25 * 60 * 1000),
+		auditMaxPoCs: num("AUDIT_MAX_POCS", 3),
+		installMonthlyPrAudits: num("INSTALLATION_MONTHLY_PR_AUDITS", 30),
+		installMonthlyFixRequests: num("INSTALLATION_MONTHLY_FIX_REQUESTS", 10),
+		// Weekly deep audits (bring-up + PoC proving on the default branch):
+		// opt-in per installation, capped monthly, gated to one per 7 days.
+		installMonthlyAudits: num("INSTALLATION_MONTHLY_AUDITS", 4),
 		// Where GitHub webhook payloads and the sandbox callback reach us.
 		publicUrl: process.env.PUBLIC_URL ?? "http://localhost:3000",
 	};

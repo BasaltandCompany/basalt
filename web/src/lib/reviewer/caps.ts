@@ -4,14 +4,15 @@
 
 import type { ReviewerEnv } from "./env";
 
-export type Lane = "fast" | "deep" | "fix" | "approvals";
+export type Lane = "fast" | "deep" | "fix" | "approvals" | "audit";
 export type Verdict = "primary" | "fallback-only" | "deny";
 
-export type InstallCounts = { fast: number; deep: number; fix: number; approvals: number };
+export type InstallCounts = { fast: number; deep: number; fix: number; approvals: number; audit: number };
 export type Caps = {
 	fast: number; // per-installation monthly fast reviews
 	deep: number; // per-installation monthly deep reviews
 	fix: number; // per-installation monthly steward fixes
+	audit: number; // per-installation monthly PR audits
 };
 
 /** Over the per-installation cap → fall straight to the cheap/free ladder.
@@ -41,7 +42,7 @@ export function fallbackOnly(global: Verdict, install: Verdict): boolean {
 }
 
 export function installCaps(env: ReviewerEnv): Caps {
-	return { fast: env.installMonthlyReviews, deep: env.installMonthlyDeep, fix: env.installMonthlyFixes };
+	return { fast: env.installMonthlyReviews, deep: env.installMonthlyDeep, fix: env.installMonthlyFixes, audit: env.installMonthlyPrAudits };
 }
 
 /** Budget gate decides where the ladder starts and whether only the

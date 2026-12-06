@@ -14,10 +14,15 @@ import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stripExternalHosts } from "./loopback";
 
+// Git auth WITHOUT persisting credentials: pass the installation token as a
+// per-invocation http header (`git -c ...`). `-c` never touches .git/config,
+// so the audit/fix agent can't read the token out of the checkout.
+const GIT_AUTH = "-c http.extraHeader=\"Authorization: Basic $(printf 'x-access-token:%s' \"$GITHUB_TOKEN\" | base64 | tr -d '\\n')\"";
 type Job = {
 	jobId: string;
-	kind?: "review" | "fix" | "finding_fix";
+	kind?: "review" | "fix" | "finding_fix" | "audit";
 	repo: string;
 	prNumber?: number;
 	prGithubId?: number;
@@ -38,6 +43,13 @@ type Job = {
 	conflict?: boolean;
 	fixInstruction?: string | null;
 	failingChecks?: Array<{ name: string; conclusion: string; log: string }>;
+	// audit jobs: depth (static = cheap per-PR scan; deep = bring-up + PoC),
+	// scope (pr = diff-aware; repo = full default-branch weekly audit)
+	depth?: "static" | "deep";
+	scope?: "pr" | "repo";
+	baseBranch?: string;
+	// findings whose checks get re-run (deep: PoC re-runs; static: code check)
+	recheck?: Array<{ finding_key: string; title: string; cwe: string; trace_md: string; poc_md: string; pr_number: number }>;
 };
 
 const job: Job = JSON.parse(process.env.JOB_JSON ?? "{}");
@@ -132,7 +144,7 @@ async function runFindingFixJob(): Promise<void> {
 	const repoDir = `${workdir}/repo`;
 
 	const clone = await sh(
-		`git clone --quiet --branch ${job.baseRef} https://x-access-token:${process.env.GITHUB_TOKEN}@github.com/${job.repo}.git ${repoDir}`,
+		`git ${GIT_AUTH} clone --quiet --branch ${job.baseRef} https://github.com/${job.repo}.git ${repoDir}`,
 	);
 	if (!clone.ok) throw new Error(`clone failed: ${clone.out.slice(0, 300)}`);
 
@@ -190,7 +202,7 @@ Respond with ONLY a JSON object, no prose, no fences:
 	);
 	if (!commit.ok) throw new Error(`commit failed: ${commit.out.slice(0, 300)}`);
 
-	const push = await sh(`git push --quiet -u origin ${job.branchName}`, repoDir);
+	const push = await sh(`git ${GIT_AUTH} push --quiet -u origin ${job.branchName}`, repoDir);
 	if (!push.ok) {
 		await report({ kind: "finding_fix", status: "push_blocked", summary, model: usedModel, requests: piRuns, error: push.out.slice(0, 300) });
 		return;
@@ -228,14 +240,14 @@ async function runFixJob(): Promise<void> {
 	const repoDir = `${workdir}/repo`;
 
 	const clone = await sh(
-		`git clone --quiet https://x-access-token:${process.env.GITHUB_TOKEN}@github.com/${job.repo}.git ${repoDir} &&
-		 cd ${repoDir} && git fetch --quiet origin pull/${job.prNumber}/head && git checkout --quiet -B steward-work FETCH_HEAD`,
+		`git ${GIT_AUTH} clone --quiet https://github.com/${job.repo}.git ${repoDir} &&
+		 cd ${repoDir} && git ${GIT_AUTH} fetch --quiet origin pull/${job.prNumber}/head && git checkout --quiet -B steward-work FETCH_HEAD`,
 	);
 	if (!clone.ok) throw new Error(`clone failed: ${clone.out.slice(0, 300)}`);
 
 	// Runner-owned merge of base (the agent resolves the conflict markers).
 	if (job.conflict && job.baseRef) {
-		await sh(`git fetch --quiet origin ${job.baseRef} && git merge --no-commit --no-ff origin/${job.baseRef} || true`, repoDir);
+		await sh(`git ${GIT_AUTH} fetch --quiet origin ${job.baseRef} && git merge --no-commit --no-ff origin/${job.baseRef} || true`, repoDir);
 	}
 
 	if (await checkStop()) {
@@ -301,7 +313,7 @@ If it needs a human (flaky infra, missing credentials, design change): {"canFix"
 	);
 	if (!commit.ok) throw new Error(`commit failed: ${commit.out.slice(0, 300)}`);
 
-	const push = await sh(`git push --quiet origin HEAD:refs/heads/${job.headRef}`, repoDir);
+	const push = await sh(`git ${GIT_AUTH} push --quiet origin HEAD:refs/heads/${job.headRef}`, repoDir);
 	if (!push.ok) {
 		await report({ kind: "fix", status: "push_blocked", summary, model: usedModel, requests: piRuns, error: push.out.slice(0, 300) });
 		return;
@@ -317,8 +329,8 @@ async function runReviewJob(): Promise<void> {
 
 	// 1. clone + checkout the PR head
 	const clone = await sh(
-		`git clone --quiet https://x-access-token:${process.env.GITHUB_TOKEN}@github.com/${job.repo}.git ${workdir}/repo &&
-		 cd ${workdir}/repo && git fetch --quiet origin pull/${job.prNumber}/head && git checkout --quiet --detach FETCH_HEAD`,
+		`git ${GIT_AUTH} clone --quiet https://github.com/${job.repo}.git ${workdir}/repo &&
+		 cd ${workdir}/repo && git ${GIT_AUTH} fetch --quiet origin pull/${job.prNumber}/head && git checkout --quiet --detach FETCH_HEAD`,
 	);
 	if (!clone.ok) throw new Error(`clone failed: ${clone.out.slice(0, 300)}`);
 	const repoDir = `${workdir}/repo`;
@@ -382,6 +394,207 @@ Respond with ONLY JSON: {"summary": "2-4 sentences", "findings": [{"path": "repo
 	});
 }
 
+// ── audit mode (OpenSec-style PR audit) ─────────────────────────────
+// 1. clone the PR head   2. scratch postgres + redis on loopback
+// 3. agent-driven bring-up (migrations, seeds, SaaS mocks, start the app)
+// 4. semgrep/osv-scanner candidates   5. diff-aware threat model (find)
+// 6. prove loop: PoCs run against 127.0.0.1 ONLY   7. re-audit rechecks
+// Non-loopback evidence URLs are redacted by the RUNNER, not by prompt-hope.
+async function bringUpServices(repoDir: string): Promise<Record<string, string>> {
+	const envExtra: Record<string, string> = {};
+	const pgBin = (await sh("ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort | tail -1")).out.trim();
+	if (pgBin) {
+		const pgData = `${repoDir}/../pgdata`;
+		const pgPort = 54329;
+		const init = await sh(`"${pgBin}/initdb" -D ${pgData} -U runner --auth=trust && "${pgBin}/pg_ctl" -D ${pgData} -o \"-c listen_addresses=127.0.0.1 -p ${pgPort}\" -l ${repoDir}/../pg.log start && "${pgBin}/createdb" -h 127.0.0.1 -p ${pgPort} -U runner app`, repoDir);
+		if (init.ok) {
+			envExtra.DATABASE_URL = `postgres://runner@127.0.0.1:${pgPort}/app`;
+			envExtra.PGPORT = String(pgPort);
+			envExtra.PGHOST = "127.0.0.1";
+			envExtra.PGUSER = "runner";
+		}
+	}
+	const redis = await sh("redis-server --bind 127.0.0.1 --port 6390 --daemonize yes && redis-cli -p 6390 ping", repoDir);
+	if (redis.ok) envExtra.REDIS_URL = "redis://127.0.0.1:6390";
+	return envExtra;
+}
+
+type BringUp = { running: boolean; url: string; notes: string };
+
+async function runAuditJob(): Promise<void> {
+	const maxPoCs = Number(process.env.AUDIT_MAX_POCS ?? 3);
+	const workdir = mkdtempSync(join(tmpdir(), "audit-"));
+	const repoDir = `${workdir}/repo`;
+
+	// 1. clone — PR head (pr scope) or the default branch (repo scope)
+	let headSha = job.commitSha ?? "";
+	const clone =
+		job.scope === "repo"
+			? await sh(
+					`git ${GIT_AUTH} clone --quiet --branch ${job.baseBranch ?? "main"} https://github.com/${job.repo}.git ${repoDir}`,
+			  )
+				: await sh(
+					`git ${GIT_AUTH} clone --quiet https://github.com/${job.repo}.git ${repoDir} &&
+					 cd ${repoDir} && git ${GIT_AUTH} fetch --quiet origin pull/${job.prNumber}/head && git checkout --quiet --detach FETCH_HEAD`,
+			  );
+	if (!clone.ok) throw new Error(`clone failed: ${clone.out.slice(0, 300)}`);
+	if (job.scope === "repo") headSha = (await sh("git rev-parse HEAD", repoDir)).out.trim();
+	// deep audits bring the app up; static per-PR audits are cheap by design
+	const deep = job.depth !== "static";
+
+	// 2+3. deterministic services + agent-driven bring-up (deep audits only):
+	// migrations, seeds, SaaS mocks, start the app — ≤3 attempts, disclosed.
+	let running = false;
+	let appUrl = "";
+	let bringupNote = "static audit — no runtime, findings are unproven code analysis";
+	if (deep) {
+		const svcEnv = await bringUpServices(repoDir);
+		const bringupTimeout = Math.max(hardDeadline() - 150_000, 60_000);
+		const envLines = Object.entries(svcEnv).map(([k, v]) => `${k}=${v}`).join("\n");
+		const bringup = await runPi({
+			cwd: repoDir,
+			model: TEST_MODEL,
+			tools: ["read", "grep", "find", "ls", "bash", "edit"],
+			systemPrompt: `You are a release engineer bringing a repository up INSIDE an ephemeral sandbox. Postgres and Redis may already be running on loopback (env below). Your job: make the application RUN and answer HTTP on 127.0.0.1.
+Steps:
+- Read .basalt/runtime.md first if it exists (it wins over your own detection). Otherwise inspect compose files, package.json scripts, Makefile, supabase/config.toml, .env.example.
+- Apply database migrations (drizzle/prisma/supabase SQL) against the local DATABASE_URL. Seed the minimum data the app needs to boot.
+- For external SaaS the app calls at boot (Stripe, auth, email): write a tiny mock server under /tmp/mocks implementing just those endpoints and point the app's env at it. Never call real external services — the sandbox has no meaningful network.
+- Start the app bound to 127.0.0.1 (pick a port, e.g. 3000), verify with curl.
+- At most 3 start attempts. If it still won't run, stop and report honestly.
+Do NOT modify app source code (config/env/mocks are fine). Do NOT run git commands.
+Respond with ONLY JSON: {"running": bool, "url": "http://127.0.0.1:PORT" or null, "notes": "what ran, what was stubbed or skipped, and why"}. No prose, no fences.`,
+			userPrompt: `Pre-set environment:\n${envLines || "(none)"}\n\nBring this repo up now.`,
+			timeoutMs: bringupTimeout,
+		});
+		piRuns++;
+		const bringupParsed = (extractJson(bringup.output) as Partial<BringUp> | null) ?? null;
+		running = bringupParsed?.running === true;
+		appUrl = typeof bringupParsed?.url === "string" && bringupParsed.url.startsWith("http://127.0.0.1") ? bringupParsed.url : "";
+		bringupNote = String(bringupParsed?.notes ?? bringup.output.slice(0, 400)).slice(0, 1200);
+	}
+
+	// 4. deterministic candidate scans (best effort, cheap — run in both depths)
+	const semgrep = await sh("semgrep --json --quiet . 2>/dev/null | head -c 6000", repoDir);
+	const osv = await sh("osv-scanner --json --lockfile-dir=. 2>/dev/null | head -c 4000", repoDir);
+	const candidates = [semgrep.ok ? `semgrep: ${semgrep.out}` : "", osv.out ? `osv-scanner: ${osv.out}` : ""].filter(Boolean).join("\n\n");
+
+	// ── Re-audit mode: re-run stored PoCs against this fresh bring-up ──
+	if (job.recheck?.length) {
+		const rechecks: Array<{ finding_key: string; status: "resolved" | "still_vulnerable"; note: string }> = [];
+		for (const f of job.recheck) {
+			if (hardDeadline() < 120_000) {
+				rechecks.push({ finding_key: f.finding_key, status: "still_vulnerable", note: "not re-checked — audit ran out of time" });
+				continue;
+			}
+			const r = await runPi({
+				cwd: repoDir,
+				model: TEST_MODEL,
+				tools: ["read", "grep", "find", "ls", "bash"],
+				systemPrompt:
+					deep
+						? `You are verifying whether a security finding still reproduces against the app running at ${appUrl || "(app not running — static check only)"}. Re-run the PoC below EXACTLY where possible. Loopback targets ONLY — never touch external hosts. Do not modify the repo. The fix may have changed line numbers; judge the BEHAVIOR, not the lines.\nRespond with ONLY JSON: {"status": "resolved" | "still_vulnerable", "note": "what you ran and what happened, 1-3 sentences"}. No prose, no fences.`
+						: `You are statically verifying whether a security finding's vulnerable code path still exists in the current checkout (no app runtime available). Look at the files and flows named in the trace: if the flagged behavior is gone or guarded (input validated, sink removed, authorization added), it is resolved; if the same reachable path remains, still_vulnerable. Be honest — uncertain means still_vulnerable with a note.\nRespond with ONLY JSON: {"status": "resolved" | "still_vulnerable", "note": "what you checked, 1-3 sentences"}. No prose, no fences.`,
+				userPrompt: `Finding: ${f.title} (${f.cwe})\n\nTrace:\n${f.trace_md}\n\nPoC to re-run:\n${f.poc_md}`,
+				timeoutMs: Math.max(hardDeadline() - 90_000, 60_000),
+			});
+			piRuns++;
+			const parsed = extractJson(r.output) as { status?: string; note?: string } | null;
+			const status = parsed?.status === "resolved" ? "resolved" : "still_vulnerable";
+			rechecks.push({ finding_key: f.finding_key, status, note: String(parsed?.note ?? r.output.slice(0, 300)).slice(0, 600) });
+		}
+		await report({ kind: "audit", commitSha: job.commitSha, rechecks, bringupNote, model: TEST_MODEL, requests: piRuns });
+		return;
+	}
+	const ladder = job.models?.length ? job.models : [REVIEW_MODEL];
+	// 5. find phase: diff-aware threat model with repo-wide context
+	const diffStat = await sh(`git ${GIT_AUTH} fetch --quiet origin HEAD 2>/dev/null; git diff origin/HEAD...HEAD 2>/dev/null || git diff HEAD~1 2>/dev/null || true`, repoDir);
+	const findTimeout = Math.max(hardDeadline() - 180_000, 60_000);
+	const find = await runPi({
+		cwd: repoDir,
+		model: ladder[0] ?? REVIEW_MODEL,
+		tools: ["read", "grep", "find", "ls", "bash"],
+		systemPrompt: `You are a senior security researcher doing a diff-aware audit of a pull request (checked out at HEAD) with the whole repository as context. The app ${running ? `runs at ${appUrl} — you may read behavior but the PoC phase happens later` : "could not be brought up — static analysis only"}.
+Method:
+- Threat-model the CHANGED code: new/changed entrypoints, trust boundaries crossed, data flows from attacker-controlled input (source) through parsing to dangerous operations (sink), multi-file traces.
+- ONLY report issues this PR INTRODUCES or materially worsens (introduced_by_pr: true). Count pre-existing issues in preexisting_count — do NOT enumerate them.
+- For each finding give: stable finding_key ("<short-symbol-or-slug>"), title, severity (critical|high|medium|low), CWE (e.g. CWE-918), path + line (NEW-file line), trace_md (Source→Parse→Sink with file:line hops), evidence_md (attacker perspective: what they'd do, why it works), and suggestion_md ONLY when the fix is 1-5 replacement lines for that exact location (the suggestion content ONLY — the lines that should replace the flagged lines).
+- Severity honesty: critical/high = exploitable auth/injection/SSRF/broken-access-control with attacker-visible impact. Style or hygiene issues are NOT findings.
+- If the app is running you may curl 127.0.0.1 endpoints to confirm behavior. Never touch external hosts.
+Respond with ONLY JSON: {"summary": "2-4 sentences", "preexisting_count": <int>, "findings": [...]}. No prose, no fences.`,
+		userPrompt: `Diff under audit:\n${diffStat.out.slice(0, 120_000)}\n\nScanner candidates (unverified, may be noisy):\n${candidates || "(none)"}\n\nAudit now.`,
+		timeoutMs: findTimeout,
+	});
+	piRuns++;
+	type FindingsJson = { summary?: string; preexisting_count?: number; findings?: unknown[] };
+	const findParsed = (extractJson(find.output) as FindingsJson | null) ?? {};
+
+	const rawFindings = Array.isArray(findParsed.findings) ? findParsed.findings : [];
+	const proven: Array<Record<string, unknown>> = [];
+	for (const raw of rawFindings) {
+		const r = raw as Record<string, unknown>;
+		const sev = String(r.severity ?? "medium").toLowerCase();
+		const provable = deep && (sev === "critical" || sev === "high") && running && !!appUrl;
+		if (!provable) {
+			proven.push({ ...r, proven: false });
+			continue;
+		}
+		if (hardDeadline() < 120_000) {
+			proven.push({ ...r, proven: false });
+			continue;
+		}
+		const poc = await runPi({
+			cwd: repoDir,
+			model: ladder[0] ?? REVIEW_MODEL,
+			tools: ["read", "grep", "find", "ls", "bash"],
+			systemPrompt: `You are proving a security finding with a minimal PoC against the app running at ${appUrl} (loopback ONLY). You have at most ${maxPoCs} attempts: run the PoC, check the result, refine if needed.
+Rules:
+- Loopback targets only. NEVER touch external hosts, never exfiltrate anything, no destructive payloads (no rm, no DROP TABLE — use harmless proof like a read of another tenant's row or a 200 from an internal endpoint).
+- Do NOT modify the repo; env/config tweaks to reach the vulnerable path are fine.
+- proven=true ONLY when the observed response proves the impact (e.g. another account's data returned, internal host fetched).
+Respond with ONLY JSON: {"proven": bool, "poc_md": "numbered reproduction with the actual commands you ran and the actual responses, trimmed to the essentials", "evidence_md": "why this proves impact", "suggestion_md": "replacement lines for the flagged location if unchanged from the finding, else omitted"}. No prose, no fences.`,
+			userPrompt: `Finding: ${String(r.title ?? "")}\nSeverity: ${sev} · ${String(r.cwe ?? "")}\nTrace:\n${String(r.trace_md ?? "")}\n\nProposed PoC:\n${String(r.evidence_md ?? "")}`,
+			timeoutMs: Math.max(hardDeadline() - 90_000, 60_000),
+		});
+		piRuns++;
+		const pocParsed = (extractJson(poc.output) as { proven?: boolean; poc_md?: string; evidence_md?: string; suggestion_md?: string } | null) ?? null;
+		proven.push({
+			...r,
+			proven: pocParsed?.proven === true,
+			poc_md: String(pocParsed?.poc_md ?? "").slice(0, 6000),
+			evidence_md: String(pocParsed?.evidence_md ?? r.evidence_md ?? "").slice(0, 6000),
+			suggestion_md: typeof pocParsed?.suggestion_md === "string" && pocParsed.suggestion_md.trim() ? pocParsed.suggestion_md : typeof r.suggestion_md === "string" ? r.suggestion_md : null,
+		});
+	}
+
+	const findings = proven.map((f) => ({
+		finding_key: String(f.finding_key ?? f.title ?? ""),
+		title: String(f.title ?? ""),
+		severity: String(f.severity ?? "medium").toLowerCase(),
+		cwe: String(f.cwe ?? ""),
+		path: String(f.path ?? ""),
+		line: Number(f.line ?? 0),
+		trace_md: stripExternalHosts(String(f.trace_md ?? "")),
+		poc_md: stripExternalHosts(String(f.poc_md ?? "")),
+		evidence_md: stripExternalHosts(String(f.evidence_md ?? "")),
+		suggestion_md: typeof f.suggestion_md === "string" ? stripExternalHosts(f.suggestion_md) : null,
+		introduced_by_pr: f.introduced_by_pr !== false,
+		proven: f.proven === true,
+	}));
+
+	await report({
+		kind: "audit",
+		commitSha: job.commitSha || headSha,
+		summary: String(findParsed.summary ?? find.output.slice(0, 600)).slice(0, 2000),
+		preexistingCount: Number(findParsed.preexisting_count ?? 0),
+		rechecks: [],
+		bringupNote,
+		staticEvidence: !running,
+		model: ladder[0] ?? REVIEW_MODEL,
+		requests: piRuns,
+	});
+}
+
 async function main(): Promise<void> {
 	if (!job.jobId || !job.repo) throw new Error("JOB_JSON missing fields");
 	if (job.kind === "fix") {
@@ -390,6 +603,10 @@ async function main(): Promise<void> {
 	}
 	if (job.kind === "finding_fix") {
 		await runFindingFixJob();
+		return;
+	}
+	if (job.kind === "audit") {
+		await runAuditJob();
 		return;
 	}
 	await runReviewJob();

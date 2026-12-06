@@ -84,7 +84,7 @@ function monthStart(): Date {
 	return d;
 }
 
-export type LaneCounts = { fast: number; deep: number; fix: number; approvals: number; requests: number };
+export type LaneCounts = { fast: number; deep: number; fix: number; approvals: number; audit: number; requests: number };
 
 /** Per-installation usage this calendar month (UTC). */
 export async function installCounts(installationId: number): Promise<LaneCounts> {
@@ -93,11 +93,12 @@ export async function installCounts(installationId: number): Promise<LaneCounts>
 		.from(reviewerReviews)
 		.where(and(eq(reviewerReviews.installationId, installationId), gte(reviewerReviews.createdAt, monthStart())))
 		.groupBy(reviewerReviews.lane);
-	const c: LaneCounts = { fast: 0, deep: 0, fix: 0, approvals: 0, requests: 0 };
+	const c: LaneCounts = { fast: 0, deep: 0, fix: 0, approvals: 0, audit: 0, requests: 0 };
 	for (const r of rows) {
 		if (r.lane === "deep") c.deep = r.reviews;
 		else if (r.lane === "fix") c.fix = r.reviews;
 		else if (r.lane === "approvals") c.approvals = r.reviews;
+		else if (r.lane === "audit") c.audit = r.reviews;
 		else c.fast = r.reviews;
 		c.requests += r.requests;
 	}

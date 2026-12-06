@@ -372,6 +372,13 @@
       "when": 1796606299583,
       "tag": "20261207011819_quiet_cardiac",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796749114908,
+      "tag": "20261208165834_strong_karnak",
+      "breakpoints": true
     }
   ]
 }

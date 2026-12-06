@@ -1060,6 +1060,9 @@ export const reviewerInstallations = pgTable("reviewer_installations", {
 	enabled: boolean("enabled").notNull().default(true),
 	// PR Steward: auto-fix failing CI/conflicts on this client's PRs
 	steward: boolean("steward").notNull().default(false),
+	// Weekly deep audit (full sandbox bring-up + PoC proving on the default
+	// branch). Opt-in — the per-PR audit is cheap-static and always on.
+	audits: boolean("audits").notNull().default(false),
 	// approval policy lane: off | observe | active
 	approvalsMode: text("approvals_mode").notNull().default("off"),
 	note: text("note"),
@@ -1083,6 +1086,8 @@ export const reviewerReviews = pgTable(
 		// posted | failed | skipped_draft | skipped_bot | skipped_unapproved
 		// | skipped_budget | skipped_too_large | failed_ledger
 		status: text("status").notNull().default("posted"),
+		// pr_audit | repo_audit | null (null = pre-audit rows: fast/deep/fix/approvals)
+		kind: text("kind"),
 		model: text("model"),
 		fallbackUsed: boolean("fallback_used").notNull().default(false),
 		// OpenCode Go bills per request, not tokens — the ledger counts requests
@@ -1173,10 +1178,53 @@ export const securityFindings = pgTable(
 	],
 );
 
+// ── Reviewer findings (OpenSec-style audit lane, first-class) ─────
+// One row per deduped audit finding per repo. The audit lane proves
+// HIGH/CRITICAL findings with PoCs run against a local sandbox bring-up;
+// result pages (/f/:id?t=<hmac>) render the evidence by unguessable link.
+// prNumber null = repo-level finding (repo audits land in a later phase).
+export const REVIEWER_FINDING_STATUSES = ["open", "proven", "fix_suggested", "fixing", "resolved", "rejected"] as const;
+export type ReviewerFindingStatus = (typeof REVIEWER_FINDING_STATUSES)[number];
+
+export const reviewerFindings = pgTable(
+	"reviewer_findings",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		installationId: bigint("installation_id", { mode: "number" }).notNull(),
+		repo: text("repo").notNull(), // owner/name
+		prNumber: integer("pr_number"), // null = repo finding
+		prGithubId: bigint("pr_github_id", { mode: "number" }),
+		// cwe:relative/path:symbol — stable across line drift so re-audits dedupe
+		findingKey: text("finding_key").notNull(),
+		title: text("title").notNull(),
+		severity: text("severity").notNull().default("medium"), // critical|high|medium|low
+		cwe: text("cwe").notNull().default(""),
+		// open → proven → fix_suggested → fixing → resolved | rejected.
+		// resolved regresses to open when a re-audit still exploits it;
+		// rejected is admin-terminal and never re-opened.
+		status: text("status").notNull().default("open"),
+		traceMd: text("trace_md").notNull().default(""),
+		pocMd: text("poc_md").notNull().default(""), // replayable PoC for re-audits
+		evidenceMd: text("evidence_md").notNull().default(""),
+		suggestionMd: text("suggestion_md"),
+		fixRef: text("fix_ref"), // fix PR URL once opened
+		staticOnly: boolean("static_only").notNull().default(false),
+		introducedByPr: boolean("introduced_by_pr").notNull().default(true),
+		lastCheckedSha: text("last_checked_sha"),
+		createdAt: timestamp("created_at").notNull().defaultNow(),
+		updatedAt: timestamp("updated_at").notNull().defaultNow().$onUpdate(() => new Date()),
+	},
+	(t) => [
+		uniqueIndex("reviewer_findings_uq").on(t.repo, t.findingKey),
+		index("idx_reviewer_findings_installation").on(t.installationId, t.status),
+		index("idx_reviewer_findings_repo_pr").on(t.repo, t.prNumber),
+	],
+);
+
 // ── Fix requests (one-click fix PRs) ──────────────────────────────
-// Created from /admin/security findings or PR reviews; spawns the shared
-// sandbox runner which applies the fix and opens a PR. Same guardrail
-// machinery as the steward (attempt caps live in lib/reviewer/caps.ts).
+// Created from /admin/security findings, PR reviews, or reviewer finding
+// result pages; spawns the shared sandbox runner which applies the fix and
+// opens a PR. Same guardrail machinery as the steward.
 export const FIX_REQUEST_STATUSES = ["queued", "running", "opened", "failed", "cant_fix", "stopped"] as const;
 
 export const fixRequests = pgTable(
@@ -1186,6 +1234,7 @@ export const fixRequests = pgTable(
 		// exactly one of these is set
 		findingId: uuid("finding_id").references(() => securityFindings.id, { onDelete: "cascade" }),
 		reviewId: uuid("review_id").references(() => reviewerReviews.id, { onDelete: "set null" }),
+		reviewerFindingId: uuid("reviewer_finding_id").references(() => reviewerFindings.id, { onDelete: "set null" }),
 		installationId: bigint("installation_id", { mode: "number" }).notNull(),
 		repo: text("repo").notNull(),
 		status: text("status").notNull().default("queued"),
@@ -1199,7 +1248,7 @@ export const fixRequests = pgTable(
 			.defaultNow()
 			.$onUpdate(() => new Date()),
 	},
-	(t) => [index("idx_fix_requests_finding").on(t.findingId), index("idx_fix_requests_review").on(t.reviewId)],
+	(t) => [index("idx_fix_requests_finding").on(t.findingId), index("idx_fix_requests_review").on(t.reviewId), index("idx_fix_requests_reviewer_finding").on(t.reviewerFindingId)],
 );
 
 // ── Timer (singleton — one running timer, id always 1) ────────────

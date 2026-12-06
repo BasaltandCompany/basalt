@@ -55,18 +55,35 @@ export function pendingStopped(jobId: string): boolean {
 }
 
 /** Stop every in-flight job for a PR (the `@basalt stop` comment path — the
- *  stop doesn't know jobIds). Returns true when something was stopped. */
+ *  stop doesn't know jobIds). Repo-scoped jobs (prNumber 0 — weekly deep
+ *  audits) also match any stop on their repo. Returns true when something
+ *  was stopped. */
 export function stopFixFor(repo: string, prNumber: number): boolean {
 	let found = false;
 	for (const p of pending.values()) {
-		if (p.repo === repo && p.prNumber === prNumber) {
+		if (p.repo === repo && (p.prNumber === prNumber || p.prNumber === 0)) {
 			p.stopped = true;
 			found = true;
 		}
 	}
 	return found;
 }
-export async function flySpawn(env: ReviewerDeps["env"], job: Record<string, unknown>, machineEnv: Record<string, string>): Promise<void> {
+
+/** Repos with in-flight jobs — the weekly audit trigger's in-flight dedupe. */
+export function pendingRepos(): string[] {
+	return [...new Set([...pending.values()].map((p) => p.repo))];
+}
+export type MachineSizing = { cpus: number; memoryMb: number };
+
+export const SIZING = {
+	review: { cpus: 2, memoryMb: 2048 },
+	fix: { cpus: 2, memoryMb: 2048 },
+	finding_fix: { cpus: 2, memoryMb: 2048 },
+	auditStatic: { cpus: 2, memoryMb: 2048 }, // cheap per-PR scan — no services, no runtime
+	auditDeep: { cpus: 4, memoryMb: 4096 }, // weekly deep audit — bring-up runs postgres + redis + the app
+} as const;
+
+export async function flySpawn(env: ReviewerDeps["env"], job: Record<string, unknown>, machineEnv: Record<string, string>, sizing: MachineSizing = SIZING.review): Promise<void> {
 	if (!env.flyApiToken) throw new Error("FLY_API_TOKEN not set — deep lane disabled");
 	const res = await fetch(`https://api.machines.dev/v1/apps/${env.flySandboxApp}/machines`, {
 		method: "POST",
@@ -77,7 +94,7 @@ export async function flySpawn(env: ReviewerDeps["env"], job: Record<string, unk
 				image: env.sandboxImage,
 				env: { JOB_JSON: JSON.stringify(job), ...machineEnv },
 				// cpu_kind is REQUIRED by the machines.dev API (omission → 400)
-				guest: { cpu_kind: "shared", cpus: 2, memory_mb: 2048 },
+				guest: { cpu_kind: "shared", cpus: sizing.cpus, memory_mb: sizing.memoryMb },
 				auto_destroy: true,
 			},
 		}),
