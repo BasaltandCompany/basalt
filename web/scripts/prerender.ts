@@ -15,6 +15,7 @@ const PORT = 3199;
 const ROUTES: [string, string][] = [
 	["/", "index.html"],
 	["/case-study", "case-study.html"],
+	["/msa", "msa.html"],
 ];
 
 const server = spawn("bun", [path.join(dist, "server", "node.js")], {
