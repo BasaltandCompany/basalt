@@ -3,7 +3,14 @@
 # Scan battery → optional agent triage → branded HTML + PDF → findings POST to
 # the dashboard (security_findings table) → portal delivery → commit reports.
 # Requires these repo secrets (Actions secrets of THIS repo):
-#   SECURITY_GH_TOKEN           — fine-grained PAT: contents read + security-events read on client repos
+#   GH_APP_ID                   — Basalt & Company PR Reviewer app id. The scan mints an
+#                                 installation token per org, so client repos are scannable
+#                                 the moment they install the app (no per-client PATs).
+#   GH_APP_PRIVATE_KEY          — same app's private key (\n-escaped, same value as the
+#                                 reviewer's REVIEWER_GITHUB_APP_PRIVATE_KEY). The app needs
+#                                 contents:read + security_events:read.
+#   SECURITY_GH_TOKEN           — OPTIONAL fallback fine-grained PAT for orgs that haven't
+#                                 installed the app yet
 #   SUPABASE_URL                — Basalt prod Supabase project URL
 #   SUPABASE_SERVICE_ROLE_KEY   — service key (uploads + row inserts; never logs)
 #   CRON_SECRET                 — the dashboard's CRON_SECRET (findings POST auth)
@@ -19,6 +26,11 @@ on:
   schedule:
     - cron: "0 13 * * 1" # Mondays 13:00 UTC (Monday morning US)
   workflow_dispatch:
+    inputs:
+      clients:
+        description: "Comma-separated client slugs (empty = all) — for scoped test runs"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -65,17 +77,31 @@ jobs:
           npx -y @puppeteer/browsers install chrome@stable --path "$HOME/chrome" | tail -1
           echo "CHROME_BIN=$(find "$HOME/chrome" -name chrome -type f | head -1)" >> "$GITHUB_ENV"
 
+      # The long-lived App private key lives ONLY in this step: it mints
+      # short-lived READ-ONLY installation tokens for every org the app is
+      # installed on. The scan step below gets just those tokens — never the key.
+      - name: Mint GitHub App tokens (isolated key)
+        env:
+          GH_APP_ID: ${{ secrets.GH_APP_ID }}
+          GH_APP_PRIVATE_KEY: ${{ secrets.GH_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          cd web/scripts/security
+          bun mint-tokens.ts --out /tmp/gh-tokens.json
+
       # Triage runs with ONLY the model key in its env — client repo content is
       # untrusted data and must never see the Supabase service key.
       - name: Scan, triage, render, deliver — per client
         env:
-                              OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-                              OPENCODE_MODEL: ${{ secrets.OPENCODE_MODEL }}
-                              SECURITY_GH_TOKEN: ${{ secrets.SECURITY_GH_TOKEN }} # the gh-alerts section checks this name explicitly
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          OPENCODE_MODEL: ${{ secrets.OPENCODE_MODEL }}
+          SECURITY_GH_TOKEN: ${{ secrets.SECURITY_GH_TOKEN }} # fallback for orgs without the app installed
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           DASHBOARD_PUBLIC_URL: ${{ secrets.DASHBOARD_PUBLIC_URL }}
+          GH_APP_TOKENS_FILE: /tmp/gh-tokens.json # pre-minted read-only tokens (key stays in the mint step)
+          CLIENTS: ${{ inputs.clients }}
         run: |
           set -uo pipefail
           npm install --global @opencode/cli
@@ -87,6 +113,14 @@ jobs:
           fi
           # empty DB manifest (nothing on /admin/tech yet) → also fall back
           [ "$(jq '.clients | length' /tmp/targets.json)" -gt 0 ] || cp assets/clients.json /tmp/targets.json
+          # Optional scoped test run (workflow_dispatch input)
+          if [ -n "${CLIENTS:-}" ]; then
+            wanted=",$(echo "$CLIENTS" | tr -d ' '),"
+            jq --arg w "$wanted" '{clients: [.clients[] | select(.slug as $s | $w | contains("," + $s + ","))]}' /tmp/targets.json > /tmp/targets.scoped.json
+            [ "$(jq '.clients | length' /tmp/targets.scoped.json)" -gt 0 ] || { echo "::error::CLIENTS '$CLIENTS' matched nothing — available: $(jq -r '.clients[].slug' /tmp/targets.json | paste -sd,)"; exit 1; }
+            mv /tmp/targets.scoped.json /tmp/targets.json
+          fi
+
           for slug in $(jq -r '.clients[].slug' /tmp/targets.json); do
             echo "=== client: $slug ==="
             bun scan.ts --client "$slug" --manifest /tmp/targets.json --state-dir "$GITHUB_WORKSPACE/.security-state" --reports-dir "$GITHUB_WORKSPACE/security-reports"

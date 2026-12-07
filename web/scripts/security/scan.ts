@@ -7,6 +7,7 @@
 // Exit codes: 0 = ran (findings may exist, they live in the scaffold), 1 = config/tool error.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { createSign } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -181,9 +182,22 @@ function fixedFromVuln(vuln: any, pkgName: string): string | null {
 }
 
 function severityFromVuln(vuln: any): Severity {
-  const s: string = (vuln.database_specific?.severity ?? vuln.severity ?? "").toLowerCase();
-  if (s.includes("critical")) return "critical";
-  if (s.includes("high")) return "high";
+	// OSV shapes vary: severity may be a string ("HIGH"), an array of typed
+	// score objects ([{type:"CVSS_V3", score:"7.5"}]), or absent.
+	const raw = vuln.database_specific?.severity ?? vuln.severity;
+	let s = typeof raw === "string" ? raw.toLowerCase() : "";
+	if (!s && Array.isArray(raw)) {
+		for (const entry of raw) {
+			const score = typeof entry?.score === "string" && entry.type?.startsWith("CVSS") ? Number.parseFloat(entry.score) : Number.NaN;
+			if (Number.isFinite(score)) {
+				// CVSS v3/v4 qualitative bands
+				s = score >= 9 ? "critical" : score >= 7 ? "high" : score >= 4 ? "medium" : "low";
+				break;
+			}
+		}
+	}
+	if (s.includes("critical")) return "critical";
+	if (s.includes("high")) return "high";
   if (s.includes("low")) return "low";
   return "medium"; // moderate/medium/unknown
 }
@@ -528,6 +542,75 @@ function ghSeverity(level?: string, fallback?: string): Severity {
   return "medium";
 }
 
+// GH auth: prefer the Basalt & Company PR Reviewer GitHub App — installation
+// tokens are scoped per org and rotate hourly, so no per-client PATs to juggle:
+// a client's repos are scannable the moment they install the app.
+// SECURITY_GH_TOKEN stays as the fallback for orgs that haven't installed it.
+// In CI the private key lives only in the isolated mint step; this process
+// receives pre-minted tokens via GH_APP_TOKENS_FILE and never sees the key.
+type CachedToken = { token: string; exp: number };
+const appTokenCache = new Map<string, CachedToken>();
+const ghApiHeaders = (token: string) => ({ Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" });
+
+function preMintedTokens(): { login: string; token: string }[] {
+	if (!process.env.GH_APP_TOKENS_FILE) return [];
+	try {
+		const rows = JSON.parse(require("node:fs").readFileSync(process.env.GH_APP_TOKENS_FILE, "utf8"));
+		return Array.isArray(rows) ? rows : [];
+	} catch {
+		return [];
+	}
+}
+
+async function ghTokenFor(owner: string): Promise<string> {
+	const lower = owner.toLowerCase();
+	const pre = preMintedTokens().find((r) => r.login.toLowerCase() === lower);
+	if (pre) return pre.token;
+
+	const cached = appTokenCache.get(lower);
+	if (cached && Date.now() < cached.exp) return cached.token;
+
+	const appId = process.env.GH_APP_ID;
+	const key = (process.env.GH_APP_PRIVATE_KEY ?? "").replace(/\\n/g, "\n");
+	if (!appId || !key) return process.env.SECURITY_GH_TOKEN ?? "";
+	const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
+	const now = Math.floor(Date.now() / 1000);
+	const claim = `${b64({ alg: "RS256", typ: "JWT" })}.${b64({ iat: now - 60, exp: now + 540, iss: appId })}`;
+	const signer = createSign("RSA-SHA256");
+	signer.update(claim);
+	const jwt = `${claim}.${signer.sign(key).toString("base64url")}`;
+	const H = ghApiHeaders(jwt);
+
+	// Mint read-only tokens even though the app itself has write perms — the
+	// scanner should never hold credentials that could push to client repos.
+	const insts: { id: number; permissions?: Record<string, string>; account?: { login?: string } }[] = [];
+	for (let page = 1; ; page++) {
+		const res = await fetch(`https://api.github.com/app/installations?per_page=100&page=${page}`, { headers: H });
+		if (!res.ok) throw new Error(`GitHub App installations fetch failed (HTTP ${res.status}): ${(await res.json().catch(() => ({}))).message ?? res.statusText}`);
+		const batch = await res.json();
+		if (!Array.isArray(batch)) throw new Error("GitHub App installations response was not a list");
+		insts.push(...batch);
+		if (batch.length < 100) break;
+	}
+	const inst = insts.find((i) => i.account?.login?.toLowerCase() === lower);
+	if (!inst) return process.env.SECURITY_GH_TOKEN ?? ""; // org hasn't installed the app — PAT fallback
+
+	// Read-only subset of what the installation has actually been granted —
+	// requesting a pending (unapproved) permission gets HTTP 422.
+	const granted = inst.permissions ?? {};
+	const permissions: Record<string, string> = { metadata: "read" };
+	for (const p of ["contents", "secret_scanning_alerts", "security_events"]) {
+		if (granted[p]) permissions[p] = "read";
+	}
+	const res = await fetch(`https://api.github.com/app/installations/${inst.id}/access_tokens`, { method: "POST", headers: H, body: JSON.stringify({ permissions }) });
+	if (!res.ok) throw new Error(`GitHub App token for ${owner} failed (HTTP ${res.status}): ${(await res.json().catch(() => ({}))).message ?? res.statusText}`);
+	const tk = await res.json();
+	if (!tk.token) throw new Error(`GitHub App token for ${owner}: no token returned`);
+	const exp = Date.parse(tk.expires_at ?? "") - 5 * 60_000; // refresh 5 min before GitHub expires it
+	appTokenCache.set(lower, { token: tk.token, exp: Number.isFinite(exp) ? exp : Date.now() + 30 * 60_000 });
+	return tk.token;
+}
+
 async function ghApiJson(url: string, env: Record<string, string>): Promise<any[]> {
   try {
     const { stdout } = await sh("gh", ["api", url, "--paginate"], [0], undefined, env);
@@ -540,9 +623,8 @@ async function ghApiJson(url: string, env: Record<string, string>): Promise<any[
   }
 }
 
-async function scanGh(repo: string, repoName: string): Promise<Finding[]> {
-  const token = process.env.SECURITY_GH_TOKEN;
-  if (!token) throw new Error("SECURITY_GH_TOKEN not set (fine-grained PAT: contents read + security-events read)");
+async function scanGh(repo: string, repoName: string, token: string): Promise<Finding[]> {
+  if (!token) throw new Error("no GitHub token for repo alerts — install the Basalt & Company PR Reviewer app on the org, or set SECURITY_GH_TOKEN");
   const env = { GH_TOKEN: token };
   const findings: Finding[] = [];
   const secrets = await ghApiJson(`repos/${repo}/secret-scanning/alerts?state=open`, env);
@@ -759,6 +841,13 @@ function selftest(): number {
   assert(html.includes("old dep"), "HTML lists fixed findings");
   assert(html.includes("NVD API → HTTP 503"), "HTML lists scan failures");
 
+  // severityFromVuln: OSV string and array-of-CVSS-objects shapes
+  assert(severityFromVuln({ database_specific: { severity: "HIGH" } }) === "high", "string severity maps");
+  assert(severityFromVuln({ severity: [{ type: "CVSS_V3", score: "9.8" }] }) === "critical", "CVSS array 9.8 → critical");
+  assert(severityFromVuln({ severity: [{ type: "CVSS_V3", score: "5.4" }, { type: "CVSS_V4", score: "8.1" }] }) === "medium", "CVSS array bands the first score");
+  assert(severityFromVuln({ severity: [{ type: "ECOSYSTEM", score: "1.2" }] }) === "medium", "non-CVSS array falls back to medium");
+  assert(severityFromVuln({}) === "medium", "absent severity → medium");
+
   if (failures === 0) {
     console.log("selftest: all assertions passed");
     return 0;
@@ -828,8 +917,13 @@ async function main() {
     for (const repo of client.repos) {
       const repoName = repo.split("/").pop() ?? repo;
       const repoDir = path.join(tmp, repoName);
+      const ghToken = await ghTokenFor(repo.split("/")[0]).catch((e: unknown) => {
+        failures.push(`auth ${repo.split("/")[0]}: ${e instanceof Error ? e.message : String(e)}`);
+        return "";
+      });
+      const ghEnv = ghToken ? { GH_TOKEN: ghToken } : {};
       try {
-        await sh("gh", ["repo", "clone", repo, repoDir, "--", "--quiet"]);
+        await sh("gh", ["repo", "clone", repo, repoDir, "--", "--quiet"], [0], undefined, ghEnv);
       } catch (e: any) {
         failures.push(`clone ${repo}: ${e.message}`);
         continue;
@@ -838,7 +932,7 @@ async function main() {
       if (wanted.has("secrets")) await scanSecrets(repoDir, repoName, tmp).then((f) => findings.push(...f)).catch((e) => failures.push(`secrets ${repoName}: ${e.message}`));
       if (wanted.has("sast")) await scanSast(repoDir, repoName).then((f) => findings.push(...f)).catch((e) => failures.push(`sast ${repoName}: ${e.message}`));
       if (wanted.has("rls")) await scanRls(repoDir, repoName).then((f) => findings.push(...f)).catch((e) => failures.push(`rls ${repoName}: ${e.message}`));
-      if (wanted.has("gh")) await scanGh(repo, repoName).then((f) => findings.push(...f)).catch((e) => failures.push(`gh ${repoName}: ${e.message}`));
+      if (wanted.has("gh")) await scanGh(repo, repoName, ghToken).then((f) => findings.push(...f)).catch((e) => failures.push(`gh ${repoName}: ${e.message}`));
     }
 
     if (wanted.has("web")) {
