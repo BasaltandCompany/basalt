@@ -1,6 +1,6 @@
 {
   "id": "3e298d5e-2ace-4d8a-8150-578eb6263701",
-  "prevId": "3e9cba66-e59b-4927-9384-d7c67b917d2d",
+  "prevId": "722442c3-3f59-4f1f-b329-5b70875597ca",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7227,6 +7227,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "quote_item_id": {
+          "name": "quote_item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -7259,6 +7265,21 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "idx_time_entries_quote_item": {
+          "name": "idx_time_entries_quote_item",
+          "columns": [
+            {
+              "expression": "quote_item_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -7281,6 +7302,19 @@
           "tableTo": "deliverables",
           "columnsFrom": [
             "deliverable_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "time_entries_quote_item_id_quote_line_items_id_fk": {
+          "name": "time_entries_quote_item_id_quote_line_items_id_fk",
+          "tableFrom": "time_entries",
+          "tableTo": "quote_line_items",
+          "columnsFrom": [
+            "quote_item_id"
           ],
           "columnsTo": [
             "id"
