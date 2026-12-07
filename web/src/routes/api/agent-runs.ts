@@ -11,7 +11,7 @@ export const GET = async (event: APIEvent) => {
 		db.select({ id: deliverables.id, number: deliverables.number, title: deliverables.title, projectId: deliverables.projectId, projectName: projects.name })
 			.from(deliverables).innerJoin(projects, eq(deliverables.projectId, projects.id)),
 		db.select({ id: projects.id, name: projects.name }).from(projects),
-		db.select({ id: issues.id, number: issues.number, title: issues.title }).from(issues),
+		db.select({ id: issues.id, number: issues.number, title: issues.title, status: issues.status }).from(issues),
 	]);
 	return json({ deliverables: items, projects: projectRows, issues: issueRows });
 };
