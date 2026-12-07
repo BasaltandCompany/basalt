@@ -8,7 +8,7 @@ import { eq } from "drizzle-orm";
 import { db } from "~/db";
 import { savedSearches } from "~/db/schema";
 import { funnelAuthed } from "~/lib/funnel-auth";
-import { ensureSavedSearches, runAndRecord } from "~/lib/saved-searches";
+import { claimSavedSearch, ensureSavedSearches, runAndRecord } from "~/lib/saved-searches";
 import { UUID_RE } from "~/lib/uuid";
 
 function json(body: unknown, status = 200) {
@@ -38,7 +38,11 @@ export const POST = async (event: APIEvent) => {
 	if (!search) return json({ error: "saved search not found" }, 404);
 
 	if (body.action === "run") {
-		const run = await runAndRecord(search);
+		// claim first — Run-now and the scheduler share one atomic gate, so a
+		// paid search never runs twice
+		const claimed = await claimSavedSearch(search.id);
+		if (!claimed) return json({ error: "already running — try again in a moment" }, 409);
+		const run = await runAndRecord(claimed);
 		return json({ run, search: (await db.select().from(savedSearches).where(eq(savedSearches.id, search.id)))[0] });
 	}
 	if (body.action === "update") {

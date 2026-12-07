@@ -4,7 +4,7 @@
 // human fit gate decides; MAPP/KnowledgeNet funnels stay the certain-ICP paths).
 // Credits: 1 per 25-result page (Prospeo dedupes identical pages free for 30d).
 // Reveal (email/phone) stays a manual per-card action — see prospeoRevealPerson.
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "~/db";
 import { outreachProspects, savedSearches, type SavedSearch } from "~/db/schema";
 import { cleanName, prospeoConfigured, throttle } from "./enrich-prospeo";
@@ -151,6 +151,10 @@ export async function importHits(
 					sql`lower(coalesce(${outreachProspects.contactName}, '')) = ${k.name.toLowerCase()}`,
 				),
 			);
+		} else if (k.name) {
+			// name-only hit (no employer on file) — identity is the bare name;
+			// keys must never be empty or or() yields no filter and ANY row matches
+			keys.push(sql`lower(coalesce(${outreachProspects.contactName}, '')) = ${k.name.toLowerCase()}`);
 		}
 		const existing = await db.select({ id: outreachProspects.id }).from(outreachProspects).where(or(...keys)).limit(1);
 		if (existing.length > 0) {
@@ -217,19 +221,42 @@ export async function runSavedSearch(search: SavedSearch): Promise<SavedSearchRu
 	return { ...res, credits, nextPage: exhausted ? 1 : search.nextPage + pulled };
 }
 
-/** Scheduler entry: every enabled search whose interval elapsed. Errors are
- *  recorded on the row (last_result), never thrown — one bad filter must not
- *  starve the others. */
+/** Scheduler entry: every enabled search whose interval elapsed. Each run is
+ *  atomic-claimed first so a scheduler tick and a Run-now click can never pay
+ *  for the same search twice. Errors are recorded on the row (last_result),
+ *  never thrown — one bad filter must not starve the others. */
 export async function runSavedSearches(): Promise<{ ran: number }> {
 	await ensureSavedSearches();
 	const rows = await db.select().from(savedSearches).where(eq(savedSearches.enabled, true));
 	let ran = 0;
 	for (const search of rows) {
 		if (search.lastRunAt && Date.now() - search.lastRunAt.getTime() < search.intervalDays * DAY_MS) continue;
-		await runAndRecord(search);
+		const claimed = await claimSavedSearch(search.id);
+		if (!claimed) continue; // another tick or a Run-now is already on it
+		await runAndRecord(claimed);
 		ran++;
 	}
 	return { ran };
+}
+
+// a full run is <1 min (4 throttled pages); 10 min is the crash-release window
+const STALE_CLAIM_MS = 10 * 60_000;
+
+/** Atomic claim on one search: UPDATE ... WHERE claimable ... RETURNING, so
+ *  exactly one caller wins no matter how many ask. Returns null when someone
+ *  else holds it (or a crashed run's claim is still fresh). */
+export async function claimSavedSearch(id: string): Promise<SavedSearch | null> {
+	const claimed = await db
+		.update(savedSearches)
+		.set({ claimedAt: new Date() })
+		.where(
+			and(
+				eq(savedSearches.id, id),
+				or(isNull(savedSearches.claimedAt), lt(savedSearches.claimedAt, new Date(Date.now() - STALE_CLAIM_MS))),
+			),
+		)
+		.returning();
+	return claimed[0] ?? null;
 }
 
 /** Run one search and persist the outcome (cursor, counters, errors). Shared
@@ -249,6 +276,7 @@ export async function runAndRecord(search: SavedSearch): Promise<SavedSearchRun>
 				? `error: ${run.error}`
 				: `${run.imported} imported · ${run.duplicated} dup · ${run.credits} credits`,
 			nextPage: run.nextPage,
+			claimedAt: null, // release the in-flight lock
 		})
 		.where(eq(savedSearches.id, search.id));
 	return run;

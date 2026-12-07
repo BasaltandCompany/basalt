@@ -564,7 +564,7 @@ function BoardCard(props: {
 			if (r === "synced" && done) {
 				// touch history — the audit record lives beside the row, not in notes
 				try {
-					await fetch("/api/outreach/touch", {
+					const res = await fetch("/api/outreach/touch", {
 						method: "POST",
 						headers: { "Content-Type": "application/json" },
 						body: JSON.stringify({
@@ -575,6 +575,8 @@ function BoardCard(props: {
 							note: done.note ?? null,
 						}),
 					});
+					// a 500 here means the log row never landed — say so, don't swallow it
+					if (!res.ok) throw new Error("log insert failed");
 				} catch {
 					setError("Touch advanced but not logged — check your connection");
 				}

@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS "saved_searches" (
 	"max_pages" integer DEFAULT 4 NOT NULL,
 	"next_page" integer DEFAULT 1 NOT NULL,
 	"last_run_at" timestamp with time zone,
+	"claimed_at" timestamp with time zone,
 	"last_result" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,

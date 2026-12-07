@@ -191,7 +191,10 @@ export const savedSearches = pgTable("saved_searches", {
 	// already served dedupe free for 30 days; wraps to 1 past the end)
 	nextPage: integer("next_page").notNull().default(1),
 	lastRunAt: timestamp("last_run_at", { withTimezone: true }),
-	// last run result for the admin list ("12 imported · 3 dup · 4 credits")
+	// in-flight lock: claimed by the scheduler or Run-now before any Prospeo
+	// request (atomic UPDATE ... WHERE claimable), cleared on completion;
+	// stale claims expire so a crashed run can't wedge the search shut
+	claimedAt: timestamp("claimed_at", { withTimezone: true }),
 	lastResult: text("last_result"),
 	createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 	updatedAt: timestamp("updated_at", { withTimezone: true })
