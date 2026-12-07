@@ -36,22 +36,28 @@ for (let page = 1; ; page++) {
 	if (batch.length < 100) break;
 }
 
-// Read-only: the scanner never needs the app's write permissions.
-const perms = { permissions: { contents: "read", security_events: "read" } };
-const rows: { login: string; token: string }[] = [];
-for (const inst of insts) {
-	const login = inst.account?.login ?? `installation-${inst.id}`;
-	const res = await fetch(`https://api.github.com/app/installations/${inst.id}/access_tokens`, {
-		method: "POST",
-		headers: H,
-		body: JSON.stringify(perms),
-	});
-	if (!res.ok) {
-		console.error(`token for ${login} failed (HTTP ${res.status}) — skipping`);
-		continue;
-	}
-	const tk = (await res.json()) as { token?: string };
-	if (tk.token) rows.push({ login, token: tk.token });
+	// Request only the read-only subset of permissions each installation has
+	// actually been granted — GitHub 422s if you ask for permissions that are
+	// still pending installation approval (e.g. security_events before approval).
+	const rows: { login: string; token: string }[] = [];
+	for (const inst of insts) {
+		const login = inst.account?.login ?? `installation-${inst.id}`;
+		const granted = (inst.permissions ?? {}) as Record<string, string>;
+		const permissions: Record<string, string> = { metadata: "read" };
+		for (const p of ["contents", "secret_scanning_alerts", "security_events"]) {
+			if (granted[p]) permissions[p] = "read";
+		}
+		const res = await fetch(`https://api.github.com/app/installations/${inst.id}/access_tokens`, {
+			method: "POST",
+			headers: H,
+			body: JSON.stringify({ permissions }),
+		});
+		if (!res.ok) {
+			console.error(`token for ${login} failed (HTTP ${res.status}) — skipping`);
+			continue;
+		}
+		const tk = (await res.json()) as { token?: string };
+		if (tk.token) rows.push({ login, token: tk.token });
 }
 
 await fs.writeFile(outArg, JSON.stringify(rows), { mode: 0o600 });

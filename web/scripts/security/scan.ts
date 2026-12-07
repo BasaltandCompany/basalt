@@ -583,9 +583,7 @@ async function ghTokenFor(owner: string): Promise<string> {
 
 	// Mint read-only tokens even though the app itself has write perms — the
 	// scanner should never hold credentials that could push to client repos.
-	const MINT_PERMS = { permissions: { contents: "read", security_events: "read" } };
-
-	const insts: { id: number; account?: { login?: string } }[] = [];
+	const insts: { id: number; permissions?: Record<string, string>; account?: { login?: string } }[] = [];
 	for (let page = 1; ; page++) {
 		const res = await fetch(`https://api.github.com/app/installations?per_page=100&page=${page}`, { headers: H });
 		if (!res.ok) throw new Error(`GitHub App installations fetch failed (HTTP ${res.status}): ${(await res.json().catch(() => ({}))).message ?? res.statusText}`);
@@ -597,7 +595,14 @@ async function ghTokenFor(owner: string): Promise<string> {
 	const inst = insts.find((i) => i.account?.login?.toLowerCase() === lower);
 	if (!inst) return process.env.SECURITY_GH_TOKEN ?? ""; // org hasn't installed the app — PAT fallback
 
-	const res = await fetch(`https://api.github.com/app/installations/${inst.id}/access_tokens`, { method: "POST", headers: H, body: JSON.stringify(MINT_PERMS) });
+	// Read-only subset of what the installation has actually been granted —
+	// requesting a pending (unapproved) permission gets HTTP 422.
+	const granted = inst.permissions ?? {};
+	const permissions: Record<string, string> = { metadata: "read" };
+	for (const p of ["contents", "secret_scanning_alerts", "security_events"]) {
+		if (granted[p]) permissions[p] = "read";
+	}
+	const res = await fetch(`https://api.github.com/app/installations/${inst.id}/access_tokens`, { method: "POST", headers: H, body: JSON.stringify({ permissions }) });
 	if (!res.ok) throw new Error(`GitHub App token for ${owner} failed (HTTP ${res.status}): ${(await res.json().catch(() => ({}))).message ?? res.statusText}`);
 	const tk = await res.json();
 	if (!tk.token) throw new Error(`GitHub App token for ${owner}: no token returned`);
