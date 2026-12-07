@@ -5,7 +5,8 @@ const port = 30_000 + Math.floor(Math.random() * 10_000);
 const url = process.env.SELECT_TEST_URL ?? `http://127.0.0.1:${port}/ui`;
 const server = process.env.SELECT_TEST_URL ? null : Bun.spawn(
   ["bun", "--bun", "vite", "--host", "127.0.0.1", "--port", String(port), "--strictPort"],
-  { cwd: fileURLToPath(new URL("..", import.meta.url)), stdout: "ignore", stderr: "ignore" },
+  // detached: vite's esbuild workers must die with the group, not just the child.
+  { cwd: fileURLToPath(new URL("..", import.meta.url)), stdout: "ignore", stderr: "pipe", detached: true },
 );
 
 try {
@@ -16,7 +17,7 @@ try {
       if (ready) break;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    if (!ready) throw new Error(`Dev server did not start at ${url}`);
+    if (!ready) throw new Error(`Dev server did not start at ${url}:\n${await new Response(server.stderr).text()}`);
   }
 
   for (const [name, engine] of [["Chromium", chromium], ["WebKit", webkit]] as const) {
@@ -62,11 +63,18 @@ try {
       await controlled.click();
       await page.locator('li[role="option"][data-key="Writing"]').click();
       await expect(page.locator("#gallery-controlled-result")).toHaveText("Writing");
+
+      // External value change without onChange (dialog save → header select).
+      await page.getByRole("button", { name: "Save externally" }).click();
+      await expect(page.locator("#gallery-external-value-form select[name=external_choice]")).toHaveValue("Careers");
       console.log(`SelectField ${name}: OK`);
     } finally {
       await browser.close();
     }
   }
 } finally {
-  server?.kill();
+  if (server) {
+    try { process.kill(-server.pid, "SIGTERM"); } catch { server.kill(); }
+    await server.exited;
+  }
 }

@@ -43,6 +43,7 @@ function SelectForm() {
   const [submitted, setSubmitted] = createSignal("")
   const [choicesLoaded, setChoicesLoaded] = createSignal(false)
   const [controlled, setControlled] = createSignal("Landing")
+  const [external, setExternal] = createSignal("Landing")
   const [hydrated, setHydrated] = createSignal(false)
   onSettled(() => { if (typeof window !== "undefined") setHydrated(true) })
   return (
@@ -94,6 +95,16 @@ function SelectForm() {
         { value: "Writing", label: "Writing" },
       ]} />
       <output id="gallery-controlled-result">{controlled()}</output>
+      <form id="gallery-external-value-form">
+        {/* No onChange: the value can only move when the caller changes it —
+            the dialog-save-updates-the-header scenario. */}
+        <SelectField name="external_choice" value={external()} options={[
+          { value: "Landing", label: "Landing" },
+          { value: "Careers", label: "Careers" },
+        ]} />
+        <button type="button" onClick={() => setExternal("Careers")}>Save externally</button>
+        <output id="gallery-external-value-result">{external()}</output>
+      </form>
     </>
   )
 }
