@@ -24,10 +24,11 @@ import {
 	resetBrainActivityAction,
 	getProspectEmailCardQuery,
 	setProspectCampaignAction,
+	getProspectTouchesQuery,
 	type BrainActivity,
 	type BrainDigestItem,
 } from "~/lib/admin-queries";
-import { OUTREACH_STAGES, stageLabel, type OutreachProspect, type OutreachStage, type SequenceTemplate, type Video } from "~/db/schema";
+import { OUTREACH_STAGES, stageLabel, type OutreachProspect, type OutreachStage, type SequenceTemplate, type Video, type ProspectTouch } from "~/db/schema";
 import { STAGE_NEXT_DAYS, type ProspectEmailStatus } from "~/lib/admin-queries";
 import { ingestKind } from "~/lib/sync/sync-client";
 import { advanceTouch, applyTouch, touchLabel } from "~/lib/sequence";
@@ -187,6 +188,31 @@ function ActivityDetails(props: { prospect: OutreachProspect }) {
 				)}
 			</Show>
 		</Loading>
+	);
+}
+
+/** Touch history — the audit record. Recent tail in the dialog; the table
+ *  holds the full list. */
+function TouchHistory(props: { prospectId: string }) {
+	const touches = createMemo(() => getProspectTouchesQuery(props.prospectId));
+	return (
+		<details style={{ "margin-top": "8px" }}>
+			<summary class="muted" style={{ cursor: "pointer", "font-size": "12px" }}>Touch history</summary>
+			<Loading fallback={<p class="muted" style={{ "font-size": "12px" }}>Loading…</p>}>
+				<Show when={touches()}
+					fallback={<p class="muted" style={{ "font-size": "12px" }}>No touches logged yet.</p>}
+				>
+					<For each={touches() as unknown as ProspectTouch[]}>
+						{(t) => (
+							<div class="muted" style={{ "font-size": "12px", margin: "3px 0" }}>
+								{new Date(t.completedAt as unknown as string).toLocaleDateString()} · {t.channel}
+								<Show when={t.subject}>: {t.subject}</Show>
+							</div>
+						)}
+					</For>
+				</Show>
+			</Loading>
+		</details>
 	);
 }
 
@@ -498,10 +524,34 @@ function BoardCard(props: {
 		const step = p().sequenceStep;
 		return steps && step ? advanceTouch(steps, step) : null;
 	};
+	const currentTouch = () => seqSteps()?.[(p().sequenceStep ?? 1) - 1] ?? null;
+
+	// manual Prospeo reveal — email 1 cr, mobile 10 cr, never automatic
+	const [revealNote, setRevealNote] = createSignal("");
+	const [revealing, setRevealing] = createSignal<"" | "email" | "phone">("");
+	async function reveal(kind: "email" | "phone") {
+		setRevealNote("");
+		setRevealing(kind);
+		try {
+			const r = await fetch("/api/outreach/reveal", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ prospectId: p().id, kind }),
+			});
+			const d = (await r.json()) as { error?: string; note?: string };
+			setRevealNote(r.ok ? (d.note ?? (kind === "email" ? "email revealed" : "phone revealed")) : (d.error ?? "reveal failed"));
+			await revalidate("admin-outreach");
+		} catch {
+			setRevealNote("reveal failed — check your connection");
+		} finally {
+			setRevealing("");
+		}
+	}
 	async function advance() {
 		const sa = seqAdvance();
 		if (sa) {
-			await transact({
+			const done = seqSteps()?.[(p().sequenceStep ?? 1) - 1]; // the touch being completed
+			const r = await transact({
 				kind: "prospect",
 				rowId: p().id,
 				patch: {
@@ -511,6 +561,24 @@ function BoardCard(props: {
 				},
 				label: "Sequence advance",
 			});
+			if (r === "synced" && done) {
+				// touch history — the audit record lives beside the row, not in notes
+				try {
+					await fetch("/api/outreach/touch", {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({
+							prospectId: p().id,
+							step: p().sequenceStep,
+							channel: done.channel,
+							subject: done.subject ?? null,
+							note: done.note ?? null,
+						}),
+					});
+				} catch {
+					setError("Touch advanced but not logged — check your connection");
+				}
+			}
 			return;
 		}
 		const a = ADVANCE[p().stage as OutreachStage];
@@ -641,7 +709,7 @@ function BoardCard(props: {
 					{p().icpApproved ? "Un-approve" : "Approve fit"}
 				</Button>
 			</Show>
-			<Show when={p().contactName || p().email}>
+			<Show when={p().contactName || p().email || p().title || p().phone || p().linkedinUrl}>
 				<div class="muted" style={{ "font-size": "12px" }}>
 					<Show when={p().contactName}>{p().contactName}</Show>
 					<Show when={p().contactName && p().email}> · </Show>
@@ -649,6 +717,31 @@ function BoardCard(props: {
 						<a href={`mailto:${p().email}`} class="muted">{p().email}</a>
 					</Show>
 				</div>
+				{/* person-card fields — saved-search imports land here (title, phone, LinkedIn) */}
+				<div class="muted" style={{ "font-size": "12px" }}>
+					<Show when={p().title}>{p().title}</Show>
+					<Show when={p().title && (p().phone || p().linkedinUrl)}> · </Show>
+					<Show when={p().phone}><a href={`tel:${p().phone}`}>{p().phone}</a></Show>
+					<Show when={(p().title || p().phone) && p().linkedinUrl}> · </Show>
+					<Show when={p().linkedinUrl}><a href={p().linkedinUrl!} target="_blank" rel="noreferrer">LinkedIn</a></Show>
+				</div>
+			</Show>
+			<Show when={!p().email || !p().phone}>
+				<div style={{ display: "flex", gap: "6px", margin: "4px 0", "flex-wrap": "wrap" }}>
+					<Show when={!p().email}>
+						<Button variant="outline" size="sm" type="button" disabled={revealing() !== ""} onClick={() => void reveal("email")}>
+							{revealing() === "email" ? "Revealing…" : "Reveal email · 1 cr"}
+						</Button>
+					</Show>
+					<Show when={!p().phone}>
+						<Button variant="outline" size="sm" type="button" disabled={revealing() !== ""} onClick={() => void reveal("phone")}>
+							{revealing() === "phone" ? "Revealing…" : "Reveal phone · 10 cr"}
+						</Button>
+					</Show>
+				</div>
+			</Show>
+			<Show when={revealNote()}>
+				<div class="muted" style={{ "font-size": "11px" }}>{revealNote()}</div>
 			</Show>
 
 			<div class="muted" style={{ "font-size": "12px", margin: "5px 0", color: props.due ? "var(--foreground)" : undefined }}>
@@ -658,6 +751,12 @@ function BoardCard(props: {
 			<Show when={seqSteps() && p().sequenceStep}>
 				<div class="muted" style={{ "font-size": "11px" }}>
 					seq {p().sequenceStep}/{seqSteps()!.length} · {touchLabel(seqSteps()!, p().sequenceStep ?? 1)}
+				</div>
+			</Show>
+			{/* the touch's actual copy — what you work from when the card is due */}
+			<Show when={props.due && currentTouch()?.body}>
+				<div style={{ margin: "6px 0", padding: "8px", background: "var(--muted)", "border-radius": "6px", "font-size": "12px", "white-space": "pre-wrap" }}>
+					{currentTouch()!.body}
 				</div>
 			</Show>
 			{/* the daily queue is one-click: the advance button lives on the card face
@@ -753,6 +852,7 @@ function BoardCard(props: {
 					<Show when={(() => { const v = p().video; return v ? videoSummary(v) : null; })()}>
 						{(s) => <div class="muted" style={{ "font-size": "12px", margin: "8px 0" }}>{s()}</div>}
 					</Show>
+					<TouchHistory prospectId={p().id} />
 					<Show when={p().notes}>
 						<p class="muted" style={{ "font-size": "12px", margin: "8px 0" }}>{p().notes}</p>
 					</Show>
@@ -1254,7 +1354,8 @@ export default function AdminOutreach() {
 				<div>
 					<h1 class="page-title">Outreach Pipeline</h1>
 					<p class="page-subtitle" style={{ "margin-bottom": "0" }}>
-						Work the queue, edit the table, or drag the board. Manual follow-ups — no email is sent from here.
+						Work the queue, edit the table, or drag the board. Manual follow-ups — no email is sent from here. ·{" "}
+						<a href="/admin/saved-searches">Saved searches</a> · <a href="/admin/sequence-templates">Sequence scripts</a>
 					</p>
 				</div>
 				<CreateDialog

@@ -299,6 +299,12 @@ declare module "virtual:file-routes" {
       $$route?: undefined;
     },
     {
+      path: "/admin/saved-searches/";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/saved-searches/index"), Extract<"default", keyof typeof import("./src/routes/admin/saved-searches/index")>>>;
+      $$route?: undefined;
+    },
+    {
       path: "/admin/secure-shares/:id";
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/secure-shares/[id]"), Extract<"default", keyof typeof import("./src/routes/admin/secure-shares/[id]")>>>;
@@ -314,6 +320,12 @@ declare module "virtual:file-routes" {
       path: "/admin/security";
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/security"), Extract<"default", keyof typeof import("./src/routes/admin/security")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/admin/sequence-templates/";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/sequence-templates/index"), Extract<"default", keyof typeof import("./src/routes/admin/sequence-templates/index")>>>;
       $$route?: undefined;
     },
     {
@@ -646,6 +658,18 @@ declare module "virtual:file-routes" {
       $$route?: undefined;
     },
     {
+      path: "/api/outreach/reveal";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/outreach/reveal"), Extract<"POST", keyof typeof import("./src/routes/api/outreach/reveal")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/api/outreach/touch";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/outreach/touch"), Extract<"POST", keyof typeof import("./src/routes/api/outreach/touch")>>>;
+      $$route?: undefined;
+    },
+    {
       path: "/api/portal/changes";
       page: false;
       $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/portal/changes"), Extract<"GET", keyof typeof import("./src/routes/api/portal/changes")>>>;
@@ -684,6 +708,14 @@ declare module "virtual:file-routes" {
       path: "/api/reviewer/webhook";
       page: false;
       $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/reviewer/webhook"), Extract<"POST", keyof typeof import("./src/routes/api/reviewer/webhook")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/api/saved-searches/";
+      page: false;
+      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/saved-searches/index"), Extract<"GET", keyof typeof import("./src/routes/api/saved-searches/index")>>>;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/saved-searches/index"), Extract<"POST", keyof typeof import("./src/routes/api/saved-searches/index")>>>;
+      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/saved-searches/index"), Extract<"GET", keyof typeof import("./src/routes/api/saved-searches/index")>>>;
       $$route?: undefined;
     },
     {
@@ -753,6 +785,14 @@ declare module "virtual:file-routes" {
       page: false;
       $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/security/targets"), Extract<"GET", keyof typeof import("./src/routes/api/security/targets")>>>;
       $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/security/targets"), Extract<"GET", keyof typeof import("./src/routes/api/security/targets")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/api/sequence-templates/";
+      page: false;
+      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/sequence-templates/index"), Extract<"GET", keyof typeof import("./src/routes/api/sequence-templates/index")>>>;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/sequence-templates/index"), Extract<"POST", keyof typeof import("./src/routes/api/sequence-templates/index")>>>;
+      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/sequence-templates/index"), Extract<"GET", keyof typeof import("./src/routes/api/sequence-templates/index")>>>;
       $$route?: undefined;
     },
     {
@@ -1665,6 +1705,14 @@ declare module "virtual:file-routes" {
       children?: undefined;
     },
     {
+      path: "/admin/saved-searches/";
+      id: "/admin/saved-searches/";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/saved-searches/index"), Extract<"default", keyof typeof import("./src/routes/admin/saved-searches/index")>>>;
+      $$route?: undefined;
+      children?: undefined;
+    },
+    {
       path: "/portal/reset-password";
       id: "/portal/reset-password";
       page: true;
@@ -1677,6 +1725,14 @@ declare module "virtual:file-routes" {
       id: "/admin/secure-shares/:id";
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/secure-shares/[id]"), Extract<"default", keyof typeof import("./src/routes/admin/secure-shares/[id]")>>>;
+      $$route?: undefined;
+      children?: undefined;
+    },
+    {
+      path: "/admin/sequence-templates/";
+      id: "/admin/sequence-templates/";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/sequence-templates/index"), Extract<"default", keyof typeof import("./src/routes/admin/sequence-templates/index")>>>;
       $$route?: undefined;
       children?: undefined;
     },

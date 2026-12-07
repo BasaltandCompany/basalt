@@ -111,6 +111,17 @@ export const outreachProspects = pgTable(
 		company: text("company").notNull(),
 		contactName: text("contact_name"),
 		email: text("email"),
+		// ── person-card fields (one row per person; a company may have several rows) ──
+		phone: text("phone"),
+		linkedinUrl: text("linkedin_url"),
+		// Prospeo person id — the exact enrich-person key (90-day re-enrich is free)
+		// and the dedup key for saved-search imports
+		prospeoPersonId: text("prospeo_person_id"),
+		title: text("title"),
+		// set when Prospeo revealed the field — kept even if the value is later cleared,
+		// so the UI can say "revealed" vs "unknown"
+		emailRevealedAt: timestamp("email_revealed_at", { withTimezone: true }),
+		phoneRevealedAt: timestamp("phone_revealed_at", { withTimezone: true }),
 		stage: text("stage").notNull().default("proposed"),
 		nextActionAt: timestamp("next_action_at", { withTimezone: true }),
 		nextActionNote: text("next_action_note"),
@@ -157,8 +168,58 @@ export const outreachProspects = pgTable(
 			),
 		index("idx_prospects_contact").on(t.contactId),
 		index("idx_prospects_company").on(t.companyId),
+		index("idx_prospects_prospeo_person").on(t.prospeoPersonId),
+		index("idx_prospects_linkedin").on(t.linkedinUrl),
 	],
 	);
+
+// ── Saved searches (Prospeo search-person rails — the Sales Navigator replacement) ──
+// Each row is one /search-person filter payload run on a schedule; every hit
+// lands directly on the board as a candidate person row (no funnel stages — the
+// filters ARE the qualification). Reveal (email/phone) stays a manual per-card
+// button: Prospeo charges 1 credit per email, 10 per mobile.
+export const savedSearches = pgTable("saved_searches", {
+	id: uuid("id").primaryKey().defaultRandom(),
+	name: text("name").notNull().unique(),
+	// the exact /search-person `filters` payload (dashboard Search-API export compatible)
+	filters: jsonb("filters").$type<Record<string, unknown>>().notNull().default({}),
+	enabled: boolean("enabled").notNull().default(true),
+	intervalDays: integer("interval_days").notNull().default(7),
+	maxPages: integer("max_pages").notNull().default(4),
+	// pagination cursor: each run continues where the last stopped, so weekly
+	// runs walk the whole result set instead of re-pulling page 1 (pages Prospeo
+	// already served dedupe free for 30 days; wraps to 1 past the end)
+	nextPage: integer("next_page").notNull().default(1),
+	lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+	// last run result for the admin list ("12 imported · 3 dup · 4 credits")
+	lastResult: text("last_result"),
+	createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	updatedAt: timestamp("updated_at", { withTimezone: true })
+		.notNull()
+		.defaultNow()
+		.$onUpdate(() => new Date()),
+});
+export type SavedSearch = typeof savedSearches.$inferSelect;
+
+// ── Prospect touch log (the "everything in one place" record) ──────
+// One row per completed touch, written when the sequence advances. The board
+// card shows the last one; the full list is the outreach history.
+export const prospectTouches = pgTable(
+	"prospect_touches",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		prospectId: uuid("prospect_id")
+			.notNull()
+			.references(() => outreachProspects.id, { onDelete: "cascade" }),
+		step: integer("step").notNull(),
+		channel: text("channel").notNull(),
+		subject: text("subject"),
+		note: text("note"),
+		completedAt: timestamp("completed_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [index("idx_touches_prospect").on(t.prospectId, t.completedAt)],
+);
+export type ProspectTouch = typeof prospectTouches.$inferSelect;
 
 // ponytail: doublePrecision (float8) instead of numeric. Float8 gives 15-digit
 // precision with native JS numbers — no string conversion needed. Real money
@@ -401,6 +462,9 @@ export type SequenceTouch = {
 	subject?: string;
 	/** what to actually do/say — the stub that lands in nextActionNote */
 	note?: string;
+	/** the actual copy: email body, call script, LI message — what the Today
+	 *  queue renders. Kept on the template so scripts stay current in one place. */
+	body?: string;
 };
 
 export const sequenceTemplates = pgTable("sequence_templates", {
