@@ -182,11 +182,22 @@ function fixedFromVuln(vuln: any, pkgName: string): string | null {
 }
 
 function severityFromVuln(vuln: any): Severity {
-  // OSV shapes vary: severity can be a string, an array of score objects, or absent.
-  const raw = vuln.database_specific?.severity ?? vuln.severity;
-  const s = typeof raw === "string" ? raw.toLowerCase() : "";
-  if (s.includes("critical")) return "critical";
-  if (s.includes("high")) return "high";
+	// OSV shapes vary: severity may be a string ("HIGH"), an array of typed
+	// score objects ([{type:"CVSS_V3", score:"7.5"}]), or absent.
+	const raw = vuln.database_specific?.severity ?? vuln.severity;
+	let s = typeof raw === "string" ? raw.toLowerCase() : "";
+	if (!s && Array.isArray(raw)) {
+		for (const entry of raw) {
+			const score = typeof entry?.score === "string" && entry.type?.startsWith("CVSS") ? Number.parseFloat(entry.score) : Number.NaN;
+			if (Number.isFinite(score)) {
+				// CVSS v3/v4 qualitative bands
+				s = score >= 9 ? "critical" : score >= 7 ? "high" : score >= 4 ? "medium" : "low";
+				break;
+			}
+		}
+	}
+	if (s.includes("critical")) return "critical";
+	if (s.includes("high")) return "high";
   if (s.includes("low")) return "low";
   return "medium"; // moderate/medium/unknown
 }
@@ -535,26 +546,63 @@ function ghSeverity(level?: string, fallback?: string): Severity {
 // tokens are scoped per org and rotate hourly, so no per-client PATs to juggle:
 // a client's repos are scannable the moment they install the app.
 // SECURITY_GH_TOKEN stays as the fallback for orgs that haven't installed it.
-const appTokenCache = new Map<string, string>();
+// In CI the private key lives only in the isolated mint step; this process
+// receives pre-minted tokens via GH_APP_TOKENS_FILE and never sees the key.
+type CachedToken = { token: string; exp: number };
+const appTokenCache = new Map<string, CachedToken>();
+const ghApiHeaders = (token: string) => ({ Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" });
+
+function preMintedTokens(): { login: string; token: string }[] {
+	if (!process.env.GH_APP_TOKENS_FILE) return [];
+	try {
+		const rows = JSON.parse(require("node:fs").readFileSync(process.env.GH_APP_TOKENS_FILE, "utf8"));
+		return Array.isArray(rows) ? rows : [];
+	} catch {
+		return [];
+	}
+}
+
 async function ghTokenFor(owner: string): Promise<string> {
+	const lower = owner.toLowerCase();
+	const pre = preMintedTokens().find((r) => r.login.toLowerCase() === lower);
+	if (pre) return pre.token;
+
+	const cached = appTokenCache.get(lower);
+	if (cached && Date.now() < cached.exp) return cached.token;
+
 	const appId = process.env.GH_APP_ID;
 	const key = (process.env.GH_APP_PRIVATE_KEY ?? "").replace(/\\n/g, "\n");
 	if (!appId || !key) return process.env.SECURITY_GH_TOKEN ?? "";
-	const cached = appTokenCache.get(owner.toLowerCase());
-	if (cached) return cached;
 	const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
 	const now = Math.floor(Date.now() / 1000);
 	const claim = `${b64({ alg: "RS256", typ: "JWT" })}.${b64({ iat: now - 60, exp: now + 540, iss: appId })}`;
 	const signer = createSign("RSA-SHA256");
 	signer.update(claim);
 	const jwt = `${claim}.${signer.sign(key).toString("base64url")}`;
-	const H = { Authorization: `Bearer ${jwt}`, Accept: "application/vnd.github+json" };
-	const insts = await (await fetch("https://api.github.com/app/installations?per_page=100", { headers: H })).json();
-	const inst = (Array.isArray(insts) ? insts : []).find((i: { account?: { login?: string } }) => i.account?.login?.toLowerCase() === owner.toLowerCase());
+	const H = ghApiHeaders(jwt);
+
+	// Mint read-only tokens even though the app itself has write perms — the
+	// scanner should never hold credentials that could push to client repos.
+	const MINT_PERMS = { permissions: { contents: "read", security_events: "read" } };
+
+	const insts: { id: number; account?: { login?: string } }[] = [];
+	for (let page = 1; ; page++) {
+		const res = await fetch(`https://api.github.com/app/installations?per_page=100&page=${page}`, { headers: H });
+		if (!res.ok) throw new Error(`GitHub App installations fetch failed (HTTP ${res.status}): ${(await res.json().catch(() => ({}))).message ?? res.statusText}`);
+		const batch = await res.json();
+		if (!Array.isArray(batch)) throw new Error("GitHub App installations response was not a list");
+		insts.push(...batch);
+		if (batch.length < 100) break;
+	}
+	const inst = insts.find((i) => i.account?.login?.toLowerCase() === lower);
 	if (!inst) return process.env.SECURITY_GH_TOKEN ?? ""; // org hasn't installed the app — PAT fallback
-	const tk = await (await fetch(`https://api.github.com/app/installations/${inst.id}/access_tokens`, { method: "POST", headers: H })).json();
-	if (!tk.token) throw new Error(`GitHub App token for ${owner}: ${tk.message ?? "no token returned"}`);
-	appTokenCache.set(owner.toLowerCase(), tk.token);
+
+	const res = await fetch(`https://api.github.com/app/installations/${inst.id}/access_tokens`, { method: "POST", headers: H, body: JSON.stringify(MINT_PERMS) });
+	if (!res.ok) throw new Error(`GitHub App token for ${owner} failed (HTTP ${res.status}): ${(await res.json().catch(() => ({}))).message ?? res.statusText}`);
+	const tk = await res.json();
+	if (!tk.token) throw new Error(`GitHub App token for ${owner}: no token returned`);
+	const exp = Date.parse(tk.expires_at ?? "") - 5 * 60_000; // refresh 5 min before GitHub expires it
+	appTokenCache.set(lower, { token: tk.token, exp: Number.isFinite(exp) ? exp : Date.now() + 30 * 60_000 });
 	return tk.token;
 }
 
@@ -787,6 +835,13 @@ function selftest(): number {
   assert(html.includes("ACTIVELY EXPLOITED"), "HTML renders KEV finding");
   assert(html.includes("old dep"), "HTML lists fixed findings");
   assert(html.includes("NVD API → HTTP 503"), "HTML lists scan failures");
+
+  // severityFromVuln: OSV string and array-of-CVSS-objects shapes
+  assert(severityFromVuln({ database_specific: { severity: "HIGH" } }) === "high", "string severity maps");
+  assert(severityFromVuln({ severity: [{ type: "CVSS_V3", score: "9.8" }] }) === "critical", "CVSS array 9.8 → critical");
+  assert(severityFromVuln({ severity: [{ type: "CVSS_V3", score: "5.4" }, { type: "CVSS_V4", score: "8.1" }] }) === "medium", "CVSS array bands the first score");
+  assert(severityFromVuln({ severity: [{ type: "ECOSYSTEM", score: "1.2" }] }) === "medium", "non-CVSS array falls back to medium");
+  assert(severityFromVuln({}) === "medium", "absent severity → medium");
 
   if (failures === 0) {
     console.log("selftest: all assertions passed");

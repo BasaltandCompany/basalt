@@ -44,5 +44,10 @@ export async function GET(event: APIEvent) {
 	const ctype = path.endsWith(".pdf") ? "application/pdf" : "text/html; charset=utf-8";
 	const res = await fetch(data.signedUrl);
 	if (!res.ok || !res.body) return new Response("Report not found", { status: 404 });
-	return new Response(res.body, { headers: { "Content-Type": ctype, "Cache-Control": "private, no-store" } });
+	// Reports embed untrusted repo content — `sandbox` gives the document an
+	// opaque origin with scripts blocked, so it can never touch this app's
+	// session cookies or storage.
+	return new Response(res.body, {
+		headers: { "Content-Type": ctype, "Cache-Control": "private, no-store", "Content-Security-Policy": "sandbox" },
+	});
 }

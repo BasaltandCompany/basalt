@@ -77,6 +77,18 @@ jobs:
           npx -y @puppeteer/browsers install chrome@stable --path "$HOME/chrome" | tail -1
           echo "CHROME_BIN=$(find "$HOME/chrome" -name chrome -type f | head -1)" >> "$GITHUB_ENV"
 
+      # The long-lived App private key lives ONLY in this step: it mints
+      # short-lived READ-ONLY installation tokens for every org the app is
+      # installed on. The scan step below gets just those tokens — never the key.
+      - name: Mint GitHub App tokens (isolated key)
+        env:
+          GH_APP_ID: ${{ secrets.GH_APP_ID }}
+          GH_APP_PRIVATE_KEY: ${{ secrets.GH_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          cd web/scripts/security
+          bun mint-tokens.ts --out /tmp/gh-tokens.json
+
       # Triage runs with ONLY the model key in its env — client repo content is
       # untrusted data and must never see the Supabase service key.
       - name: Scan, triage, render, deliver — per client
@@ -88,8 +100,7 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           DASHBOARD_PUBLIC_URL: ${{ secrets.DASHBOARD_PUBLIC_URL }}
-          GH_APP_ID: ${{ secrets.GH_APP_ID }}
-          GH_APP_PRIVATE_KEY: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          GH_APP_TOKENS_FILE: /tmp/gh-tokens.json # pre-minted read-only tokens (key stays in the mint step)
           CLIENTS: ${{ inputs.clients }}
         run: |
           set -uo pipefail
