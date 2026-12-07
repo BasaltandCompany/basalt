@@ -7,6 +7,7 @@ import { db } from "~/db";
 import { docs, emailOutbox } from "~/db/schema";
 import { alertEmail, alertPublishFailure, publishDoc } from "~/lib/publish";
 import { sendOutboxInner } from "~/lib/email-outbox";
+import { runSavedSearches } from "~/lib/saved-searches";
 import { runScheduledFunnels } from "~/lib/funnel-scheduler";
 
 const TICK_MS = 60_000;
@@ -16,13 +17,16 @@ export async function tick(): Promise<{ docs: number; emails: number }> {
 	let docsPublished = 0;
 	let emailsSent = 0;
 
-	// scheduled funnel automation (discovery + daily enrichment) — pure code,
-	// fire-and-forget: ai_signal batches hold Prospeo rate-limit slots
-	// (~10s/call — hours at 100+ items/day) and must never delay the
-	// publish/email work below. The atomic lastEnrichAt claim inside prevents
-	// double-runs; caches make mid-batch crashes resume free.
+	// scheduled funnel + saved-search automation — pure code, fire-and-forget:
+	// ai_signal batches hold Prospeo rate-limit slots (~10s/call — hours at 100+
+	// items/day) and must never delay the publish/email work below. The atomic
+	// lastEnrichAt / lastRunAt claims inside prevent double-runs; caches make
+	// mid-batch crashes resume free.
 	void runScheduledFunnels().catch((e) => {
 		console.error("[scheduler] funnel automation failed:", e);
+	});
+	void runSavedSearches().catch((e) => {
+		console.error("[scheduler] saved-search automation failed:", e);
 	});
 	// reclaim crashed dispatches; clearing the token invalidates any in-flight
 	// completion write, so a dead dispatch can never publish after the fact

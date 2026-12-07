@@ -233,8 +233,60 @@ export async function prospeoCompanyRoster(refs: RosterRefs, { maxPages = 10 }: 
 	return { people, total, pagesPulled: maxPages, complete: false };
 }
 
+
 /** "11-50" → 30 (midpoint). Falls back when employee_count is null. */
 export function rangeMidpoint(range: string | null): number | null {
 	const m = range?.match(/(\d+)[^\d]+(\d+)/);
 	return m ? Math.round((Number(m[1]) + Number(m[2])) / 2) : null;
+}
+
+/* ── Reveal (enrich-person) — manual, credit-metered ─────────────────
+ * Email 1 credit, mobile 10 credits (email included free with mobile).
+ * No match costs 0; re-enriching the same person within 90 days is free.
+ * Masked values ("j*****@") and revealed:false are treated as not-found. */
+
+export type ProspeoReveal = { email: string | null; mobile: string | null };
+
+/** One masking heuristic: Prospeo hides unrevealed digits with '*'. */
+const revealed = (v: unknown) => typeof v === "string" && v.length > 0 && !v.includes("*");
+
+export async function prospeoRevealPerson(
+	refs: { personId?: string | null; linkedinUrl?: string | null; name?: string | null; company?: string | null },
+	{ mobile = false }: { mobile?: boolean } = {},
+): Promise<ProspeoReveal> {
+	if (!prospeoConfigured()) throw new Error("PROSPEO_API_KEY is not set — reveal unavailable");
+	const data: Record<string, string> = {};
+	if (refs.personId) data.person_id = refs.personId;
+	else if (refs.linkedinUrl) data.linkedin_url = refs.linkedinUrl;
+	else if (refs.name) {
+		data.full_name = refs.name;
+		if (refs.company) data.company_name = cleanName(refs.company);
+	} else throw new Error("need prospeoPersonId, linkedinUrl, or name+company to reveal");
+	for (let attempt = 0; ; attempt++) {
+		await throttle("enrich");
+		const r = await fetch("https://api.prospeo.io/enrich-person", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", "X-KEY": process.env.PROSPEO_API_KEY! },
+			// mobile costs 10 credits (email rides free); email-only stays 1
+			body: JSON.stringify({ data, enrich_mobile: mobile }),
+		});
+		if (r.status === 429 && attempt < 3) {
+			await Bun.sleep(15_000 * (attempt + 1));
+			continue;
+		}
+		const body = await r.text();
+		if (r.status === 400) {
+			const d = JSON.parse(body || "{}") as { error_code?: string };
+			if (d.error_code === "NO_MATCH") return { email: null, mobile: null };
+			throw new Error(`prospeo enrich-person: ${d.error_code ?? "bad request"}`);
+		}
+		if (!r.ok) throw new Error(`prospeo enrich-person HTTP ${r.status}: ${body.slice(0, 120)}`);
+		const d = JSON.parse(body) as {
+			person?: { email?: { email?: unknown; revealed?: boolean }; mobile?: { mobile?: unknown; revealed?: boolean } };
+		};
+		const p = d.person ?? {};
+		const use = (v: { email?: unknown; mobile?: unknown; revealed?: boolean } | undefined, key: "email" | "mobile") =>
+			v && v.revealed !== false && revealed(v[key]) ? (v[key] as string) : null;
+		return { email: use(p.email, "email"), mobile: use(p.mobile, "mobile") };
+	}
 }

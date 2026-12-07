@@ -3,7 +3,9 @@ import { redirect } from "@solidjs/web";
 import { eq, and, desc, asc, inArray, isNull, isNotNull, ilike, gt, gte, lte, notInArray, or, sql } from "drizzle-orm";
 import { getTableColumns } from "drizzle-orm";
 import { acceptanceImportNote, importQuoteDeliverables } from "~/lib/quote-import";
+import { ensureSavedSearches } from "~/lib/saved-searches";
 import { dateOrNull } from "./queries";
+import { UUID_RE } from "~/lib/uuid";
 import { getAuthedClient, getCurrentUser } from "./session";
 import { exchangeGithubCode, verifyGithubAuthState } from "./github-prs";
 import { supabaseService } from "./supabase";
@@ -27,6 +29,8 @@ import {
 	apiKeys,
 	outreachProspects,
 	sequenceTemplates,
+	savedSearches,
+	prospectTouches,
 	videos,
 	campaigns,
 	campaignCompanies,
@@ -2096,6 +2100,27 @@ export const getPersonQuery = query(async (id: string) => {
 	await requireAdmin();
 	return getPersonDossier(id);
 }, "admin-person");
+
+export const getSavedSearchesQuery = query(async () => {
+	"use server";
+	await requireAdmin();
+	await ensureSavedSearches();
+	return db.select().from(savedSearches).orderBy(savedSearches.name);
+}, "admin-saved-searches");
+
+/** Touch history for one prospect card (newest first, capped — the full list
+ *  is the audit record; the dialog shows the recent tail). */
+export const getProspectTouchesQuery = query(async (prospectId: string) => {
+	"use server";
+	await requireAdmin();
+	if (!UUID_RE.test(prospectId)) return [];
+	return db
+		.select()
+		.from(prospectTouches)
+		.where(eq(prospectTouches.prospectId, prospectId))
+		.orderBy(desc(prospectTouches.completedAt))
+		.limit(20);
+}, "admin-prospect-touches");
 
 const uniqueEmailError = (e: unknown) =>
 	e instanceof Error && "code" in e && (e as { code?: string }).code === "23505"
