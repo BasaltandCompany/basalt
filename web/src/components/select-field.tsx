@@ -1,5 +1,13 @@
-import { createMemo, createSignal, For, onCleanup, onSettled } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
+import {
+  Select,
+  SelectContent,
+  SelectHiddenSelect,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@basaltac/ui";
 
 export type SelectOption = { value: string; label: string };
 
@@ -17,38 +25,63 @@ export default function SelectField(props: {
   "aria-label"?: string;
 }) {
   const opts = createMemo(() => Array.isArray(props.options) ? props.options : props.options());
+  const labels = createMemo(() => new Map(opts().map((o) => [o.value, o.label])));
   const [selected, setSelected] = createSignal(props.value ?? "");
-  const current = () => props.onChange && props.value !== undefined ? props.value ?? "" : selected();
-  let selectEl: HTMLSelectElement;
+  createEffect(() => props.value ?? "", (value) => { setSelected(value); });
+  let triggerEl: HTMLButtonElement;
   let form: HTMLFormElement | null = null;
   const reset = () => setSelected(props.value ?? "");
   onSettled(() => {
     if (typeof window === "undefined") return;
-    form = selectEl.form;
+    form = triggerEl.form;
     form?.addEventListener("reset", reset);
   });
   onCleanup(() => form?.removeEventListener("reset", reset));
+  let open = false;
 
   return (
-    <select
-      ref={(el) => { selectEl = el; }}
-      id={props.id}
+    <Select
+      options={opts().map((o) => o.value)}
+      // Local selection survives a fixed initial value and temporarily missing options.
+      value={selected()}
+      defaultValue={props.value ?? undefined}
+      onChange={(v) => {
+        if (v == null && opts().length === 0) return;
+        setSelected(v ?? "");
+        props.onChange?.(v ?? "");
+      }}
+      placeholder={props.placeholder ?? "Select…"}
+      itemComponent={(p) => (
+        <SelectItem item={p.item}>{labels().get(p.item.rawValue) ?? p.item.rawValue}</SelectItem>
+      )}
       name={props.name}
-      aria-label={props["aria-label"]}
       required={props.required}
       disabled={props.disabled}
-      class={`w-full h-10 px-3 text-sm ${props.class ?? ""}`}
-      style={props.style}
-      value={opts().some((o) => o.value === current()) ? current() : ""}
-      onChange={(e) => {
-        const value = e.currentTarget.value;
-        setSelected(value);
-        props.onChange?.(value);
+      onOpenChange={(openNow) => {
+        // WebKit can scroll to the portaled listbox before the popper positions it.
+        if (openNow && typeof window !== "undefined") {
+          const x = window.scrollX;
+          const y = window.scrollY;
+          requestAnimationFrame(() => {
+            if (open && window.scrollY !== y) window.scrollTo(x, y);
+          });
+        }
+        open = openNow;
       }}
+      class="w-full"
     >
-      {/* defaultSelected, not selected: form.reset() must restore the initial choice. */}
-      {!opts().some((o) => o.value === "") && <option value="" disabled ref={(el) => { el.defaultSelected = !props.value; }}>{props.placeholder ?? "Select…"}</option>}
-      <For each={opts()}>{(o) => <option value={o.value} ref={(el) => { el.defaultSelected = o.value === (props.value ?? ""); }}>{o.label}</option>}</For>
-    </select>
+      <Show when={props.name}>
+        <SelectHiddenSelect />
+      </Show>
+      <SelectTrigger ref={(el) => { triggerEl = el; }} id={props.id} class={props.class} style={props.style} aria-label={props["aria-label"]}>
+        <SelectValue>
+          {(state) => {
+            const v = state.selectedOption() as string;
+            return labels().get(v) ?? v;
+          }}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent />
+    </Select>
   );
 }

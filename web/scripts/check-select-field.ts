@@ -27,9 +27,12 @@ try {
       await expect(page.locator("#gallery-hydrated")).toHaveText("ready");
       const form = page.locator("#gallery-select-field-form");
       const select = form.locator("select[name=choice]");
-      await expect(form.locator("#gallery_choice")).toHaveCount(1);
-      if (await form.locator("label").evaluate((el: HTMLLabelElement) => el.control?.id) !== "gallery_choice") throw new Error("Label targets the wrong control");
-      await select.selectOption("Writing");
+      const trigger = form.locator("button#gallery_choice");
+      await expect(trigger).toHaveCount(1);
+      if (await form.locator("label").evaluate((el: HTMLLabelElement) => el.control?.tagName) !== "BUTTON") throw new Error("Label does not target the visible trigger");
+      await trigger.click();
+      await page.locator('li[role="option"][data-key="Writing"]').click();
+      await expect(trigger).toContainText("Writing");
       await expect(select).toHaveValue("Writing");
       await form.getByRole("button", { name: "Submit selection" }).click();
       await expect(page.locator("#gallery-select-field-result")).toHaveText("Writing");
@@ -38,12 +41,14 @@ try {
 
       const late = page.locator("#gallery-late-select-form");
       const lateSelect = late.locator("select[name=late_choice]");
+      const lateTrigger = late.locator('button[aria-haspopup="listbox"]');
       await expect(lateSelect).toHaveValue("");
       if (await lateSelect.evaluate((el: HTMLSelectElement) => el.checkValidity())) throw new Error("Empty required choice was valid");
       await late.getByRole("button", { name: "Load choices" }).click();
       await expect(lateSelect).toHaveValue("Writing");
       if (!(await lateSelect.evaluate((el: HTMLSelectElement) => el.checkValidity()))) throw new Error("Loaded required choice was invalid");
-      await lateSelect.selectOption("Landing");
+      await lateTrigger.click();
+      await page.locator('li[role="option"][data-key="Landing"]').click();
       await late.getByRole("button", { name: "Unload choices" }).click();
       await late.getByRole("button", { name: "Load choices" }).click();
       await expect(lateSelect).toHaveValue("Landing");
@@ -53,8 +58,9 @@ try {
       await late.getByRole("button", { name: "Load choices" }).click();
       await expect(lateSelect).toHaveValue("Writing");
 
-      const controlled = page.getByRole("combobox", { name: "Controlled selection" });
-      await controlled.selectOption("Writing");
+      const controlled = page.getByRole("button", { name: "Controlled selection" });
+      await controlled.click();
+      await page.locator('li[role="option"][data-key="Writing"]').click();
       await expect(page.locator("#gallery-controlled-result")).toHaveText("Writing");
       console.log(`SelectField ${name}: OK`);
     } finally {
