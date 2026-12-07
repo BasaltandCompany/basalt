@@ -35,6 +35,14 @@ export default function SelectField(props: {
     if (typeof window === "undefined") return;
     form = triggerEl.form;
     form?.addEventListener("reset", reset);
+    // Kobalte's HiddenSelectBase gives its focus-marshalling <input type=text>
+    // `required` but never a value, so native validation always fails with
+    // "Please fill out this field." even after choosing. The real hidden
+    // <select required> keeps the constraint. ponytail: drop when Kobalte fixes
+    // hidden-select-base (still broken in 2.1.0).
+    triggerEl.parentElement
+      ?.querySelector<HTMLInputElement>('div[aria-hidden="true"] > input[type="text"][required]')
+      ?.removeAttribute("required");
   });
   onCleanup(() => form?.removeEventListener("reset", reset));
   let open = false;

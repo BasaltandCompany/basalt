@@ -53,6 +53,9 @@ try {
       await late.getByRole("button", { name: "Unload choices" }).click();
       await late.getByRole("button", { name: "Load choices" }).click();
       await expect(lateSelect).toHaveValue("Landing");
+      // Kobalte's hidden autofill <input type=text required> must not leave the
+      // whole form invalid after a choice (native "Please fill out this field.").
+      if (!(await late.evaluate((el: HTMLFormElement) => el.checkValidity()))) throw new Error("Required form still invalid after choice");
       await late.evaluate((el: HTMLFormElement) => el.reset());
       await expect(lateSelect).toHaveValue("Writing");
       await late.getByRole("button", { name: "Unload choices" }).click();
