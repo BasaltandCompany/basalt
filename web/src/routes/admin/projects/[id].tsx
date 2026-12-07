@@ -211,9 +211,9 @@ export default function ProjectDetail() {
 								<div style={{ display: "flex", gap: "8px", "align-items": "center", "flex-shrink": 0, "padding-top": "6px" }}>
 									<SelectField
 										aria-label="Project status"
-										value={p().status}
+										value={poolRow<Project>("project", p().id)?.status ?? p().status}
 										options={PROJECT_STATUS_OPTIONS.map((s) => ({ value: s, label: s }))}
-										onChange={(s) => handleStatus(p().id, p().status, s)}
+										onChange={(s) => handleStatus(p().id, poolRow<Project>("project", p().id)?.status ?? p().status, s)}
 										style={{ "font-size": "13px" }}
 									/>
 									<CreateDialog
@@ -233,6 +233,7 @@ export default function ProjectDetail() {
 								patch[col] = coerce(v);
 							};
 							setIf("name", "name", (v) => v);
+							setIf("status", "status", (v) => v);
 							setIf("hourly_rate", "hourlyRate", Number);
 							setIf("fixed_price", "fixedPrice", (v) => (v === "" ? null : Number(v)));
 							setIf("monthly_cap_hours", "monthlyCapHours", (v) => (v === "" ? null : Number(v)));
@@ -246,7 +247,7 @@ export default function ProjectDetail() {
 							return { success: "Saved." };
 						}}
 									>
-										<EditProjectForm p={p()} companies={companies() ?? []} />
+										<EditProjectForm p={poolRow<Project>("project", p().id) ?? p()} companies={companies() ?? []} />
 									</CreateDialog>
 								</div>
 							</div>
