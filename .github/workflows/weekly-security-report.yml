@@ -102,6 +102,7 @@ jobs:
           DASHBOARD_PUBLIC_URL: ${{ secrets.DASHBOARD_PUBLIC_URL }}
           GH_APP_TOKENS_FILE: /tmp/gh-tokens.json # pre-minted read-only tokens (key stays in the mint step)
           CLIENTS: ${{ inputs.clients }}
+          NOTIFY_MEMBERS: ${{ inputs.notify_members }}
         run: |
           set -uo pipefail
           npm install --global @opencode/cli
@@ -147,7 +148,7 @@ jobs:
 
             # email the client's portal members that their review is ready (Resend, via the dashboard)
             company_id=$(jq -r --arg s "$slug" '.clients[] | select(.slug==$s) | .basaltCompanyId // empty' /tmp/targets.json)
-            if [ -n "$company_id" ]; then
+            if [ -n "$company_id" ] && [ "${NOTIFY_MEMBERS:-true}" = "true" ]; then
               curl -sf --max-time 60 -X POST -H "x-cron-secret: $CRON_SECRET" -H "content-type: application/json" \
                 -d "{\"company_id\":\"$company_id\",\"week_of\":\"$date\"}" \
                 "$DASHBOARD_PUBLIC_URL/api/security/notify" \
