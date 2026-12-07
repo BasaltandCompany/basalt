@@ -1,7 +1,8 @@
 // #/ui — the component gallery. Every library component renders here at
 // least once; smoke.tsx asserts on this page's DOM. Same hash-view mechanism
 // as #footage.
-import { createSignal } from "solid-js"
+import { createSignal, onSettled } from "solid-js"
+import SelectField from "./components/select-field"
 import { For } from "solid-js"
 
 import { Button } from "@basaltac/ui"
@@ -39,24 +40,61 @@ function Section(props: { title: string; children: any }) {
 // Select inside a real <form>: the HiddenSelect must feed new FormData(form)
 // or dialogs built on it break invisibly. smoke.tsx submits this form.
 function SelectForm() {
+  const [submitted, setSubmitted] = createSignal("")
+  const [choicesLoaded, setChoicesLoaded] = createSignal(false)
+  const [controlled, setControlled] = createSignal("Landing")
+  const [hydrated, setHydrated] = createSignal(false)
+  onSettled(() => { if (typeof window !== "undefined") setHydrated(true) })
   return (
-    <form
-      id="gallery-select-form"
-      onSubmit={(e) => e.preventDefault()}
-      class="max-w-xs space-y-2"
-    >
-      <Select
-        options={["Landing", "Writing", "Careers"]}
-        placeholder="Pick a page…"
-        itemComponent={(p) => <SelectItem item={p.item}>{p.item.rawValue}</SelectItem>}
+    <>
+      <output id="gallery-hydrated" hidden>{hydrated() ? "ready" : ""}</output>
+      <form
+        id="gallery-select-form"
+        onSubmit={(e) => e.preventDefault()}
+        class="max-w-xs space-y-2"
       >
-        <SelectHiddenSelect />
-        <SelectTrigger>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent />
-      </Select>
-    </form>
+        <Select
+          options={["Landing", "Writing", "Careers"]}
+          placeholder="Pick a page…"
+          itemComponent={(p) => <SelectItem item={p.item}>{p.item.rawValue}</SelectItem>}
+        >
+          <SelectHiddenSelect />
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent />
+        </Select>
+      </form>
+      <form
+        id="gallery-select-field-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          setSubmitted(String(new FormData(e.currentTarget).get("choice")))
+        }}
+        class="max-w-xs space-y-2"
+      >
+        <label for="gallery_choice">Page</label>
+        <SelectField id="gallery_choice" name="choice" value="Landing" options={[
+          { value: "Landing", label: "Landing" },
+          { value: "Writing", label: "Writing" },
+          { value: "Careers", label: "Careers" },
+        ]} />
+        <button type="submit">Submit selection</button>
+        <output id="gallery-select-field-result">{submitted()}</output>
+      </form>
+      <form id="gallery-late-select-form">
+        <SelectField name="late_choice" required value="Writing" options={() => choicesLoaded() ? [
+          { value: "Landing", label: "Landing" },
+          { value: "Writing", label: "Writing" },
+        ] : []} />
+        <button type="button" onClick={() => setChoicesLoaded(!choicesLoaded())}>{choicesLoaded() ? "Unload choices" : "Load choices"}</button>
+      </form>
+      <SelectField aria-label="Controlled selection" value={controlled()} onChange={setControlled} options={[
+        { value: "Landing", label: "Landing" },
+        { value: "Writing", label: "Writing" },
+      ]} />
+      <output id="gallery-controlled-result">{controlled()}</output>
+    </>
   )
 }
 
