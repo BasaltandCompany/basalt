@@ -40,9 +40,9 @@ export default function SelectField(props: {
     // "Please fill out this field." even after choosing. The real hidden
     // <select required> keeps the constraint. ponytail: drop when Kobalte fixes
     // hidden-select-base (still broken in 2.1.0).
-    triggerEl.parentElement
-      ?.querySelector<HTMLInputElement>('div[aria-hidden="true"] > input[type="text"][required]')
-      ?.removeAttribute("required");
+    const hiddenInput = triggerEl.parentElement?.querySelector<HTMLInputElement>("div[aria-hidden=\"true\"] > input[type=\"text\"][required]");
+    if (props.required && !hiddenInput) console.warn("SelectField: Kobalte's hidden required input was not found; its DOM may have changed and the required-strip no-op'd.");
+    hiddenInput?.removeAttribute("required");
   });
   onCleanup(() => form?.removeEventListener("reset", reset));
   let open = false;

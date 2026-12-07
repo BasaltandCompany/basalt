@@ -45,6 +45,9 @@ try {
       const lateTrigger = late.locator('button[aria-haspopup="listbox"]');
       await expect(lateSelect).toHaveValue("");
       if (await lateSelect.evaluate((el: HTMLSelectElement) => el.checkValidity())) throw new Error("Empty required choice was valid");
+      // Required must stay in force: before any choice the whole form must be
+      // invalid, or the required-strip above would be a vacuous fix.
+      if (await late.evaluate((el: HTMLFormElement) => el.checkValidity())) throw new Error("Required form was valid before any choice");
       await late.getByRole("button", { name: "Load choices" }).click();
       await expect(lateSelect).toHaveValue("Writing");
       if (!(await lateSelect.evaluate((el: HTMLSelectElement) => el.checkValidity()))) throw new Error("Loaded required choice was invalid");
