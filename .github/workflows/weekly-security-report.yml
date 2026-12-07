@@ -31,6 +31,11 @@ on:
         description: "Comma-separated client slugs (empty = all) — for scoped test runs"
         required: false
         default: ""
+      notify_members:
+        description: "Email portal members when their report lands (set false for review-first runs)"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: write
