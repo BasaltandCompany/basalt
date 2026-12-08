@@ -4,7 +4,7 @@
 // token, the model key, and the job token. No basalt data, no app key.
 // Ported from BasaltandCompany/reviewer src/sandbox.ts (basalt db singleton).
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, eq, gte, inArray } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "~/db";
 import { reviewerReviews } from "~/db/schema";
 import { parseReviewJson } from "./parse";
@@ -140,27 +140,34 @@ export async function runDeepLane(deps: ReviewerDeps, payload: IssueCommentEvent
 		return;
 	}
 
-	// Redelivery dedupe: GitHub retries webhook deliveries, so one /review can
-	// arrive twice seconds apart. Without this, two lanes spawn two machines
-	// whose ledger rows UPSERT-COLLAPSE into one (same pr+sha+lane key) — the
-	// second machine's callback can never be claimed (401). An in-flight
-	// deep/audit job for this PR (spawned/processing, fresh enough to rule out
-	// a stuck sentinel) means skip quietly.
-	const inFlight = await db
-		.select({ createdAt: reviewerReviews.createdAt })
-		.from(reviewerReviews)
-		.where(
-			and(
-				eq(reviewerReviews.repo, repo),
-				eq(reviewerReviews.prNumber, prNumber),
-				inArray(reviewerReviews.status, ["spawned", "processing"]),
-				gte(reviewerReviews.createdAt, new Date(Date.now() - 30 * 60 * 1000)),
-			),
-		)
-		.limit(1);
-	if (inFlight.length) return; // a lane is already running for this PR
-
+	// Redelivery dedupe, ATOMIC: one /review often arrives twice seconds apart;
+	// naive check-then-spawn (TOCTOU) double-spawns machines whose ledger rows
+	// upsert-collapse into one row — the second machine's callback 401s
+	// forever. Instead, claim the (prGithubId, commitSha, lane) slot with the
+	// spawn row itself: onConflictDoUpdate takes over ONLY when the existing
+	// row is terminal or stale (>30 min — a stuck sentinel), so a concurrent
+	// second delivery loses the returning() check and skips. Lane-specific
+	// (deep rows can't collide with audit rows) and sha-specific (a new push
+	// after a review is a fresh slot).
 	const jobId = `${repo.replace("/", "-")}-${prNumber}-${Date.now()}`;
+	const [claim] = await db
+		.insert(reviewerReviews)
+		.values({
+			...base,
+			prGithubId: meta.id,
+			commitSha: meta.headSha,
+			status: "spawned",
+			sandboxTaskId: jobId,
+			requests: 0,
+		})
+		.onConflictDoUpdate({
+			target: [reviewerReviews.prGithubId, reviewerReviews.commitSha, reviewerReviews.lane],
+			set: { status: "spawned", sandboxTaskId: jobId, error: null, body: null, requests: 0, createdAt: new Date() },
+			where: sql`reviewer_reviews.status not in ('spawned', 'processing') or reviewer_reviews.created_at < now() - interval '30 minutes'`,
+			})
+		.returning({ sandboxTaskId: reviewerReviews.sandboxTaskId });
+	if (claim?.sandboxTaskId !== jobId) return; // in-flight elsewhere — skip quietly
+
 	const job = {
 		jobId,
 		repo,
@@ -197,10 +204,9 @@ export async function runDeepLane(deps: ReviewerDeps, payload: IssueCommentEvent
 	trackPending(jobId, { ...base, token, timer, chainFix: opts?.chainFix, meta });
 
 	try {
-		// Durable spawn record: the in-memory pending map dies with the
-		// auto-stop process, so the callback claims THIS row if it wakes a
-		// fresh process (claimSpawnedJob).
-		await recordReview({ ...base, prGithubId: meta.id, commitSha: meta.headSha, status: "spawned", sandboxTaskId: jobId, requests: 0 });
+		// The claim row above IS the durable spawn record (status "spawned",
+		// sandboxTaskId = jobId) — claimSpawnedJob finds it even after a
+		// restart of this auto-stop process.
 		await flySpawn(env, job, {
 			GITHUB_TOKEN: token, // short-lived installation token, this repo only
 			OPENCODE_API_KEY: env.opencodeApiKey,
