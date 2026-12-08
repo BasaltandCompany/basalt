@@ -37,15 +37,16 @@ describe("headChangedOnEdit", () => {
 	});
 });
 
-describe("mirrorEligibleFor (external authors can't move deliverables)", () => {
-	test("bot authors eligible; unknown authors rejected", () => {
-		expect(mirrorEligibleFor("basalt-company[bot]", "aspectrr")).toBe(true);
-		expect(mirrorEligibleFor("github-actions[bot]", "aspectrr")).toBe(true);
-		expect(mirrorEligibleFor("aspectrr", "aspectrr")).toBe(true);
-		expect(mirrorEligibleFor("some-client-dev", "aspectrr")).toBe(false);
-		expect(mirrorEligibleFor("ASPECTRR", "aspectrr")).toBe(true); // case-insensitive
-		expect(mirrorEligibleFor(undefined, "aspectrr")).toBe(false);
-		expect(mirrorEligibleFor("collin", "")).toBe(false); // empty allowlist = bots only
+describe("mirrorEligibleFor (exact allowlist — third-party bots excluded)", () => {
+	test("configured logins eligible; generic bots and strangers rejected", () => {
+		const logins = "basalt-company, basalt-company-pr-reviewer, aspectrr";
+		expect(mirrorEligibleFor("basalt-company[bot]", logins)).toBe(true);
+		expect(mirrorEligibleFor("aspectrr", logins)).toBe(true);
+		expect(mirrorEligibleFor("ASPECTRR", logins)).toBe(true); // case-insensitive
+		expect(mirrorEligibleFor("dependabot[bot]", logins)).toBe(false);
+		expect(mirrorEligibleFor("some-client-dev", logins)).toBe(false);
+		expect(mirrorEligibleFor(undefined, logins)).toBe(false);
+		expect(mirrorEligibleFor("collin", "")).toBe(false); // empty list = nobody
 	});
 });
 

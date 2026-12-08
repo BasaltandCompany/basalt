@@ -21,18 +21,25 @@ export function headChangedOnEdit(payload: unknown): boolean {
 export function claimEvent(store: Map<string, number>, key: string, now: number, ttlMs = 60_000): boolean {
 	const prev = store.get(key);
 	if (prev !== undefined && now - prev < ttlMs) return false;
+	// Capacity guard: a >500-key burst inside the TTL must not grow unbounded —
+	// evict the oldest claim (insertion order) before recording a new one.
+	if (store.size >= 1000) {
+		const oldest = store.keys().next().value;
+		if (oldest !== undefined) store.delete(oldest);
+	}
 	store.set(key, now);
 	if (store.size > 500) for (const [k, t] of store) if (now - t >= ttlMs) store.delete(k);
 	return true;
 }
 
-/** Only bot-authored PRs and a small human allowlist may move deliverable/issue
- *  state. DEL-n/ISS-n keys are guessable and branch/body text is
- *  attacker-controllable, so an external PR author on a client repo must never
- *  be able to flip another tenant's deliverable. */
-export function mirrorEligibleFor(authorLogin: string | undefined, allowlist: string): boolean {
+/** Deliverable/issue mirror eligibility: EXACT login match against the
+ *  configured list (rename-proof bot logins + human allowlist), with an
+ *  optional [bot] suffix normalized on both sides — GitHub appends [bot] to
+ *  app identities. No generic [bot]-suffix trust: third-party bots a client
+ *  installs (dependabot) must not move state keyed on guessable DEL-n/ISS-n. */
+export function mirrorEligibleFor(authorLogin: string | undefined, mirrorLogins: string): boolean {
 	if (!authorLogin) return false;
-	if (authorLogin.endsWith("[bot]")) return true;
-	const allowed = allowlist.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-	return allowed.includes(authorLogin.toLowerCase());
+	const norm = (s: string) => s.trim().toLowerCase().replace(/\[bot\]$/, "");
+	const allowed = mirrorLogins.split(",").map(norm).filter(Boolean);
+	return allowed.includes(norm(authorLogin));
 }

@@ -49,12 +49,13 @@ export const POST = async (event: APIEvent) => {
 	// hit this endpoint, so the same logical event can arrive twice within
 	// seconds and would run the lanes (sandbox spawns, comments) twice.
 	const dedupeKey = (() => {
-		const p = payload as { comment?: { id?: number }; pull_request?: { id?: number; head?: { sha?: string } }; check_suite?: { head_sha?: string }; installation?: { id?: number }; action?: string };
+		const p = payload as { comment?: { id?: number }; pull_request?: { id?: number; head?: { sha?: string }; updated_at?: string }; check_suite?: { id?: number; head_sha?: string }; installation?: { id?: number }; action?: string };
 		if (eventName === "issue_comment") return `ic:${p.comment?.id}`;
-		// Head SHA (pull_request) and action (check_suite) in the key so a NEW
-		// force-push or a fast run's `completed` event is never swallowed as a dup.
-		if (eventName === "pull_request") return `pr:${p.pull_request?.id}:${p.action}:${p.pull_request?.head?.sha ?? ""}`;
-		if (eventName === "check_suite") return `cs:${p.check_suite?.head_sha}:${p.action}`;
+		// Identity discriminators: head SHA (pull_request — a new force-push is
+		// never a dup), updated_at (two distinct `edited` events differ),
+		// check_suite ID + action (re-runs on the same sha are distinct events).
+		if (eventName === "pull_request") return `pr:${p.pull_request?.id}:${p.action}:${p.pull_request?.head?.sha ?? ""}${p.action === "edited" ? `:${p.pull_request?.updated_at ?? ""}` : ""}`;
+		if (eventName === "check_suite") return `cs:${p.check_suite?.id ?? p.check_suite?.head_sha}:${p.action}`;
 		if (eventName === "installation") return `in:${p.installation?.id}:${p.action}`;
 		return null;
 	})();
@@ -88,7 +89,10 @@ export const POST = async (event: APIEvent) => {
 		// deliverable state (cross-tenant). (This app is the single webhook now.)
 		// Explicit shape adaptation (no casts) so the compiler guards the handoff.
 		const MIRROR_ACTIONS = ["opened", "reopened", "synchronize", "closed", "edited"];
-		if (MIRROR_ACTIONS.includes(p.action) && mirrorEligibleFor(p.pull_request.user?.login, process.env.REVIEWER_MIRROR_LOGINS ?? "aspectrr")) {
+		// Eligibility = the rename-proof bot logins (REVIEWER_BOT_LOGIN) plus the
+		// human allowlist (REVIEWER_MIRROR_LOGINS) — exact-match, so third-party
+		// bots a client installs (dependabot) can never move deliverable state.
+		if (MIRROR_ACTIONS.includes(p.action) && mirrorEligibleFor(p.pull_request.user?.login, `${d.env.botLogin},${process.env.REVIEWER_MIRROR_LOGINS ?? ""}`)) {
 			// Awaited so a failure surfaces as a non-2xx and GitHub retries —
 			// otherwise the mirror silently misses an update forever.
 			try {
