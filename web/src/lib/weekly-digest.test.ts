@@ -15,16 +15,21 @@ const item = (over: Partial<DigestItem> = {}): DigestItem => ({
 
 describe("digestDue", () => {
 	test("fires Mondays from 8:00 AM New York — 13:00 UTC in EST", () => {
-		expect(digestDue(new Date("2026-12-07T12:59:00Z"))).toBe(false); // 7:59 EST
-		expect(digestDue(new Date("2026-12-07T13:00:00Z"))).toBe(true); // 8:00 EST
-		expect(digestDue(new Date("2026-12-07T22:00:00Z"))).toBe(true);
+		expect(digestDue(new Date("2026-12-07T12:59:00Z"))).toBe(false); // Mon 7:59 EST
+		expect(digestDue(new Date("2026-12-07T13:00:00Z"))).toBe(true); // Mon 8:00 EST
+		expect(digestDue(new Date("2026-12-07T05:00:00Z"))).toBe(false); // Mon midnight ET — h24 quirk guard
 	});
 	test("DST-correct: 12:00 UTC is 8:00 AM in EDT", () => {
 		expect(digestDue(new Date("2026-10-26T11:59:00Z"))).toBe(false);
 		expect(digestDue(new Date("2026-10-26T12:00:00Z"))).toBe(true);
 	});
-	test("quiet outside Mondays", () => {
-		expect(digestDue(new Date("2026-12-08T15:00:00Z"))).toBe(false);
+	test("catch-up: Tue/Wed mornings also fire (missed Monday), Thu does not", () => {
+		expect(digestDue(new Date("2026-12-08T13:00:00Z"))).toBe(true); // Tue 8:00 EST
+		expect(digestDue(new Date("2026-12-09T14:30:00Z"))).toBe(true); // Wed 9:30 EST
+		expect(digestDue(new Date("2026-12-10T13:00:00Z"))).toBe(false); // Thu 8:00 EST — week skipped
+		expect(digestDue(new Date("2026-12-08T12:00:00Z"))).toBe(false); // Tue 7:00 EST
+	});
+	test("quiet on weekends", () => {
 		expect(digestDue(new Date("2026-12-06T15:00:00Z"))).toBe(false);
 	});
 });

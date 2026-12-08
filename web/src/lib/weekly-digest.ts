@@ -28,9 +28,13 @@ export type DigestItem = {
 };
 
 export function digestDue(now = new Date()): boolean {
-	const parts = new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short", hour: "numeric", hour12: false }).formatToParts(now);
+	// hourCycle h23 — hour12:false maps to the h24 cycle on some ICU builds,
+	// which emits "24" at midnight and would fire the digest 8h early
+	const parts = new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short", hour: "numeric", hourCycle: "h23" }).formatToParts(now);
 	const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-	return get("weekday") === "Mon" && Number(get("hour")) >= 8;
+	// Mon–Wed from 8 AM ET: a missed Monday (deploy, outage) catches up the
+	// next two mornings; the claims keep each week to exactly one run
+	return ["Mon", "Tue", "Wed"].includes(get("weekday")) && Number(get("hour")) >= 8;
 }
 
 const fmt = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -129,29 +133,33 @@ export async function runWeeklyDigests(now = new Date()): Promise<number> {
 		const [company] = await db.select({ name: companies.name }).from(companies).where(eq(companies.id, companyId)).limit(1);
 		const name = company?.name ?? "your";
 
-		// portal mirror — one updates-strip row per touched project; the
-		// (projectId, title) pair is the run-once claim for the mirror
-		const byProject = new Map<string, DigestItem[]>();
-		for (const i of items) byProject.set(i.projectId, [...(byProject.get(i.projectId) ?? []), i]);
-		for (const [projectId, projectItems] of byProject) {
-			const mirrorTitle = `Weekly digest — ${label}`;
-			const claim = await db
-				.select({ id: projectUpdates.id })
-				.from(projectUpdates)
-				.where(and(eq(projectUpdates.projectId, projectId), eq(projectUpdates.title, mirrorTitle)))
-				.limit(1);
-			if (!claim.length) {
-				const body = projectUpdateBody(projectItems);
-				if (body) await db.insert(projectUpdates).values({ projectId, title: mirrorTitle, body });
-			}
-		}
-
-		// review-first email draft — exact subject is the run-once claim
 		const subject = `Weekly project update — ${name} (week of ${label})`;
+		// review-first email draft — exact subject is the run-once claim
 		const claim = await db.select({ id: emailOutbox.id }).from(emailOutbox).where(eq(emailOutbox.subject, subject)).limit(1);
 		if (claim.length) continue;
 		const body = composeDigest(name, items, since, now);
 		if (!body) continue;
+
+		// portal mirror — one updates-strip row per touched project, inserted
+		// only in the pass that creates the draft. A deleted mirror row stays
+		// deleted: later ticks skip the company on the subject claim, so
+		// nothing re-inserts it. (Deleting the DRAFT itself re-opens the whole
+		// pass for this week — the known edge.)
+		const byProject = new Map<string, DigestItem[]>();
+		for (const i of items) byProject.set(i.projectId, [...(byProject.get(i.projectId) ?? []), i]);
+		for (const [projectId, projectItems] of byProject) {
+			const mirrorTitle = `Weekly digest — ${label}`;
+			const mirrorClaim = await db
+				.select({ id: projectUpdates.id })
+				.from(projectUpdates)
+				.where(and(eq(projectUpdates.projectId, projectId), eq(projectUpdates.title, mirrorTitle)))
+				.limit(1);
+			if (!mirrorClaim.length) {
+				const mirrorBody = projectUpdateBody(projectItems);
+				if (mirrorBody) await db.insert(projectUpdates).values({ projectId, title: mirrorTitle, body: mirrorBody });
+			}
+		}
+
 		await db.insert(emailOutbox).values({
 			toEmail: stakeholders.join(", "),
 			bccEmail: DIGEST_BCC_EMAIL,
