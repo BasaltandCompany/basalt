@@ -29,10 +29,14 @@ RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent
 RUN mkdir -p /sandbox/pi-config
 COPY pi-config/models.json /sandbox/pi-config/models.json
 COPY runner.ts /sandbox/runner.ts
+COPY entrypoint.sh /sandbox/entrypoint.sh
+RUN chmod +x /sandbox/entrypoint.sh && apt-get update \
+	&& apt-get install -y --no-install-recommends iptables \
+	&& rm -rf /var/lib/apt/lists/*
 
-# Run as non-root — untrusted code gets no write access to system paths.
+# Entry as root ONLY to install the egress firewall (entrypoint.sh drops to
+# `runner` after iptables rules are applied) — untrusted code never runs as root.
 RUN useradd -m runner && chown -R runner:runner /sandbox
-USER runner
 WORKDIR /sandbox
 
-ENTRYPOINT ["bun", "/sandbox/runner.ts"]
+ENTRYPOINT ["/bin/bash", "/sandbox/entrypoint.sh"]
