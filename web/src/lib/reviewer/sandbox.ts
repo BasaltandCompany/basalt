@@ -76,7 +76,8 @@ export async function flySpawn(env: ReviewerDeps["env"], job: Record<string, unk
 			config: {
 				image: env.sandboxImage,
 				env: { JOB_JSON: JSON.stringify(job), ...machineEnv },
-				guest: { cpus: 2, memory_mb: 2048 },
+				// cpu_kind is REQUIRED by the machines.dev API (omission → 400)
+				guest: { cpu_kind: "shared", cpus: 2, memory_mb: 2048 },
 				auto_destroy: true,
 			},
 		}),
