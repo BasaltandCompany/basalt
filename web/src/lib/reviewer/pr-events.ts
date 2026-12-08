@@ -13,3 +13,15 @@ export function headChangedOnEdit(payload: unknown): boolean {
 	const c = (payload as { changes?: { head_sha?: unknown } }).changes;
 	return !!c && typeof c === "object" && "head_sha" in c;
 }
+
+/** Idempotency against double-delivery: the GitHub App's hook AND the org-level
+ *  webhook both hit this endpoint, so every event arrives twice and the lanes
+ *  (spawned sandboxes, comments) would run twice. Returns false when the same
+ *  logical event was already claimed within the TTL window. */
+export function claimEvent(store: Map<string, number>, key: string, now: number, ttlMs = 60_000): boolean {
+	const prev = store.get(key);
+	if (prev !== undefined && now - prev < ttlMs) return false;
+	store.set(key, now);
+	if (store.size > 500) for (const [k, t] of store) if (now - t >= ttlMs) store.delete(k);
+	return true;
+}

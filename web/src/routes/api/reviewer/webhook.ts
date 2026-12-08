@@ -6,7 +6,7 @@ import { deleteInstallation, findInstallationIdByOwner, upsertInstallation } fro
 import { runFastLane } from "~/lib/reviewer/review";
 import { isBotMention, runAskLane } from "~/lib/reviewer/ask";
 import { runAuditLane } from "~/lib/reviewer/audit";
-import { prLanesRun, headChangedOnEdit } from "~/lib/reviewer/pr-events";
+import { claimEvent, prLanesRun, headChangedOnEdit } from "~/lib/reviewer/pr-events";
 import { markStopped1h, maybeFixConflict, runFixLane } from "~/lib/reviewer/steward";
 import { runDeepLane, stopFixFor } from "~/lib/reviewer/sandbox";
 import { getAuthedClient } from "~/lib/session";
@@ -19,6 +19,8 @@ import { getAuthedClient } from "~/lib/session";
 function json(body: unknown, status = 200) {
 	return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
+
+const dedupeStore = new Map<string, number>();
 
 export const POST = async (event: APIEvent) => {
 	const d = (() => {
@@ -42,6 +44,21 @@ export const POST = async (event: APIEvent) => {
 		return json({ error: "Bad JSON" }, 400);
 	}
 	const eventName = event.request.headers.get("x-github-event");
+
+	// Double-delivery guard: the app's hook and the org-level webhook both
+	// hit this endpoint, so the same logical event can arrive twice within
+	// seconds and would run the lanes (sandbox spawns, comments) twice.
+	const dedupeKey = (() => {
+		const p = payload as { comment?: { id?: number }; pull_request?: { id?: number }; check_suite?: { head_sha?: string }; installation?: { id?: number }; action?: string };
+		if (eventName === "issue_comment") return `ic:${p.comment?.id}`;
+		if (eventName === "pull_request") return `pr:${p.pull_request?.id}:${p.action}`;
+		if (eventName === "check_suite") return `cs:${p.check_suite?.head_sha}`;
+		if (eventName === "installation") return `in:${p.installation?.id}:${p.action}`;
+		return null;
+	})();
+	if (dedupeKey && !claimEvent(dedupeStore, dedupeKey, Date.now())) {
+		return json({ ok: true, deduped: true });
+	}
 
 	if (eventName === "installation") {
 		const p = payload as InstallationEvent;
@@ -132,7 +149,7 @@ export const POST = async (event: APIEvent) => {
 					if (stop) {
 						const stopped = stopFixFor(repo, prNumber);
 						markStopped1h(repo, prNumber);
-						if (stopped) await d.gh.comment(repo, prNumber, "🪨 Basalt steward stepping back — the in-flight fix will not push.", token);
+						if (stopped) await d.gh.comment(repo, prNumber, "Basalt steward stepping back — the in-flight fix will not push.", token);
 						return;
 					}
 					await runFixLane(d, { installationId, repo, prNumber, trigger: "manual", instruction });

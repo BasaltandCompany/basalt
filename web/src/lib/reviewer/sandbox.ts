@@ -156,7 +156,7 @@ export async function runDeepLane(deps: ReviewerDeps, payload: IssueCommentEvent
 		dropPending(jobId);
 		void (async () => {
 			try {
-				await gh.comment(repo, prNumber, "🪨 Deep review timed out. Try `/review` again — if it recurs, the diff may be too heavy for the sandbox.", p.token);
+				await gh.comment(repo, prNumber, "Deep review timed out. Try `/review` again — if it recurs, the diff may be too heavy for the sandbox.", p.token);
 			} catch {
 				// best effort
 			}
@@ -167,7 +167,7 @@ export async function runDeepLane(deps: ReviewerDeps, payload: IssueCommentEvent
 	// "Starting a deep review" — the sandbox takes a minute to spin up; don't
 	// leave the command author wondering whether the command was seen.
 	try {
-		await gh.comment(repo, prNumber, "🪨 Starting a deep review — results post here in a few minutes.", token);
+		await gh.comment(repo, prNumber, "Starting a deep review — results post here in a few minutes.", token);
 	} catch {
 		// best effort; the review will still post when the sandbox reports back
 	}
@@ -190,7 +190,7 @@ export async function runDeepLane(deps: ReviewerDeps, payload: IssueCommentEvent
 	} catch (err) {
 		dropPending(jobId);
 		try {
-			await gh.comment(repo, prNumber, "🪨 Deep review failed to start (sandbox spawn error).", token);
+			await gh.comment(repo, prNumber, "Deep review failed to start (sandbox spawn error).", token);
 		} catch {
 			// ledger below still records
 		}

@@ -1,6 +1,6 @@
 // pull_request routing decisions — pure, no DB, no network.
 import { describe, expect, test } from "bun:test";
-import { headChangedOnEdit, prLanesRun } from "./pr-events";
+import { claimEvent, headChangedOnEdit, prLanesRun } from "./pr-events";
 
 describe("prLanesRun (PR #266 force-push lesson)", () => {
 	test("regular triggers unchanged", () => {
@@ -34,5 +34,22 @@ describe("headChangedOnEdit", () => {
 		expect(headChangedOnEdit(null)).toBe(false);
 		expect(headChangedOnEdit(undefined)).toBe(false);
 		expect(headChangedOnEdit("junk")).toBe(false);
+	});
+});
+
+describe("claimEvent (double-delivery idempotency)", () => {
+	test("claims a fresh event, rejects an immediate repeat, re-claims after TTL", () => {
+		const store = new Map<string, number>();
+		expect(claimEvent(store, "pr:1:opened", 1_000)).toBe(true);
+		expect(claimEvent(store, "pr:1:opened", 2_000)).toBe(false); // within TTL
+		expect(claimEvent(store, "pr:1:opened", 61_000)).toBe(true); // TTL expired
+	});
+
+	test("tracks different keys independently and sweeps expired entries", () => {
+		const store = new Map<string, number>();
+		for (let i = 0; i < 600; i++) claimEvent(store, `key-${i}`, 0);
+		expect(store.size).toBe(600); // sweep only at claim time; nothing expired yet
+		expect(claimEvent(store, "fresh", 61_000)).toBe(true); // sweep: 600 entries expired, dropped
+		expect(store.size).toBe(1);
 	});
 });
