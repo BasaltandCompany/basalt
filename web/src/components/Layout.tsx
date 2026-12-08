@@ -121,6 +121,8 @@ const Layout: ParentComponent<{ user?: { id?: string; email?: string } | null }>
 				</button>
 				<div class="sidebar-logo-text"><Brand suffix="Portal" /></div>
 			</div>
+			{/* dim click-away that closes the mobile drawer (tapping outside) */}
+			<div class="sidebar-backdrop" aria-hidden="true" onClick={() => setMobile(false)} />
 			<aside class="sidebar">
 				<button
 					type="button"

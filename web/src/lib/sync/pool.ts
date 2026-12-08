@@ -59,7 +59,7 @@ export function poolRow<T = PoolRow>(kind: string, id: string): T | undefined {
 export function ingestKind(kind: string, rows: PoolRow[] | undefined | null, opts: { reconcile?: boolean } = {}): void {
 	if (!rows) return;
 	if (!poolSeeded(kind)) {
-		writePool((draft) => {
+		setPool((draft) => {
 			const map: Record<string, PoolRow> = {};
 			for (const row of rows) map[String(row.id)] = row;
 			draft[kind] = map;
@@ -87,7 +87,7 @@ export function mergeIntoPool(kind: string, rows: PoolRow[], resync: boolean): v
 		for (const field of decision.fields) writes.push({ id, field, value: row[field] });
 	}
 	const drop = resync ? removedIds(Object.keys(pool[kind] ?? {}), rows.map((r) => String(r.id)), guardedRowIds(overlay, kind, now)) : [];
-	writePool((draft) => {
+	setPool((draft) => {
 		const map = draft[kind];
 		if (!map) return;
 		for (const w of writes) {

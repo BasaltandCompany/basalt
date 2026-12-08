@@ -83,12 +83,16 @@ export default function Issues() {
 		const pf = projectFilter();
 		if (pf === "none") rows = rows.filter((i) => !i.projectId);
 		else if (pf) rows = rows.filter((i) => i.projectId === pf);
-		// Linear-style views. The signed-in human is the users row with kind=human
-		// (issues.assignee stores that name); "created" matches the auth email we
-		// stamp into issues.createdBy.
+		// Linear-style views.
+		// "Created" matches the auth email stamped into issues.createdBy.
+		// "Assigned" is keyed off the users table because issues.assignee stores a
+		// NAME and users has no email link to auth. Solo-shop identity convention
+		// (same one createIssueCommentAction uses for comment authors): the human
+		// is the kind="human" row. If none exists, show nothing rather than silently
+		// widening to every issue.
 		if (view() === "assigned") {
 			const me = (users() ?? []).find((u) => u.kind === "human")?.name;
-			if (me) rows = rows.filter((i) => i.assignee === me);
+			rows = me ? rows.filter((i) => i.assignee === me) : [];
 		} else if (view() === "created") {
 			const email = user()?.email;
 			if (email) rows = rows.filter((i) => i.createdBy === email);

@@ -154,11 +154,13 @@ export async function applyTxs(
 			results.push({ id: tx.id, ok: true, ...(row ? { row: row as Record<string, unknown> } : {}) });
 		}
 	});
-	// Issue activity: field moves land as events after the tx commits. Actor is
-	// null — /api/tx is the signed-in admin (solo shop).
+	// Issue activity: field moves land as events after the tx commits — only for
+	// txs that actually applied (a rejected/failed change must not feed the feed).
+	// Actor is null — /api/tx is the signed-in admin (solo shop).
+	const applied = new Map(results.map((r) => [r.id, r.ok]));
 	await logIssueEvents(
 		txs.flatMap((tx) => {
-			if (tx.kind !== "issue" || tx.op !== "update") return [];
+			if (tx.kind !== "issue" || tx.op !== "update" || applied.get(tx.id) !== true) return [];
 			return (["status", "priority", "assignee"] as const).flatMap((field) => {
 				const change = tx.changes?.[field];
 				if (!change) return [];

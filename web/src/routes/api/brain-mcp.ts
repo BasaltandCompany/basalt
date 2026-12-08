@@ -2571,7 +2571,8 @@ export async function POST(event: APIEvent) {
 						await logIssueEvents(
 							(["status", "priority", "assignee"] as const).flatMap((field) => {
 								const to = patch[field];
-								if (to === undefined || String(to) === String(row[field as keyof typeof row] ?? "")) return [];
+								// null-aware: String(null)="null" would log a spurious event on a no-op unassign
+								if (to === undefined || (to ?? null) === (row[field as keyof typeof row] ?? null)) return [];
 								return [{
 									issueId,
 									actor: "agent",
