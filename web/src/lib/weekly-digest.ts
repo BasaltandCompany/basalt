@@ -16,7 +16,7 @@ import { getCompanyStakeholders } from "~/lib/notify";
 // claims below keep the 60s tick from drafting twice; the open window (no
 // upper bound) survives deploys/restarts later in the day.
 const TZ = "America/New_York";
-const DIGEST_BCC_EMAIL = process.env.DIGEST_BCC_EMAIL || "collinpfeifer@icloud.com";
+const DIGEST_BCC_EMAIL = process.env.DIGEST_BCC_EMAIL || "cpfeifer@basalt.ac";
 
 export type DigestItem = {
 	key: string;
