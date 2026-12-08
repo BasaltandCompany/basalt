@@ -3,6 +3,9 @@
 // model) commits and pushes to the PR branch. Never approves, never merges,
 // never touches forks. Every push is commented with a revert command.
 // Ported from BasaltandCompany/reviewer src/steward.ts (basalt db singleton).
+import { and, eq } from "drizzle-orm";
+import { db } from "~/db";
+import { reviewerReviews } from "~/db/schema";
 import type { PrMeta, PullRequestEvent } from "./github";
 import { fixAttempts, getInstallation, globalRequests, hasFixStatus, installCounts, linkToPullRequest, recordReview, type ReviewRow } from "./ledger";
 import { ladderFor } from "./caps";
@@ -231,7 +234,7 @@ export async function runFixLane(deps: ReviewerDeps, ctx: FixContext): Promise<v
 			// best effort; failures still surface via the timeout/spawn paths
 		}
 	}
-	await recordReview({ ...base, prGithubId: meta.id, commitSha: attemptKey, status: "fixing", requests: 0 });
+	await recordReview({ ...base, prGithubId: meta.id, commitSha: attemptKey, status: "fixing", requests: 0, sandboxTaskId: jobId });
 
 	const entry: Pending = {
 		installationId: ctx.installationId,
@@ -300,10 +303,20 @@ export async function handleFixResult(deps: ReviewerDeps, body: FixResultBody): 
 	if (!body.jobId || !body.jobToken || !verifyJobToken(env.webhookSecret, body.jobId, body.jobToken)) {
 		return { ok: false };
 	}
-	const p = getPending(body.jobId);
-	dropPending(body.jobId);
-	if (!p) return { ok: false }; // unknown, already handled, or timed out
-	clearTimeout(p.timer);
+	let p = getPending(body.jobId);
+	if (p) {
+		dropPending(body.jobId);
+		clearTimeout(p.timer);
+	} else {
+		// Restart survivor: claim the durable 'fixing' ledger row (atomic).
+		const [row] = await db
+			.update(reviewerReviews)
+			.set({ status: "processing" })
+			.where(and(eq(reviewerReviews.sandboxTaskId, body.jobId), eq(reviewerReviews.status, "fixing")))
+			.returning();
+		if (!row) return { ok: false }; // unknown, already handled, or timed out
+		p = { ...row, token: await deps.gh.installToken(row.installationId) } as unknown as Pending;
+	}
 
 	const attemptKey = body.attemptKey ?? p.commitSha;
 	const record = (status: string, extra: Partial<ReviewRow> = {}) =>
