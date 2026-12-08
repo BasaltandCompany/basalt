@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { composeDigest, digestDue, projectUpdateBody, weekLabel, type DigestItem } from "./weekly-digest";
+import { composeDigest, digestDue, projectUpdateBody, weekLabel, weekWindow, type DigestItem } from "./weekly-digest";
 
 const NOW = new Date("2026-12-07T14:05:00Z"); // a Monday, 9:05am Central
 const SINCE = new Date(NOW.getTime() - 7 * 86_400_000);
@@ -37,6 +37,24 @@ describe("digestDue", () => {
 describe("weekLabel", () => {
 	test("UTC-stable window label", () => {
 		expect(weekLabel(SINCE, NOW)).toBe("Nov 30–Dec 7");
+	});
+});
+
+describe("weekWindow", () => {
+	test("identical across Mon/Tue/Wed catch-up runs — the claim is stable", () => {
+		const mon = weekWindow(new Date("2026-12-07T13:00:00Z"));
+		const tue = weekWindow(new Date("2026-12-08T14:30:00Z"));
+		const wed = weekWindow(new Date("2026-12-09T15:00:00Z"));
+		expect(tue.since).toEqual(mon.since);
+		expect(wed.since).toEqual(mon.since);
+		expect(mon.since.toISOString()).toBe("2026-11-30T00:00:00.000Z");
+		expect(mon.end.toISOString()).toBe("2026-12-07T00:00:00.000Z");
+		expect(weekLabel(mon.since, mon.end)).toBe("Nov 30–Dec 7");
+		expect(weekLabel(tue.since, tue.end)).toBe(weekLabel(mon.since, mon.end));
+	});
+	test("a new week rolls the window forward", () => {
+		const nextWeek = weekWindow(new Date("2026-12-14T13:00:00Z"));
+		expect(nextWeek.since.toISOString()).toBe("2026-12-07T00:00:00.000Z");
 	});
 });
 

@@ -40,18 +40,30 @@ export function digestDue(now = new Date()): boolean {
 const fmt = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
 /** "Nov 30–Dec 7" — goes in the subject/title, which are also the run-once claims. */
-export function weekLabel(since: Date, now: Date): string {
-	return `${fmt(since)}–${fmt(now)}`;
+export function weekLabel(since: Date, end: Date): string {
+	return `${fmt(since)}–${fmt(end)}`;
 }
 
-export function composeDigest(companyName: string, items: DigestItem[], since: Date, now: Date): string | null {
+/**
+ * Previous Monday 00:00 UTC → this Monday 00:00 UTC. Anchored to the week's
+ * Monday — NOT now−7d — so the window, label, and run-once claims are
+ * byte-identical across Mon/Tue/Wed catch-up runs (a rolling window would
+ * re-draft every day: Mon "Nov 30–Dec 7", Tue "Dec 1–Dec 8", …).
+ */
+export function weekWindow(now: Date): { since: Date; end: Date } {
+	const daysSinceMonday = (now.getUTCDay() + 6) % 7; // Mon=0 … Sun=6
+	const thisMonday = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - daysSinceMonday * 86_400_000;
+	return { since: new Date(thisMonday - 7 * 86_400_000), end: new Date(thisMonday) };
+}
+
+export function composeDigest(companyName: string, items: DigestItem[], since: Date, end: Date): string | null {
 	if (!items.length) return null;
 	const shipped = items.filter((i) => i.status === "completed");
 	// in-window creations vs pre-existing rows changed mid-week
 	const added = items.filter((i) => i.status !== "completed" && i.createdAt >= since);
 	const moved = items.filter((i) => i.status !== "completed" && i.createdAt < since);
 
-	const lines: string[] = [`Week of ${weekLabel(since, now)} — what moved on ${companyName}'s projects`, ""];
+	const lines: string[] = [`Week of ${weekLabel(since, end)} — what moved on ${companyName}'s projects`, ""];
 	if (shipped.length) {
 		lines.push(`Shipped (${shipped.length})`);
 		for (const i of shipped) lines.push(`- ${[i.key, i.title].filter(Boolean).join(" ")} (${i.project})`);
@@ -95,8 +107,8 @@ export function projectUpdateBody(items: DigestItem[]): string {
 /** Draft one digest per company with week-over-week deliverable movement. Returns drafts created. */
 export async function runWeeklyDigests(now = new Date()): Promise<number> {
 	if (!digestDue(now)) return 0;
-	const since = new Date(now.getTime() - 7 * 86_400_000);
-	const label = weekLabel(since, now);
+	const { since, end } = weekWindow(now);
+	const label = weekLabel(since, end);
 
 	const rows = await db
 		.select({
@@ -137,7 +149,7 @@ export async function runWeeklyDigests(now = new Date()): Promise<number> {
 		// review-first email draft — exact subject is the run-once claim
 		const claim = await db.select({ id: emailOutbox.id }).from(emailOutbox).where(eq(emailOutbox.subject, subject)).limit(1);
 		if (claim.length) continue;
-		const body = composeDigest(name, items, since, now);
+		const body = composeDigest(name, items, since, end);
 		if (!body) continue;
 
 		// portal mirror — one updates-strip row per touched project, inserted
