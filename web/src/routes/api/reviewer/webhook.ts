@@ -49,14 +49,14 @@ export const POST = async (event: APIEvent) => {
 	// hit this endpoint, so the same logical event can arrive twice within
 	// seconds and would run the lanes (sandbox spawns, comments) twice.
 	const dedupeKey = (() => {
+		// Identity discriminators + missing-id guard: a malformed payload with no
+		// id must NOT claim a shared key like 'pr:undefined:opened:' (it would
+		// dedupe unrelated events) — process it without dedupe instead.
 		const p = payload as { comment?: { id?: number }; pull_request?: { id?: number; head?: { sha?: string }; updated_at?: string }; check_suite?: { id?: number; head_sha?: string }; installation?: { id?: number }; action?: string };
-		if (eventName === "issue_comment") return `ic:${p.comment?.id}`;
-		// Identity discriminators: head SHA (pull_request — a new force-push is
-		// never a dup), updated_at (two distinct `edited` events differ),
-		// check_suite ID + action (re-runs on the same sha are distinct events).
-		if (eventName === "pull_request") return `pr:${p.pull_request?.id}:${p.action}:${p.pull_request?.head?.sha ?? ""}${p.action === "edited" ? `:${p.pull_request?.updated_at ?? ""}` : ""}`;
-		if (eventName === "check_suite") return `cs:${p.check_suite?.id ?? p.check_suite?.head_sha}:${p.action}`;
-		if (eventName === "installation") return `in:${p.installation?.id}:${p.action}`;
+		if (eventName === "issue_comment") return p.comment?.id == null ? null : `ic:${p.comment.id}`;
+		if (eventName === "pull_request") return p.pull_request?.id == null ? null : `pr:${p.pull_request.id}:${p.action}:${p.pull_request?.head?.sha ?? ""}${p.action === "edited" ? `:${p.pull_request?.updated_at ?? ""}` : ""}`;
+		if (eventName === "check_suite") return (p.check_suite?.id == null && p.check_suite?.head_sha == null) ? null : `cs:${p.check_suite?.id ?? p.check_suite?.head_sha}:${p.action}`;
+		if (eventName === "installation") return p.installation?.id == null ? null : `in:${p.installation.id}:${p.action}`;
 		return null;
 	})();
 	if (dedupeKey && !claimEvent(dedupeStore, dedupeKey, Date.now())) {
@@ -92,9 +92,13 @@ export const POST = async (event: APIEvent) => {
 		// Eligibility = the rename-proof bot logins (REVIEWER_BOT_LOGIN) plus the
 		// human allowlist (REVIEWER_MIRROR_LOGINS) — exact-match, so third-party
 		// bots a client installs (dependabot) can never move deliverable state.
-		if (MIRROR_ACTIONS.includes(p.action) && mirrorEligibleFor(p.pull_request.user?.login, `${d.env.botLogin},${process.env.REVIEWER_MIRROR_LOGINS ?? ""}`)) {
-			// Awaited so a failure surfaces as a non-2xx and GitHub retries —
-			// otherwise the mirror silently misses an update forever.
+		if (MIRROR_ACTIONS.includes(p.action) && mirrorEligibleFor(p.pull_request.user, d.env.botLogin, process.env.REVIEWER_MIRROR_LOGINS ?? "")) {
+			// Awaited (cheap DB write) but failure is NOT fatal and NOT a 500:
+			// GitHub does not automatically redeliver failed webhook deliveries,
+			// so a 500 would permanently skip the lanes for this event. Fall
+			// through to the lanes; the claim stays, so the duplicate delivery
+			// from the second hook can't double-run them. The mirror resyncs on
+			// the PR's next state event.
 			try {
 				await applyPullRequest({
 					action: p.action,
@@ -113,12 +117,7 @@ export const POST = async (event: APIEvent) => {
 					installation: p.installation,
 				});
 			} catch (err) {
-				console.error("[mirror]", err);
-				// Release the dedupe claim so GitHub's retry (within the TTL)
-				// isn't swallowed as a duplicate — otherwise the mirror update
-				// (and the lanes) would be missed forever.
-				if (dedupeKey) dedupeStore.delete(dedupeKey);
-				return json({ ok: false, error: "mirror failed" }, 500);
+				console.error("[mirror] failed — continuing to lanes:", err);
 			}
 		}
 		if (prLanesRun(p.action, headChangedOnEdit(payload))) {

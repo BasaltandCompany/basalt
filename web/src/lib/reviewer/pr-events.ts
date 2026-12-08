@@ -34,14 +34,23 @@ export function claimEvent(store: Map<string, number>, key: string, now: number,
 	return true;
 }
 
-/** Deliverable/issue mirror eligibility: EXACT login match against the
- *  configured list (rename-proof bot logins + human allowlist), with an
- *  optional [bot] suffix normalized on both sides — GitHub appends [bot] to
- *  app identities. No generic [bot]-suffix trust: third-party bots a client
- *  installs (dependabot) must not move state keyed on guessable DEL-n/ISS-n. */
-export function mirrorEligibleFor(authorLogin: string | undefined, mirrorLogins: string): boolean {
-	if (!authorLogin) return false;
+/** Deliverable/issue mirror eligibility, two-axis: the login must match the
+ *  allowlist AND the identity type must fit it — app bot-logins (from
+ *  REVIEWER_BOT_LOGIN) only count for GitHub "Bot" identities, human
+ *  allowlist logins (REVIEWER_MIRROR_LOGINS) only for non-Bot identities.
+ *  That closes slug-squatting: after an app rename the legacy slug becomes
+ *  claimable as a regular User, and a User can never match a bot login.
+ *  [bot] suffixes are normalized on both sides (GitHub appends [bot]). */
+export function mirrorEligibleFor(
+	author: { login?: string; type?: string } | undefined,
+	botLogins: string,
+	humanAllowlist: string,
+): boolean {
+	const login = author?.login;
+	if (!login) return false;
 	const norm = (s: string) => s.trim().toLowerCase().replace(/\[bot\]$/, "");
-	const allowed = mirrorLogins.split(",").map(norm).filter(Boolean);
-	return allowed.includes(norm(authorLogin));
+	const isBot = author?.type === "Bot";
+	const list = isBot ? botLogins : humanAllowlist;
+	const allowed = list.split(",").map(norm).filter(Boolean);
+	return allowed.includes(norm(login));
 }

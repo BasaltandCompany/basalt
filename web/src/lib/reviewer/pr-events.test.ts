@@ -37,16 +37,22 @@ describe("headChangedOnEdit", () => {
 	});
 });
 
-describe("mirrorEligibleFor (exact allowlist — third-party bots excluded)", () => {
-	test("configured logins eligible; generic bots and strangers rejected", () => {
-		const logins = "basalt-company, basalt-company-pr-reviewer, aspectrr";
-		expect(mirrorEligibleFor("basalt-company[bot]", logins)).toBe(true);
-		expect(mirrorEligibleFor("aspectrr", logins)).toBe(true);
-		expect(mirrorEligibleFor("ASPECTRR", logins)).toBe(true); // case-insensitive
-		expect(mirrorEligibleFor("dependabot[bot]", logins)).toBe(false);
-		expect(mirrorEligibleFor("some-client-dev", logins)).toBe(false);
-		expect(mirrorEligibleFor(undefined, logins)).toBe(false);
-		expect(mirrorEligibleFor("collin", "")).toBe(false); // empty list = nobody
+describe("mirrorEligibleFor (type-gated — slug squatting closed)", () => {
+	test("Bot type matches bot logins only; User type matches the human allowlist only", () => {
+		const botLogins = "basalt-company, basalt-company-pr-reviewer";
+		const humans = "aspectrr";
+		expect(mirrorEligibleFor({ login: "basalt-company[bot]", type: "Bot" }, botLogins, humans)).toBe(true);
+		expect(mirrorEligibleFor({ login: "aspectrr", type: "User" }, botLogins, humans)).toBe(true);
+		// Squatter registers the soon-to-be-freed legacy slug as a regular User:
+		expect(mirrorEligibleFor({ login: "basalt-company-pr-reviewer", type: "User" }, botLogins, humans)).toBe(false);
+		// dependabot is a Bot but not OUR bot:
+		expect(mirrorEligibleFor({ login: "dependabot[bot]", type: "Bot" }, botLogins, humans)).toBe(false);
+		// our bot logins are dead weight for humans:
+		expect(mirrorEligibleFor({ login: "basalt-company", type: "User" }, botLogins, humans)).toBe(false);
+		expect(mirrorEligibleFor(undefined, botLogins, humans)).toBe(false);
+		// missing type treated as human (conservative default):
+		expect(mirrorEligibleFor({ login: "aspectrr" }, botLogins, humans)).toBe(true);
+		expect(mirrorEligibleFor({ login: "basalt-company[bot]" }, botLogins, humans)).toBe(false);
 	});
 });
 
