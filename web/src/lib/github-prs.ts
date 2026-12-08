@@ -88,7 +88,12 @@ export function nextDeliverableStatus(
 	// Draft PRs aren't "in review" — but GitHub allows merging a draft directly,
 	// and a merged draft never emits ready_for_review, so the merge must still move it.
 	if (draft && !(action === "closed" && merged)) return null;
-	if (action === "opened" || action === "reopened" || action === "ready_for_review" || (action === "closed" && merged)) {
+	if (action === "opened" || action === "reopened" || action === "ready_for_review") {
+		// Only targets the agent already started advance to review — /started owns
+		// planned → in_progress, so the ladder never skips a state.
+		return current === "in_progress" ? "review" : null;
+	}
+	if (action === "closed" && merged) {
 		return current === "planned" || current === "in_progress" ? "review" : null;
 	}
 	return null;
@@ -105,7 +110,10 @@ export function nextIssueStatus(
 	draft = false,
 ): "in_review" | null {
 	if (draft && !(action === "closed" && merged)) return null;
-	if (action === "opened" || action === "reopened" || action === "ready_for_review" || (action === "closed" && merged)) {
+	if (action === "opened" || action === "reopened" || action === "ready_for_review") {
+		return current === "in_progress" ? "in_review" : null;
+	}
+	if (action === "closed" && merged) {
 		return current === "backlog" || current === "todo" || current === "in_progress" ? "in_review" : null;
 	}
 	return null;

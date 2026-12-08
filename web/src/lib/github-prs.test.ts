@@ -52,10 +52,11 @@ describe("parseDeliverableNumbers", () => {
 });
 
 describe("nextDeliverableStatus", () => {
-	test("PR opened/reopened: planned and in_progress → review", () => {
-		expect(nextDeliverableStatus("planned", "opened", false)).toBe("review");
+	test("PR opened/reopened/ready: only in_progress advances to review — /started owns planned → in_progress", () => {
+		expect(nextDeliverableStatus("in_progress", "opened", false)).toBe("review");
 		expect(nextDeliverableStatus("in_progress", "reopened", false)).toBe("review");
-		expect(nextDeliverableStatus("planned", "ready_for_review", false)).toBe("review");
+		expect(nextDeliverableStatus("in_progress", "ready_for_review", false)).toBe("review");
+		expect(nextDeliverableStatus("planned", "opened", false)).toBeNull(); // PR before agent started: ladder never skips a state
 	});
 
 	test("opened: review/completed/blocked untouched", () => {
@@ -140,10 +141,12 @@ describe("parseIssueNumbers", () => {
 });
 
 describe("nextIssueStatus", () => {
-	test("PR opened/reopened: backlog/todo/in_progress → in_review", () => {
-		expect(nextIssueStatus("backlog", "opened", false)).toBe("in_review");
-		expect(nextIssueStatus("todo", "reopened", false)).toBe("in_review");
+	test("PR opened/reopened/ready: only in_progress advances to in_review", () => {
+		expect(nextIssueStatus("in_progress", "opened", false)).toBe("in_review");
+		expect(nextIssueStatus("in_progress", "reopened", false)).toBe("in_review");
 		expect(nextIssueStatus("in_progress", "ready_for_review", false)).toBe("in_review");
+		expect(nextIssueStatus("backlog", "opened", false)).toBeNull(); // PR before agent started: ladder never skips a state
+		expect(nextIssueStatus("todo", "opened", false)).toBeNull();
 	});
 
 	test("opened: in_review/done/canceled never regressed", () => {
