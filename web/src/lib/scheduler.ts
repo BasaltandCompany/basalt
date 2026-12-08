@@ -10,7 +10,8 @@ import { sendOutboxInner } from "~/lib/email-outbox";
 import { runSavedSearches } from "~/lib/saved-searches";
 import { runWeeklyDigests } from "~/lib/weekly-digest";
 import { runScheduledFunnels } from "~/lib/funnel-scheduler";
-
+import { runDueDeepAudits } from "~/lib/reviewer/audit";
+import { reviewerDeps } from "~/lib/reviewer/deps";
 const TICK_MS = 60_000;
 const STALE_MS = 5 * 60_000;
 
@@ -32,6 +33,17 @@ export async function tick(): Promise<{ docs: number; emails: number }> {
 	void runWeeklyDigests().catch((e) => {
 		console.error("[scheduler] weekly digest failed:", e);
 	});
+	// weekly deep security audits (bring-up + PoC proving) — opt-in per
+	// installation; gates (7-day + monthly cap + in-flight dedupe) inside.
+	// Fire-and-forget like funnels: a 25-minute sandbox job must never delay
+	// the publish/email work below.
+	try {
+		void runDueDeepAudits(reviewerDeps()).catch((e) => {
+			console.error("[scheduler] weekly deep audit failed:", e);
+		});
+	} catch {
+		// reviewer env not configured — lane disabled
+	}
 	// reclaim crashed dispatches; clearing the token invalidates any in-flight
 	// completion write, so a dead dispatch can never publish after the fact
 	await db

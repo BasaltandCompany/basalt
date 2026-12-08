@@ -52,6 +52,8 @@ import {
 	techAssets,
 	securityReports,
 	fixRequests,
+	reviewerFindings,
+	REVIEWER_FINDING_STATUSES,
 	SECURITY_FINDING_STATUSES,
 } from "~/db/schema";
 import type {
@@ -2410,6 +2412,9 @@ export const updateReviewerInstallationAction = formAction(async (formData: Form
 		case "steward":
 			await db.update(reviewerInstallations).set({ steward: formData.get("value") === "1" }).where(eq(reviewerInstallations.installationId, installationId));
 			break;
+		case "audits":
+			await db.update(reviewerInstallations).set({ audits: formData.get("value") === "1" }).where(eq(reviewerInstallations.installationId, installationId));
+			break;
 		case "companyId": {
 			const companyId = String(formData.get("value") || "");
 			if (companyId && !(await db.select({ id: companies.id }).from(companies).where(eq(companies.id, companyId)).limit(1)).length) {
@@ -2481,20 +2486,67 @@ export const createFixRequestAction = formAction(async (formData: FormData) => {
 	await requireAdmin();
 	const findingId = String(formData.get("finding_id") || "");
 	const reviewId = String(formData.get("review_id") || "");
-	if (!findingId && !reviewId) return { error: "Nothing to fix" };
+	const reviewerFindingId = String(formData.get("reviewer_finding_id") || "");
+	if (!findingId && !reviewId && !reviewerFindingId) return { error: "Nothing to fix" };
 	const { createFixRequest } = await import("~/lib/security/finding-fix");
 	const { reviewerDeps } = await import("~/lib/reviewer/deps");
 	try {
 		await createFixRequest(
 			reviewerDeps(),
-			findingId ? { kind: "security_finding", findingId } : { kind: "pr_review", reviewId: reviewId! },
+			findingId
+				? { kind: "security_finding", findingId }
+				: reviewerFindingId
+					? { kind: "reviewer_finding", reviewerFindingId }
+					: { kind: "pr_review", reviewId: reviewId! },
 		);
 	} catch (err) {
 		return { error: err instanceof Error ? err.message : String(err) };
 	}
-	await revalidate([getSecurityFindingsQuery.key, getReviewerReviewsQuery.key]);
+	await revalidate([getSecurityFindingsQuery.key, getReviewerReviewsQuery.key, getReviewerFindingsQuery.key]);
 	return { success: "Fix started — the PR link appears on the page when it opens." };
 }, "create-fix-request");
+
+// ── Reviewer findings (audit lane lifecycle) ───────────────────────
+
+export const getReviewerFindingsQuery = query(async () => {
+	"use server";
+	await requireAdmin();
+	const rows = await db
+		.select({
+			finding: reviewerFindings,
+			accountLogin: reviewerInstallations.accountLogin,
+			companyName: companies.name,
+		})
+		.from(reviewerFindings)
+		.leftJoin(reviewerInstallations, eq(reviewerInstallations.installationId, reviewerFindings.installationId))
+		.leftJoin(companies, eq(companies.id, reviewerInstallations.companyId))
+		.orderBy(
+			desc(reviewerFindings.createdAt),
+			sql`array_position(array['critical','high','medium','low']::text[], ${reviewerFindings.severity}::text)`,
+		)
+		.limit(200);
+	return { rows, statuses: REVIEWER_FINDING_STATUSES };
+}, "reviewer-findings");
+
+/** Human decision on an audit finding. resolve closes it as fixed;
+ *  reject is terminal — the lifecycle never re-opens a rejected finding
+ *  and its result page loses the fix button. */
+export const updateReviewerFindingStatusAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const id = String(formData.get("finding_id") || "");
+	const status = String(formData.get("status") || "");
+	if (!id || !(REVIEWER_FINDING_STATUSES as readonly string[]).includes(status)) return { error: "Bad status" };
+	if (status === "rejected") {
+		await db.update(reviewerFindings).set({ status: "rejected" }).where(eq(reviewerFindings.id, id));
+	} else {
+		// resolve — forward-only guard lives in the audit lane; admins may
+		// resolve from any non-terminal state.
+		await db.update(reviewerFindings).set({ status: "resolved" }).where(eq(reviewerFindings.id, id));
+	}
+	await revalidate([getReviewerFindingsQuery.key]);
+	return { success: "Status saved." };
+}, "update-reviewer-finding-status");
 
 // ── Tech assets: the per-company tech footprint behind the weekly scan ──
 

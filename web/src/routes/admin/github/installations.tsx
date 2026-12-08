@@ -30,7 +30,8 @@ export default function AdminGithubInstallations() {
 				<h1 class="page-title">Reviewer installations</h1>
 				<p class="page-subtitle" style={{ "margin-bottom": "0" }}>
 					Approve installs, map them to client companies, and toggle the PR Steward
-					(auto-fix) and approval-policy lanes. Installers can also self-approve by
+					(auto-fix) and approval-policy lanes. Audited findings land in <a href="/admin/github/findings">findings</a>.
+					Installers can also self-approve by
 					signing in with a client account at the post-install link.
 				</p>
 			</div>
@@ -57,6 +58,9 @@ export default function AdminGithubInstallations() {
 									<Show when={i.steward}>
 										<span class="badge">steward</span>
 									</Show>
+									<Show when={i.audits}>
+										<span class="badge">weekly deep audits</span>
+									</Show>
 									<Show when={i.approvalsMode !== "off"}>
 										<span class="badge">approvals: {i.approvalsMode}</span>
 									</Show>
@@ -69,6 +73,9 @@ export default function AdminGithubInstallations() {
 												{i.enabled ? "Disable" : "Enable"}
 											</Button>
 										</Show>
+										<Button variant="secondary" onClick={() => submit(i.installationId, "audits", i.audits ? "0" : "1")}>
+											Deep audits {i.audits ? "off" : "weekly"}
+										</Button>
 										<Button variant="secondary" onClick={() => submit(i.installationId, "steward", i.steward ? "0" : "1")}>
 											Steward {i.steward ? "off" : "on"}
 										</Button>

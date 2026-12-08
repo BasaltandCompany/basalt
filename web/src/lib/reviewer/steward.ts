@@ -221,6 +221,16 @@ export async function runFixLane(deps: ReviewerDeps, ctx: FixContext): Promise<v
 		failingChecks: failing,
 	};
 
+	// "Starting a fix" ack — manual /fix needs a visible handshake (the gate
+	// above already screened skips; trigger stays manual-only so automatic
+	// CI-triggered fixes stay silent).
+	if (ctx.trigger === "manual") {
+		try {
+			await gh.comment(ctx.repo, ctx.prNumber, "🪨 Starting a fix — the steward will push or report back here.", token);
+		} catch {
+			// best effort; failures still surface via the timeout/spawn paths
+		}
+	}
 	await recordReview({ ...base, prGithubId: meta.id, commitSha: attemptKey, status: "fixing", requests: 0 });
 
 	const entry: Pending = {

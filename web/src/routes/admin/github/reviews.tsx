@@ -30,7 +30,8 @@ export default function AdminGithubReviews() {
 				<h1 class="page-title">PR reviews</h1>
 				<p class="page-subtitle" style={{ "margin-bottom": "0" }}>
 					Automated Basalt code + security reviews across all client repos, newest first.
-					Install approvals and lane toggles live in <a href="/admin/github/installations">installations</a>;
+					Audited findings live in <a href="/admin/github/findings">findings</a>;
+					install approvals and lane toggles live in <a href="/admin/github/installations">installations</a>;
 					per-company views live on each company page.
 				</p>
 			</div>

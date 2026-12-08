@@ -3,7 +3,7 @@ import { reviewerDeps } from "~/lib/reviewer/deps";
 import { handleSandboxResult, verifyJobToken, type SandboxResultBody } from "~/lib/reviewer/sandbox";
 import { handleFixResult, type FixResultBody } from "~/lib/reviewer/steward";
 import { handleFindingFixResult, type FindingFixResultBody } from "~/lib/security/finding-fix";
-
+import { handleAuditResult, type AuditResultBody } from "~/lib/reviewer/audit";
 // Sandbox callback — ephemeral Fly Machines report deep-review results, PR
 // steward fixes, and security-finding fix PRs here. Auth is the per-job HMAC
 // token minted at spawn (no session, no app key ever reaches the machine).
@@ -40,6 +40,8 @@ export const POST = async (event: APIEvent) => {
 			? await handleFixResult(d, body as unknown as FixResultBody)
 			: kind === "finding_fix"
 				? await handleFindingFixResult(d.env.webhookSecret, body as unknown as FindingFixResultBody)
-				: await handleSandboxResult(d, body as unknown as SandboxResultBody);
+				: kind === "audit"
+					? await handleAuditResult(d, body as unknown as AuditResultBody)
+					: await handleSandboxResult(d, body as unknown as SandboxResultBody);
 	return json(result, result.ok ? 200 : 401);
 };

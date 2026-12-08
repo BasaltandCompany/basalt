@@ -60,3 +60,71 @@ export function renderReview(
 export function renderRawFallback(text: string): string {
 	return text.trim() + FOOTER;
 }
+
+// ── Audit lane rendering (OpenSec-style) ─────────────────────────────
+// AuditFinding is structurally what the runner reports; importing the type
+// would make render depend on audit (audit already imports render).
+type AuditFindingShape = {
+	title: string;
+	severity: string;
+	cwe: string;
+	trace_md: string;
+	poc_md: string;
+	evidence_md: string;
+	suggestion_md: string | null;
+};
+
+const EVIDENCE_INLINE_CHARS = 1800;
+
+/** Inline comment for one audited finding: severity + CWE, source→sink
+ *  trace, evidence, a native suggestion block when the fix is line-local,
+ *  and the result-page link. */
+export function renderAuditInline(f: AuditFindingShape, resultUrl: string, status: string): string {
+	const parts: string[] = [];
+	parts.push(`**[🔒 ${f.severity} · ${f.cwe || "security"}] ${f.title}**`);
+	if (f.trace_md.trim()) parts.push(f.trace_md.trim());
+	const evidence = (f.poc_md || f.evidence_md).trim();
+	if (evidence) {
+		parts.push("**Evidence** (PoC against a local bring-up):\n```\n" + evidence.slice(0, EVIDENCE_INLINE_CHARS) + (evidence.length > EVIDENCE_INLINE_CHARS ? "\n… full transcript on the result page" : "") + "\n```");
+	}
+	if (f.suggestion_md) {
+		parts.push("```suggestion\n" + f.suggestion_md + "\n```");
+	}
+	parts.push(`[Result page — full evidence & lifecycle](${resultUrl}) · status: ${status}`);
+	return parts.join("\n\n");
+}
+
+/** The one audit review body posted per PR head. */
+export function renderAuditReview(opts: {
+	summary: string;
+	inline: Array<{ finding: AuditFindingShape; url: string; status: string }>;
+	folded: Array<{ finding: AuditFindingShape; url: string; status: string }>;
+	preexistingCount: number;
+	bringupNote: string;
+	staticEvidence: boolean;
+	total: number;
+}): string {
+	const parts: string[] = [];
+	parts.push("## 🔒 Audited\n");
+	parts.push(opts.summary || "Audit complete.");
+	if (opts.total > 0) {
+		parts.push("");
+		parts.push(`### Findings (${opts.total})`);
+		for (const { finding: f, url, status } of [...opts.inline, ...opts.folded]) {
+			parts.push(`- **${f.severity} · ${f.cwe || "security"}** — ${f.title} · ${status} · [evidence](${url})`);
+		}
+		if (opts.folded.length) parts.push("");
+	}
+	if (opts.preexistingCount > 0) {
+		parts.push("");
+		parts.push(`**Pre-existing:** ${opts.preexistingCount} security finding${opts.preexistingCount === 1 ? "" : "s"} pre-date this PR — not introduced here, tracked for the repo audit.`);
+	}
+	if (opts.staticEvidence) {
+		parts.push("");
+		parts.push("**Static-evidence mode:** the app could not be brought up locally, so findings are unproven static analysis. The report above says what couldn't start and why.");
+	} else if (opts.bringupNote) {
+		parts.push("");
+		parts.push(`**Runtime:** ${opts.bringupNote}`);
+	}
+	return parts.join("\n") + FOOTER;
+}
