@@ -569,11 +569,12 @@ async function ghTokenFor(owner: string): Promise<string> {
 	const lower = owner.toLowerCase();
 	const pre = preMintedTokens().find((r) => r.login.toLowerCase() === lower);
 	if (pre) {
-		// Pre-minted tokens die ~60 min after job start; skip stale ones so we
-		// fall back to SECURITY_GH_TOKEN instead of 401-ing mid-scan.
+		// Pre-minted tokens die ~60 min after job start; skip stale (or unknown-
+		// expiry, e.g. written by the old mint script) ones so we fall back to
+		// SECURITY_GH_TOKEN instead of 401-ing mid-scan.
 		const exp = Date.parse(pre.expires_at ?? "");
-		if (!Number.isFinite(exp) || exp - 60_000 > Date.now()) return pre.token;
-		console.error(`pre-minted GitHub App token for ${owner} expired — falling back to SECURITY_GH_TOKEN`);
+		if (Number.isFinite(exp) && exp - 60_000 > Date.now()) return pre.token;
+		console.error(`pre-minted GitHub App token for ${owner} expired or has no valid expires_at — falling back to SECURITY_GH_TOKEN`);
 	}
 
 	const cached = appTokenCache.get(lower);

@@ -92,11 +92,16 @@ jobs:
         run: |
           set -euo pipefail
           cd web/scripts/security
-          # Fail open: a rollout gap (unset secrets) must not kill the scan for
-          # every client — fall back to SECURITY_GH_TOKEN instead.
+          # Fail closed: unset app secrets must be LOUD, not a silent
+          # downgrade to the shared PAT (privilege broadening). If neither
+          # credential source exists, the scan cannot access repos at all.
           if [ -z "${GH_APP_ID:-}" ] || [ -z "${GH_APP_PRIVATE_KEY:-}" ]; then
-            echo "::warning::GH_APP_ID/GH_APP_PRIVATE_KEY not set — skipping app tokens, SECURITY_GH_TOKEN fallback will be used"
-            echo '[]' > /tmp/gh-tokens.json
+            echo "[]" > /tmp/gh-tokens.json
+            if [ -z "${SECURITY_GH_TOKEN:-}" ]; then
+              echo "::error::GH_APP_ID/GH_APP_PRIVATE_KEY and SECURITY_GH_TOKEN are all unset — no GitHub credential for the scan" >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            echo "::warning::GH_APP_ID/GH_APP_PRIVATE_KEY not set — downgraded to shared SECURITY_GH_TOKEN" >> "$GITHUB_STEP_SUMMARY"
           else
             bun mint-tokens.ts --out /tmp/gh-tokens.json
           fi
