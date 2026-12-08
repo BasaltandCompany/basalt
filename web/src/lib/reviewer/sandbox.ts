@@ -4,6 +4,9 @@
 // token, the model key, and the job token. No basalt data, no app key.
 // Ported from BasaltandCompany/reviewer src/sandbox.ts (basalt db singleton).
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { and, eq, gte, inArray } from "drizzle-orm";
+import { db } from "~/db";
+import { reviewerReviews } from "~/db/schema";
 import { parseReviewJson } from "./parse";
 import { renderInlineBody, renderReview } from "./render";
 import type { IssueCommentEvent, PrMeta } from "./github";
@@ -136,6 +139,26 @@ export async function runDeepLane(deps: ReviewerDeps, payload: IssueCommentEvent
 		await recordReview({ ...base, status: "skipped_budget", requests: 0 });
 		return;
 	}
+
+	// Redelivery dedupe: GitHub retries webhook deliveries, so one /review can
+	// arrive twice seconds apart. Without this, two lanes spawn two machines
+	// whose ledger rows UPSERT-COLLAPSE into one (same pr+sha+lane key) — the
+	// second machine's callback can never be claimed (401). An in-flight
+	// deep/audit job for this PR (spawned/processing, fresh enough to rule out
+	// a stuck sentinel) means skip quietly.
+	const inFlight = await db
+		.select({ createdAt: reviewerReviews.createdAt })
+		.from(reviewerReviews)
+		.where(
+			and(
+				eq(reviewerReviews.repo, repo),
+				eq(reviewerReviews.prNumber, prNumber),
+				inArray(reviewerReviews.status, ["spawned", "processing"]),
+				gte(reviewerReviews.createdAt, new Date(Date.now() - 30 * 60 * 1000)),
+			),
+		)
+		.limit(1);
+	if (inFlight.length) return; // a lane is already running for this PR
 
 	const jobId = `${repo.replace("/", "-")}-${prNumber}-${Date.now()}`;
 	const job = {
