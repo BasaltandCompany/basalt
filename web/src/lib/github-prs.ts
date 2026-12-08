@@ -22,6 +22,7 @@ export type PullRequestPayload = {
 		body: string | null;
 		user?: { login?: string };
 		head: { ref: string };
+		draft?: boolean;
 	};
 	repository?: { full_name?: string; owner?: { login?: string } };
 	installation?: { id?: number };
@@ -83,7 +84,7 @@ export function nextDeliverableStatus(
 	action: string,
 	merged: boolean,
 ): "review" | null {
-	if (action === "opened" || action === "reopened" || (action === "closed" && merged)) {
+	if (action === "opened" || action === "reopened" || action === "ready_for_review" || (action === "closed" && merged)) {
 		return current === "planned" || current === "in_progress" ? "review" : null;
 	}
 	return null;
@@ -98,7 +99,7 @@ export function nextIssueStatus(
 	action: string,
 	merged: boolean,
 ): "in_review" | null {
-	if (action === "opened" || action === "reopened" || (action === "closed" && merged)) {
+	if (action === "opened" || action === "reopened" || action === "ready_for_review" || (action === "closed" && merged)) {
 		return current === "backlog" || current === "todo" || current === "in_progress" ? "in_review" : null;
 	}
 	return null;
@@ -157,7 +158,8 @@ export async function applyPullRequest(
 			{ linkType: "pr", createdBy: "agent" },
 		);
 		linked++;
-		const to = nextDeliverableStatus(d.status, payload.action, pr.merged);
+		// Draft PRs are not "in review" yet — no status moves until ready_for_review.
+		const to = pr.draft ? null : nextDeliverableStatus(d.status, payload.action, pr.merged);
 		if (to && to !== d.status) {
 			await db.update(deliverables).set({ status: to }).where(eq(deliverables.id, d.id));
 			statusChanged++;
@@ -175,7 +177,7 @@ export async function applyPullRequest(
 			{ linkType: "pr", createdBy: "agent" },
 		);
 		linked++;
-		const to = nextIssueStatus(i.status, payload.action, pr.merged);
+		const to = pr.draft ? null : nextIssueStatus(i.status, payload.action, pr.merged);
 		if (to && to !== i.status) {
 			await db.update(issues).set({ status: to }).where(eq(issues.id, i.id));
 			statusChanged++;

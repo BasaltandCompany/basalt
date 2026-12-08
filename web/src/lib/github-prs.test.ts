@@ -55,6 +55,7 @@ describe("nextDeliverableStatus", () => {
 	test("PR opened/reopened: planned and in_progress → review", () => {
 		expect(nextDeliverableStatus("planned", "opened", false)).toBe("review");
 		expect(nextDeliverableStatus("in_progress", "reopened", false)).toBe("review");
+		expect(nextDeliverableStatus("planned", "ready_for_review", false)).toBe("review");
 	});
 
 	test("opened: review/completed/blocked untouched", () => {
@@ -135,7 +136,7 @@ describe("nextIssueStatus", () => {
 	test("PR opened/reopened: backlog/todo/in_progress → in_review", () => {
 		expect(nextIssueStatus("backlog", "opened", false)).toBe("in_review");
 		expect(nextIssueStatus("todo", "reopened", false)).toBe("in_review");
-		expect(nextIssueStatus("in_progress", "opened", false)).toBe("in_review");
+		expect(nextIssueStatus("in_progress", "ready_for_review", false)).toBe("in_review");
 	});
 
 	test("opened: in_review/done/canceled never regressed", () => {

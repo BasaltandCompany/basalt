@@ -3,6 +3,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db } from "~/db";
 import { deliverables, issues } from "~/db/schema";
 import { isAdminApiKey, json } from "~/lib/admin-api";
+import { UUID_RE } from "~/lib/uuid";
 
 // The Pi extension pings this when an agent starts a run against a branch-matched
 // deliverable or issue. Only moves pre-work states forward — in_progress and
@@ -12,7 +13,7 @@ export const POST = async (event: APIEvent) => {
 	let body: unknown;
 	try { body = await event.request.json(); } catch { return json({ error: "Invalid JSON" }, 400); }
 	const { kind, id } = (body ?? {}) as { kind?: unknown; id?: unknown };
-	if ((kind !== "issue" && kind !== "deliverable") || typeof id !== "string" || !id) return json({ error: "Invalid target" }, 400);
+	if ((kind !== "issue" && kind !== "deliverable") || typeof id !== "string" || !UUID_RE.test(id)) return json({ error: "Invalid target" }, 400);
 	const moved = kind === "issue"
 		? await db.update(issues).set({ status: "in_progress" })
 			.where(and(eq(issues.id, id), inArray(issues.status, ["backlog", "todo"])))
