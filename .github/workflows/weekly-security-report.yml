@@ -92,7 +92,19 @@ jobs:
         run: |
           set -euo pipefail
           cd web/scripts/security
-          bun mint-tokens.ts --out /tmp/gh-tokens.json
+          # Fail closed: unset app secrets must be LOUD, not a silent
+          # downgrade to the shared PAT (privilege broadening). If neither
+          # credential source exists, the scan cannot access repos at all.
+          if [ -z "${GH_APP_ID:-}" ] || [ -z "${GH_APP_PRIVATE_KEY:-}" ]; then
+            echo "[]" > /tmp/gh-tokens.json
+            if [ -z "${SECURITY_GH_TOKEN:-}" ]; then
+              echo "::error::GH_APP_ID/GH_APP_PRIVATE_KEY and SECURITY_GH_TOKEN are all unset — no GitHub credential for the scan" >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            echo "::warning::GH_APP_ID/GH_APP_PRIVATE_KEY not set — downgraded to shared SECURITY_GH_TOKEN" >> "$GITHUB_STEP_SUMMARY"
+          else
+            bun mint-tokens.ts --out /tmp/gh-tokens.json
+          fi
 
       # Triage runs with ONLY the model key in its env — client repo content is
       # untrusted data and must never see the Supabase service key.
@@ -123,7 +135,8 @@ jobs:
           if [ -n "${CLIENTS:-}" ]; then
             wanted=",$(echo "$CLIENTS" | tr -d ' '),"
             jq --arg w "$wanted" '{clients: [.clients[] | select(.slug as $s | $w | contains("," + $s + ","))]}' /tmp/targets.json > /tmp/targets.scoped.json
-            [ "$(jq '.clients | length' /tmp/targets.scoped.json)" -gt 0 ] || { echo "::error::CLIENTS '$CLIENTS' matched nothing — available: $(jq -r '.clients[].slug' /tmp/targets.json | paste -sd,)"; exit 1; }
+            clean_clients=$(printf '%s' "$CLIENTS" | tr -d '\n\r' | sed 's/:://g; s/##\[//g')
+            [ "$(jq '.clients | length' /tmp/targets.scoped.json)" -gt 0 ] || { echo "::error::CLIENTS '$clean_clients' matched nothing — available: $(jq -r '.clients[].slug' /tmp/targets.json | paste -sd,)"; exit 1; }
             mv /tmp/targets.scoped.json /tmp/targets.json
           fi
 

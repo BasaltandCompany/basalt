@@ -1,11 +1,12 @@
 import type { APIEvent } from "filesystem-routing/api";
 import { isBotAuthor, type CheckSuiteEvent, type InstallationEvent, type IssueCommentEvent, type PullRequestEvent, verifySignature } from "~/lib/reviewer/github";
+import { applyPullRequest } from "~/lib/github-prs";
 import { reviewerDeps } from "~/lib/reviewer/deps";
 import { deleteInstallation, findInstallationIdByOwner, upsertInstallation } from "~/lib/reviewer/ledger";
 import { runFastLane } from "~/lib/reviewer/review";
 import { isBotMention, runAskLane } from "~/lib/reviewer/ask";
 import { runAuditLane } from "~/lib/reviewer/audit";
-import { prLanesRun, headChangedOnEdit } from "~/lib/reviewer/pr-events";
+import { claimEvent, headChangedOnEdit, mirrorEligibleFor, prLanesRun } from "~/lib/reviewer/pr-events";
 import { markStopped1h, maybeFixConflict, runFixLane } from "~/lib/reviewer/steward";
 import { runDeepLane, stopFixFor } from "~/lib/reviewer/sandbox";
 import { getAuthedClient } from "~/lib/session";
@@ -18,6 +19,8 @@ import { getAuthedClient } from "~/lib/session";
 function json(body: unknown, status = 200) {
 	return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
+
+const dedupeStore = new Map<string, number>();
 
 export const POST = async (event: APIEvent) => {
 	const d = (() => {
@@ -42,6 +45,24 @@ export const POST = async (event: APIEvent) => {
 	}
 	const eventName = event.request.headers.get("x-github-event");
 
+	// Double-delivery guard: the app's hook and the org-level webhook both
+	// hit this endpoint, so the same logical event can arrive twice within
+	// seconds and would run the lanes (sandbox spawns, comments) twice.
+	const dedupeKey = (() => {
+		// Identity discriminators + missing-id guard: a malformed payload with no
+		// id must NOT claim a shared key like 'pr:undefined:opened:' (it would
+		// dedupe unrelated events) — process it without dedupe instead.
+		const p = payload as { comment?: { id?: number }; pull_request?: { id?: number; head?: { sha?: string }; updated_at?: string }; check_suite?: { id?: number; head_sha?: string }; installation?: { id?: number }; action?: string };
+		if (eventName === "issue_comment") return p.comment?.id == null ? null : `ic:${p.comment.id}`;
+		if (eventName === "pull_request") return p.pull_request?.id == null ? null : `pr:${p.pull_request.id}:${p.action}:${p.pull_request?.head?.sha ?? ""}${p.action === "edited" ? `:${p.pull_request?.updated_at ?? ""}` : ""}`;
+		if (eventName === "check_suite") return (p.check_suite?.id == null && p.check_suite?.head_sha == null) ? null : `cs:${p.check_suite?.id ?? p.check_suite?.head_sha}:${p.action}`;
+		if (eventName === "installation") return p.installation?.id == null ? null : `in:${p.installation.id}:${p.action}`;
+		return null;
+	})();
+	if (dedupeKey && !claimEvent(dedupeStore, dedupeKey, Date.now())) {
+		return json({ ok: true, deduped: true });
+	}
+
 	if (eventName === "installation") {
 		const p = payload as InstallationEvent;
 		if (p.action === "created") await upsertInstallation(p.installation.id, p.installation.account?.login ?? "");
@@ -61,6 +82,44 @@ export const POST = async (event: APIEvent) => {
 
 	if (eventName === "pull_request") {
 		const p = payload as PullRequestEvent;
+		// Deliverable/company-page mirror — only state-changing actions (plus
+		// edited so title/body updates stay in sync), and only for bot authors
+		// or the human allowlist: DEL-n/ISS-n keys are guessable and branch/body
+		// text is attacker-controllable, so external PR authors must never move
+		// deliverable state (cross-tenant). (This app is the single webhook now.)
+		// Explicit shape adaptation (no casts) so the compiler guards the handoff.
+		const MIRROR_ACTIONS = ["opened", "reopened", "synchronize", "closed", "edited"];
+		// Eligibility = the rename-proof bot logins (REVIEWER_BOT_LOGIN) plus the
+		// human allowlist (REVIEWER_MIRROR_LOGINS) — exact-match, so third-party
+		// bots a client installs (dependabot) can never move deliverable state.
+		if (MIRROR_ACTIONS.includes(p.action) && mirrorEligibleFor(p.pull_request.user, d.env.botLogin, process.env.REVIEWER_MIRROR_LOGINS ?? "")) {
+			// Awaited (cheap DB write) but failure is NOT fatal and NOT a 500:
+			// GitHub does not automatically redeliver failed webhook deliveries,
+			// so a 500 would permanently skip the lanes for this event. Fall
+			// through to the lanes; the claim stays, so the duplicate delivery
+			// from the second hook can't double-run them. The mirror resyncs on
+			// the PR's next state event.
+			try {
+				await applyPullRequest({
+					action: p.action,
+					pull_request: {
+						id: p.pull_request.id,
+						number: p.pull_request.number,
+						title: p.pull_request.title,
+						state: p.pull_request.state === "closed" ? "closed" : "open",
+						merged: p.pull_request.merged === true,
+						html_url: p.pull_request.html_url,
+						body: p.pull_request.body,
+						user: p.pull_request.user,
+						head: { ref: p.pull_request.head.ref },
+					},
+					repository: { full_name: p.repository.full_name, owner: p.repository.owner },
+					installation: p.installation,
+				});
+			} catch (err) {
+				console.error("[mirror] failed — continuing to lanes:", err);
+			}
+		}
 		if (prLanesRun(p.action, headChangedOnEdit(payload))) {
 			void runFastLane(d, p).catch((err) => console.error("[fast]", err));
 			// Audit lane (OpenSec-style): silently degrades — the fast review is the contract
@@ -109,7 +168,7 @@ export const POST = async (event: APIEvent) => {
 					if (stop) {
 						const stopped = stopFixFor(repo, prNumber);
 						markStopped1h(repo, prNumber);
-						if (stopped) await d.gh.comment(repo, prNumber, "🪨 Basalt steward stepping back — the in-flight fix will not push.", token);
+						if (stopped) await d.gh.comment(repo, prNumber, "Basalt steward stepping back — the in-flight fix will not push.", token);
 						return;
 					}
 					await runFixLane(d, { installationId, repo, prNumber, trigger: "manual", instruction });
