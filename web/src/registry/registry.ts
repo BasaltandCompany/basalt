@@ -328,7 +328,7 @@ const issue = defineComponent({
 	kind: "issue",
 	label: "Issue",
 	description:
-		"An internal work item in the Linear-lite tracker (backlog → todo → in_progress → in_review → done). Agents and Collin create/move/comment via MCP + /admin/issues. NOT client-visible (that's a deliverable). ISS-<n> in a branch/PR title links the GitHub PR and moves status; optionally references a project.",
+		"An internal work item in the Linear-lite tracker (backlog → todo → in_progress → in_review → blocked/done). Agents and Collin create/move/comment via MCP + /admin/issues. NOT client-visible (that's a deliverable). ISS-<n> in a branch/PR title links the GitHub PR and moves status; optionally references a project.",
 	table: issues,
 	title: (r) => r.title,
 	subtitle: (r) =>

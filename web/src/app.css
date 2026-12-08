@@ -39,6 +39,9 @@
 .layout {
   display: flex;
   min-height: 100vh;
+  /* anchors the sidebar-collapse handle, which lives outside the sidebar's
+     scroll container so the panel edge can't clip it */
+  position: relative;
 }
 
 /* ── Sidebar — ink column, hairline rule (mockup ink.css) ── */
@@ -54,12 +57,25 @@
   position: sticky;
   top: 0;
   height: 100vh;
-  /* content exceeds short viewports; without this, scrolling to reach the
-     footer pushes the sticky box off the top once the scroll range is spent */
-  overflow-y: auto;
+  /* nav + footer scroll in .sidebar-scroll so the header row (and the
+     collapse handle beside it) stay pinned */
+  overflow: visible;
   scrollbar-width: none;
 }
 .sidebar::-webkit-scrollbar {
+  display: none;
+}
+
+.sidebar-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  scrollbar-width: none;
+}
+.sidebar-scroll::-webkit-scrollbar {
   display: none;
 }
 
@@ -72,6 +88,25 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+/* Ghost chip selects on the issue header — click the property label to edit it */
+.chip-trigger {
+  height: 24px;
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  border-color: transparent;
+  padding: 2px 6px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.chip-trigger:hover {
+  color: var(--foreground);
+  background: var(--accent);
+  border-color: var(--border);
 }
 
 /* Back/forward (Linear-style). Drives the same history the mouse side
@@ -204,9 +239,10 @@
 }
 
 .sidebar-collapse {
+  /* centers the handle on the logo/arrow row, straddling the border hairline */
   position: absolute;
-  top: 16px;
-  right: -12px;
+  top: 24px;
+  left: calc(236px - 12px);
   z-index: 10;
   width: 24px;
   height: 24px;
@@ -230,6 +266,11 @@
 }
 
 /* ── Collapsed sidebar — icon rail ── */
+/* handle follows the narrow rail */
+.layout.collapsed .sidebar-collapse {
+  left: calc(52px - 12px);
+}
+
 .layout.collapsed .sidebar {
   width: 52px;
 }
@@ -1918,4 +1959,10 @@ html:has(.home-narrative) {
   .doc-title, .doc-editor { width: 100%; }
   .doc-firstcomment { flex-wrap: wrap; }
   .doc-topbar { gap: 8px; }
+}
+
+/* Kobalte wraps each select in a .w-full div — let chip selects sit inline */
+div.w-full:has(> button.chip-trigger) {
+  width: auto !important;
+  display: inline-flex;
 }

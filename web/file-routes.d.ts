@@ -367,6 +367,12 @@ declare module "virtual:file-routes" {
       $$route?: undefined;
     },
     {
+      path: "/api/agent-runs/started";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/agent-runs/started"), Extract<"POST", keyof typeof import("./src/routes/api/agent-runs/started")>>>;
+      $$route?: undefined;
+    },
+    {
       path: "/api/brain-mcp";
       page: false;
       $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/brain-mcp"), Extract<"GET", keyof typeof import("./src/routes/api/brain-mcp")>>>;
