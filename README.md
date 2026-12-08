@@ -64,3 +64,6 @@ prod by the Supabase GitHub integration on merge to main. One folder, strict rul
   One-time per environment (SQL editor, value never in git):
   `select vault.create_secret('<CRON_SECRET>', 'brain-cron-secret');`
   matching `CRON_SECRET` on Fly.
+- `DIGEST_BCC_EMAIL` (Fly secret) — every Monday client digest draft bccs this
+  address so the owner can visually verify anything client-facing. Default in
+  code is the owner's `cpfeifer@basalt.ac`; set the secret to override.

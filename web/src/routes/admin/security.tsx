@@ -6,6 +6,7 @@ import Layout from "~/components/Layout";
 import { getUserQuery } from "~/lib/queries";
 import { getSecurityFindingsQuery, updateSecurityFindingStatusAction, createFixRequestAction, fixAllOpenFindingsAction } from "~/lib/admin-queries";
 import { Button, Card } from "@basaltac/ui";
+import { toast } from "~/lib/toast";
 
 /** Weekly security audit — every deduped finding from the scan workflow,
  *  grouped by company, severity-first. Human decisions (accepted /
@@ -52,6 +53,27 @@ export default function AdminSecurity() {
 			return result;
 		} finally {
 			setBusyId(null);
+		}
+	}
+
+	// Fix-all feedback: the action can take a while (spawns up to 5 sandboxes)
+	// and its success/error message is the only signal anything happened.
+	const [fixAllBusy, setFixAllBusy] = createSignal(false);
+
+	async function submitFixAll() {
+		setFixAllBusy(true);
+		try {
+			const fd = new FormData();
+			fd.set("company_id", company());
+			const result = await runFixAll(fd);
+			if (result?.error) toast(result.error, "error");
+			else if (result?.success) toast(result.success, "success");
+			else toast("No response from the fix action — check the server logs.", "error");
+		} catch (err) {
+			console.error("fix-all failed", err);
+			toast("Could not start fixes — check the server logs.", "error");
+		} finally {
+			setFixAllBusy(false);
 		}
 	}
 
@@ -107,14 +129,8 @@ export default function AdminSecurity() {
 					<For each={companies()}>{(c) => <option value={c.id}>{c.name}</option>}</For>
 				</select>
 				<Show when={company() !== "all"}>
-					<Button
-						onClick={() => {
-							const fd = new FormData();
-							fd.set("company_id", company());
-							return runFixAll(fd);
-						}}
-					>
-						Fix open findings
+					<Button disabled={fixAllBusy()} onClick={submitFixAll}>
+						{fixAllBusy() ? "Starting fixes…" : "Fix open findings"}
 					</Button>
 				</Show>
 			</div>
