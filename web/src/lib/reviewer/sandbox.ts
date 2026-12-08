@@ -283,12 +283,7 @@ export async function handleSandboxResult(deps: ReviewerDeps, body: SandboxResul
 		});
 
 	try {
-		// TEMP DEBUG (deep-lane 401/no-review hunt): log the report shape
-		console.error(
-			`[sandbox-result] jobId=${body.jobId} kind=review reviewJson=${body.reviewJson ? `len=${body.reviewJson.length}` : "null"} reviewMarkdown=${body.reviewMarkdown ? `len=${body.reviewMarkdown.length}` : "null"}`,
-		);
 		const review = body.reviewJson ? parseReviewJson(body.reviewJson) : null;
-		console.error(`[sandbox-result] parseReviewJson → ${review ? `summary=${JSON.stringify(review.summary.slice(0, 80))} findings=${review.findings.length}` : "null"}`);
 		// commitSha: the runner's review report doesn't carry it — fall back to
 		// the spawn context (pending entry or claimed ledger row). This missing
 		// fallback silently killed every deep review ("no review" + 401).
@@ -368,12 +363,7 @@ export async function handleSandboxResult(deps: ReviewerDeps, body: SandboxResul
 		}
 		throw new Error(body.error ?? "sandbox produced no review");
 	} catch (err) {
-		console.error(`[sandbox-result] handler threw: ${String(err).slice(0, 300)}`);
-		try {
-			await finish("failed", { error: String(err).slice(0, 500) });
-		} catch (finishErr) {
-			console.error(`[sandbox-result] finish also threw: ${String(finishErr).slice(0, 300)}`);
-		}
+		await finish("failed", { error: String(err).slice(0, 500) });
 		return { ok: false };
 	}
 }
