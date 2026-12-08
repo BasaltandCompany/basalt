@@ -2,21 +2,21 @@
 // drafts, so they bypass the Gmail outbox entirely (publish.ts set the
 // Resend precedent for this app). One email per stakeholder: a single
 // batch send would expose every stakeholder's address to the others.
-import { and, eq, gte } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Resend } from "resend";
 import { db } from "~/db";
 import {
 	clientCompanyMembers,
 	clientMembers,
 	companies,
+	securityReports,
 	deliverables,
 	projects,
 	quoteItems,
 	quotes,
-	timeEntries,
 } from "~/db/schema";
 import { computeQuoteTotals, money } from "~/lib/quotes";
-import { SITE_URL, renderStatusUpdateEmail, renderQuoteReadyEmail } from "~/lib/notify-emails";
+import { SITE_URL, renderStatusUpdateEmail, renderQuoteReadyEmail, renderSecurityReportEmail } from "~/lib/notify-emails";
 
 // Same envs publish.ts uses; NOTIFY_FROM only needs to be an address on the
 // verified Resend domain (basalt.ac).
@@ -49,26 +49,18 @@ export function previewLines(body: string, maxChars = 300): string {
 	return lines.length > maxChars ? `${lines.slice(0, maxChars).trimEnd()}…` : lines;
 }
 
-/** "6.5h logged this week · 2 deliverables completed · 3 open" from the trailing 7 days. */
+/** "2 deliverables completed · 3 in flight" from the trailing 7 days. */
 async function projectDigest(projectId: string): Promise<string | null> {
 	const since = new Date(Date.now() - 7 * 86_400_000);
-	const [entries, dels] = await Promise.all([
-		db
-			.select({ hours: timeEntries.hours })
-			.from(timeEntries)
-			.where(and(eq(timeEntries.projectId, projectId), gte(timeEntries.entryDate, since))),
-		db
-			.select({ status: deliverables.status, updatedAt: deliverables.updatedAt })
-			.from(deliverables)
-			.where(eq(deliverables.projectId, projectId)),
-	]);
-	const hours = entries.reduce((s, e) => s + e.hours, 0);
+	const dels = await db
+		.select({ status: deliverables.status, updatedAt: deliverables.updatedAt })
+		.from(deliverables)
+		.where(eq(deliverables.projectId, projectId));
 	const completed = dels.filter((d) => d.status === "completed" && d.updatedAt >= since).length;
-	const open = dels.filter((d) => d.status !== "completed").length;
+	const inFlight = dels.filter((d) => d.status !== "completed").length;
 	const bits: string[] = [];
-	if (hours > 0) bits.push(`${Number.isInteger(hours) ? hours : hours.toFixed(1)}h logged this week`);
 	if (completed > 0) bits.push(`${completed} deliverable${completed === 1 ? "" : "s"} completed`);
-	if (open > 0) bits.push(`${open} open`);
+	if (inFlight > 0) bits.push(`${inFlight} in flight`);
 	return bits.length ? bits.join(" · ") : null;
 }
 
@@ -149,4 +141,32 @@ export async function sendQuoteReadyEmail(quoteId: string): Promise<NotifyResult
 	const html = renderQuoteReadyEmail({ title: row.quote.title, company: row.companyName, total, lines, quoteUrl });
 	const text = `A new quote is ready for review: ${row.quote.title} — ${total} (${lines}).\n\nReview and sign in your portal: ${quoteUrl}`;
 	return withNote(await sendToStakeholders(stakeholders, `Quote ready for review: ${row.quote.title}`, html, text));
+}
+
+/** Weekly security review delivered — email the company's active portal members. */
+export async function sendSecurityReportEmail(input: { companyId: string; weekOf: string }): Promise<NotifyResult> {
+	const [row] = await db
+		.select({ report: securityReports, companyName: companies.name })
+		.from(securityReports)
+		.innerJoin(companies, eq(securityReports.companyId, companies.id))
+		.where(and(eq(securityReports.companyId, input.companyId), eq(securityReports.weekOf, input.weekOf)))
+		.limit(1);
+	if (!row) return { ok: false, error: "Report row not found for that company/week." };
+	const stakeholders = await getCompanyStakeholders(input.companyId);
+	if (!stakeholders.length) return { ok: true, delivered: 0, failed: [], note: "No portal members to notify — invite them first." };
+
+	const s = (row.report.summary ?? {}) as { open?: number; new?: number; fixed?: number; kev?: number };
+	const reportUrl = `${SITE_URL}/portal/security`;
+	const weekLabel = new Date(`${input.weekOf}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+	const html = renderSecurityReportEmail({
+		company: row.companyName,
+		weekLabel,
+		open: s.open ?? 0,
+		newCount: s.new ?? 0,
+		fixed: s.fixed ?? 0,
+		criticalHigh: s.kev ?? 0,
+		reportUrl,
+	});
+	const text = `Your weekly security review for ${row.companyName} (${weekLabel}) is ready: ${s.open ?? 0} open, ${s.new ?? 0} new, ${s.fixed ?? 0} fixed. View it in your portal: ${reportUrl}`;
+	return withNote(await sendToStakeholders(stakeholders, `Security review ready — ${row.companyName}`, html, text));
 }

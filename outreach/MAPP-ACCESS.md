@@ -9,11 +9,11 @@ Researched via keyless fetches (websearch, web_fetch, Wayback Machine), then **l
 Source: plasticsbusinessmag.com press release (fetched 2026-12-04). 17 submissions from 15 companies (MAPP + ARPM members) — all personally vetted for innovation by industry peers. **All 15 saved as Sales Nav accounts 12/4 (TASUS needed uppercase match; Tusco Display has no separate LinkedIn page — covered by TuscoMFG).**
 
 | Company | Location | Innovation shown | Saved |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Falcon Plastics | Brookings, SD | 1st Automated Mfg: latch cell, 5,900→3,000 hrs, $255k/yr | ALREADY saved |
 | Intek Plastics | Hastings, MN | 1st HR: digital HR ecosystem, Copilot linked; 54.7%→16.7% turnover | SAVED 12/4 |
 | RD Industries | Omaha, NE | 2nd Automated: vision SCARA robotic assembly, ~2x output | SAVED 12/4 |
-| Deluxe Plastics | Medford, WI | 3rd Automated: part removal/degaing/pad print cell | ALREADY saved |
+| Deluxe Plastics | Medford, WI | 3rd Automated: part removal, degating, pad print cell | ALREADY saved |
 | ADMO, Inc. | Elgin, IL | 2nd HR: **Practical AI-enabled workforce (Copilot, ChatGPT, Power Automate)** | SAVED 12/4 |
 | Mergon Corp. | Anderson, SC | 3rd HR: BI dashboard on BambooHR | SAVED 12/4 |
 | Makuta Technics | Shelbyville, IN | Viewer's Choice: 2-shot micro molding | SAVED 12/4 |
@@ -30,6 +30,7 @@ Source: plasticsbusinessmag.com press release (fetched 2026-12-04). 17 submissio
 Note: ADMO and Intek are the two strongest AI signals in the list (both run AI workforces already).
 
 ---
+
 ## (a) Innovation Award winners — every named company found
 
 Official history (2015–2024) verified from MAPP's own award page via archive:

@@ -1,13 +1,14 @@
 import { getCookie, setCookie } from "~/lib/http";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "~/db";
 import { clientMembers } from "~/db/schema";
 import { supabaseAdmin } from "./supabase";
+import { signClientSession, verifyClientSession } from "./client-session-token";
 
 const COOKIE_NAME = "mc-client-session";
 const COOKIE_OPTS = {
 	httpOnly: true,
-	secure: false,
+	secure: process.env.NODE_ENV === "production",
 	sameSite: "lax" as const,
 	path: "/",
 	maxAge: 60 * 60 * 24 * 7,
@@ -21,7 +22,7 @@ export type ClientMemberSession = {
 
 /** Returns the authenticated member record, or null. */
 export async function getClient(): Promise<ClientMemberSession | null> {
-	const memberId = getCookie(COOKIE_NAME);
+	const memberId = verifyClientSession(getCookie(COOKIE_NAME), process.env.SUPABASE_SERVICE_KEY ?? "");
 	if (!memberId) return null;
 
 	const [member] = await db
@@ -31,7 +32,7 @@ export async function getClient(): Promise<ClientMemberSession | null> {
 			email: clientMembers.email,
 		})
 		.from(clientMembers)
-		.where(eq(clientMembers.id, memberId))
+		.where(and(eq(clientMembers.id, memberId), eq(clientMembers.isActive, true)))
 		.limit(1);
 
 	return member ?? null;
@@ -66,13 +67,13 @@ export async function clientSignIn(email: string, password: string) {
 		return { error: "Something went wrong. Please try again." };
 	}
 
-	setCookie(COOKIE_NAME, row.id, COOKIE_OPTS);
+	setClientSessionCookie(row.id);
 	return { error: null };
 }
 
 /** Issues the portal session cookie (login + invite activation). */
 export function setClientSessionCookie(memberId: string) {
-	setCookie(COOKIE_NAME, memberId, COOKIE_OPTS);
+	setCookie(COOKIE_NAME, signClientSession(memberId, process.env.SUPABASE_SERVICE_KEY ?? ""), COOKIE_OPTS);
 }
 
 export async function clientSignOut() {

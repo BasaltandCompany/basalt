@@ -8,10 +8,11 @@
 // versioned PUT. This is the trust boundary: /api/tx applies ONLY whitelisted
 // fields on whitelisted kinds.
 import { eq, inArray } from "drizzle-orm";
-import { getTableName } from "drizzle-orm";
+import { getTableName, getTableColumns } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { db } from "~/db";
-import { emailOutbox, emailThreads, OUTREACH_STAGES, outreachProspects, projectStatus, projects } from "~/db/schema";
+import { emailOutbox, emailThreads, ISSUE_STATUSES, issues, OUTREACH_STAGES, outreachProspects, projectStatus, projects, projectProofs, sequenceTemplates } from "~/db/schema";
+import { PROOF_FIELDS, proofFieldError } from "~/lib/proof";
 
 export type WireTx = {
 	id: string;
@@ -25,16 +26,27 @@ export type WireTx = {
 export const SYNC_KINDS: Record<string, { table: PgTable; whitelist: readonly string[] | null }> = {
 	"email-thread": { table: emailThreads, whitelist: null },
 	"email-draft": { table: emailOutbox, whitelist: null },
-	prospect: { table: outreachProspects, whitelist: ["stage", "nextActionAt"] },
+	prospect: { table: outreachProspects, whitelist: ["stage", "nextActionAt", "nextActionNote", "notes", "sourceNote", "sequenceTemplateId", "sequenceStep"] },
+	// templates are seeded (scripts/seed-sequence-template.ts) and edited rarely —
+	// read-only over the tx API: validateTx rejects every op for null-whitelist
+	// kinds, and applyTxs enforces the same rule (engine doesn't trust callers).
+	// Editing is a future admin surface.
+	"sequence-template": { table: sequenceTemplates, whitelist: null },
+	proof: { table: projectProofs, whitelist: PROOF_FIELDS },
 	project: {
 		table: projects,
 		whitelist: ["name", "status", "startDate", "endDate", "notes", "hourlyRate", "fixedPrice", "monthlyCapHours"],
+	},
+	issue: {
+		table: issues,
+		whitelist: ["status", "priority", "assignee", "title", "description", "projectId"],
 	},
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STAGE_SET: Set<string> = new Set(OUTREACH_STAGES);
 const PROJECT_STATUS_SET: Set<string> = new Set(projectStatus.enumValues);
+const ISSUE_STATUS_SET: Set<string> = new Set(ISSUE_STATUSES);
 
 /** Pure trust-boundary check for one wire tx — error string or null. No DB. */
 export function validateTx(input: unknown): string | null {
@@ -46,19 +58,44 @@ export function validateTx(input: unknown): string | null {
 	if (!def) return `unknown kind: ${tx.kind}`;
 	if (tx.op !== "update" && tx.op !== "create" && tx.op !== "delete") return `unknown op: ${tx.op}`;
 	if (def.whitelist === null) return `kind ${tx.kind} is read-only over the tx API (workflow)`;
+	if (tx.kind === "proof" && tx.op !== "update") return "Proof creation and consent are workflows.";
 	if (tx.op === "update") {
 		if (typeof tx.changes !== "object" || tx.changes === null || !Object.keys(tx.changes).length) return "update requires changes";
 		for (const [field, change] of Object.entries(tx.changes)) {
 			if (!def.whitelist.includes(field)) return `field ${field} not writable on ${tx.kind}`;
 			if (typeof change !== "object" || change === null || !("to" in change)) return `change for ${field} missing "to"`;
+			if (tx.kind === "proof") {
+				const error = proofFieldError(field, change.to);
+				if (error) return error;
+			}
 		}
 		if (tx.kind === "prospect") {
 			const stage = tx.changes.stage?.to;
 			if (stage !== undefined && (typeof stage !== "string" || !STAGE_SET.has(stage))) return `unknown stage: ${String(stage)}`;
+			for (const f of ["notes", "sourceNote", "nextActionNote"] as const) {
+				const v = tx.changes[f]?.to;
+				if (v !== undefined && v !== null && typeof v !== "string") return `${f} must be a string`;
+			}
+			const next = tx.changes.nextActionAt?.to;
+			if (next !== undefined && next !== null && typeof next !== "string" && !(next instanceof Date))
+				return `nextActionAt must be a date: ${String(next)}`;
+			const tplId = tx.changes.sequenceTemplateId?.to;
+			if (tplId !== undefined && tplId !== null && (typeof tplId !== "string" || !UUID_RE.test(tplId)))
+				return `sequenceTemplateId must be a uuid: ${String(tplId)}`;
+			const step = tx.changes.sequenceStep?.to;
+			if (step !== undefined && step !== null && (typeof step !== "number" || !Number.isInteger(step) || step < 1))
+				return `sequenceStep must be a positive integer: ${String(step)}`;
 		}
 		if (tx.kind === "project") {
 			const status = tx.changes.status?.to;
 			if (status !== undefined && (typeof status !== "string" || !PROJECT_STATUS_SET.has(status))) return `unknown status: ${String(status)}`;
+		}
+		if (tx.kind === "issue") {
+			const status = tx.changes.status?.to;
+			if (status !== undefined && (typeof status !== "string" || !ISSUE_STATUS_SET.has(status))) return `unknown status: ${String(status)}`;
+			const priority = tx.changes.priority?.to;
+			if (priority !== undefined && (typeof priority !== "number" || !Number.isInteger(priority) || priority < 0 || priority > 4))
+				return `priority must be 0-4: ${String(priority)}`;
 		}
 	} else if (tx.op === "create") {
 		if (typeof tx.row !== "object" || tx.row === null || typeof (tx.row as Record<string, unknown>).id !== "string") return "create requires row.id";
@@ -66,6 +103,19 @@ export function validateTx(input: unknown): string | null {
 	return null;
 }
 
+
+/** JSON txs arrive with dates as ISO strings; drizzle timestamp/date columns
+ *  (mode "date") need Date instances — before this, ANY tx touching a date
+ *  field 500'd with "toISOString is not a function". Revive per column type,
+ *  one generic place, so every kind gets it. */
+export function reviveDateFields(table: PgTable, row: Record<string, unknown>): Record<string, unknown> {
+	const cols = getTableColumns(table) as Record<string, { dataType?: string }>;
+	const out: Record<string, unknown> = {};
+	for (const [k, v] of Object.entries(row)) {
+		out[k] = cols[k]?.dataType === "date" && typeof v === "string" ? new Date(v) : v;
+	}
+	return out;
+}
 
 /** Apply validated txs inside ONE database transaction. Idempotent by
  *  construction: update = set values; create = insert-or-ignore (client
@@ -78,15 +128,24 @@ export async function applyTxs(
 	const results: { id: string; ok: boolean; error?: string; row?: Record<string, unknown> }[] = [];
 	await db.transaction(async (txdb) => {
 		for (const tx of txs) {
+			// belt-and-suspenders with validateTx: null-whitelist kinds are
+			// read-only over the tx API — enforced here too so the invariant
+			// holds even for a caller that skipped validation
+			if (SYNC_KINDS[tx.kind]?.whitelist === null) {
+				results.push({ id: tx.id, ok: false, error: `kind ${tx.kind} is read-only over the tx API (workflow)` });
+				continue;
+			}
 			// biome-ignore lint/suspicious/noExplicitAny: generic registry tables —
 			// drizzle's column access on PgTable needs the cast
 			const table = SYNC_KINDS[tx.kind].table as any;
 			if (tx.op === "update") {
 				const set: Record<string, unknown> = {};
 				for (const [field, change] of Object.entries(tx.changes ?? {})) set[field] = change.to;
-				await txdb.update(table).set(set).where(eq(table.id, tx.rowId));
+				// A changed claim or evidence needs a fresh deliberate publication.
+				if (tx.kind === "proof" && Object.keys(set).some((field) => field !== "followUpOn")) set.publishedAt = null;
+				await txdb.update(table).set(reviveDateFields(table, set)).where(eq(table.id, tx.rowId));
 			} else if (tx.op === "create") {
-				await txdb.insert(table).values(tx.row ?? {}).onConflictDoNothing({ target: table.id });
+				await txdb.insert(table).values(reviveDateFields(table, tx.row ?? {})).onConflictDoNothing({ target: table.id });
 			} else {
 				await txdb.delete(table).where(eq(table.id, tx.rowId));
 			}

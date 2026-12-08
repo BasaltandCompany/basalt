@@ -1,8 +1,11 @@
 import { query, formAction, revalidate } from "@solidjs/router";
 import { redirect } from "@solidjs/web";
-import { eq, and, desc, asc, inArray, isNull, isNotNull, ilike, gt, gte, lte, notInArray, sql } from "drizzle-orm";
+import { eq, and, desc, asc, inArray, isNull, isNotNull, ilike, gt, gte, lte, notInArray, or, sql } from "drizzle-orm";
 import { getTableColumns } from "drizzle-orm";
+import { acceptanceImportNote, importQuoteDeliverables } from "~/lib/quote-import";
+import { ensureSavedSearches } from "~/lib/saved-searches";
 import { dateOrNull } from "./queries";
+import { UUID_RE } from "~/lib/uuid";
 import { getAuthedClient, getCurrentUser } from "./session";
 import { exchangeGithubCode, verifyGithubAuthState } from "./github-prs";
 import { supabaseService } from "./supabase";
@@ -17,11 +20,17 @@ import {
 	invoices,
 	deliverables,
 	deliverableUpdates,
+	issues,
+	issueComments,
+	users,
 	projectUpdates,
 	timeEntries,
 	tools,
 	apiKeys,
 	outreachProspects,
+	sequenceTemplates,
+	savedSearches,
+	prospectTouches,
 	videos,
 	campaigns,
 	campaignCompanies,
@@ -39,11 +48,17 @@ import {
 	githubInstallations,
 	reviewerInstallations,
 	reviewerReviews,
+	securityFindings,
+	techAssets,
+	securityReports,
+	fixRequests,
+	SECURITY_FINDING_STATUSES,
 } from "~/db/schema";
 import type {
 	DocumentType,
 	InvoiceStatus,
 	DeliverableStatus,
+	IssueStatus,
 	OutreachStage,
 	OutreachProspect,
 	CampaignTouch,
@@ -55,6 +70,7 @@ import { normalizeBrainTools } from "~/lib/brain-activity";
 import { contactSuggestionsFor, latestThreadFor } from "~/lib/outreach-email";
 import { triggerSyncIfStale } from "~/lib/email-queries";
 import { lintVoiceText, recordLintOverrides } from "~/lib/voice-lint-db";
+import { DEFAULT_TEMPLATE_DESCRIPTION, DEFAULT_TEMPLATE_NAME, DEFAULT_TEMPLATE_STEPS } from "~/lib/sequence";
 import { sendStatusUpdateEmail, sendQuoteReadyEmail } from "~/lib/notify";
 import { campaignStats } from "~/lib/campaign-stats";
 import { setProspectVideo } from "~/lib/videos";
@@ -489,7 +505,7 @@ export const getDeliverablesQuery = query(async (projectId: string) => {
 			url: pullRequests.url,
 		})
 		.from(entityLinks)
-		.innerJoin(pullRequests, eq(pullRequests.id, entityLinks.toId))
+		.innerJoin(pullRequests, sql`${entityLinks.toId} = ${pullRequests.id}::text`)
 		.where(
 			and(
 				eq(entityLinks.fromKind, "deliverable"),
@@ -576,7 +592,158 @@ export const deleteDeliverableAction = formAction(async (formData: FormData) => 
 	}
 }, "deleteDeliverable");
 
-// ── Meeting drafts (Anarlog publisher) ─────────────────────────────────
+// ── Issues (internal tracker) ─────────────────────────────────────
+
+// All issues across projects with comment + PR counts for the board list.
+// Rows feed the sync pool; field edits ride transact({kind:"issue"}).
+export const getIssuesQuery = query(async () => {
+	"use server";
+	await requireAdmin();
+	const rows = await db
+		.select({ ...getTableColumns(issues), projectName: projects.name })
+		.from(issues)
+		.leftJoin(projects, eq(projects.id, issues.projectId))
+		.orderBy(desc(issues.updatedAt));
+	if (rows.length === 0) return [];
+	const commentCounts = await db
+		.select({ issueId: issueComments.issueId, n: sql<number>`count(*)`.mapWith(Number) })
+		.from(issueComments)
+		.where(inArray(issueComments.issueId, rows.map((r) => r.id)))
+		.groupBy(issueComments.issueId);
+	const prCounts = await db
+		.select({ issueId: entityLinks.fromId, n: sql<number>`count(*)`.mapWith(Number) })
+		.from(entityLinks)
+		.where(
+			and(
+				eq(entityLinks.fromKind, "issue"),
+				eq(entityLinks.toKind, "pull_request"),
+				eq(entityLinks.linkType, "pr"),
+				inArray(entityLinks.fromId, rows.map((r) => r.id)),
+			),
+		)
+		.groupBy(entityLinks.fromId);
+	const comments = new Map(commentCounts.map((c) => [c.issueId, c.n]));
+	const prs = new Map(prCounts.map((p) => [p.issueId, p.n]));
+	return rows.map((r) => ({ ...r, commentCount: comments.get(r.id) ?? 0, prCount: prs.get(r.id) ?? 0 }));
+}, "admin-issues");
+
+// One issue with its comment thread and linked PRs (detail page).
+export const getIssueQuery = query(async (issueId: string) => {
+	"use server";
+	await requireAdmin();
+	const [issue] = await db
+		.select({ ...getTableColumns(issues), projectName: projects.name })
+		.from(issues)
+		.leftJoin(projects, eq(projects.id, issues.projectId))
+		.where(eq(issues.id, issueId))
+		.limit(1);
+	if (!issue) return null;
+	const [comments, prs] = await Promise.all([
+		db.select().from(issueComments).where(eq(issueComments.issueId, issueId)).orderBy(asc(issueComments.createdAt)),
+		db
+			.select({
+				repo: pullRequests.repo,
+				number: pullRequests.number,
+				title: pullRequests.title,
+				state: pullRequests.state,
+				merged: pullRequests.merged,
+				url: pullRequests.url,
+			})
+			.from(entityLinks)
+				.innerJoin(pullRequests, sql`${entityLinks.toId} = ${pullRequests.id}::text`)
+			.where(
+				and(
+					eq(entityLinks.fromKind, "issue"),
+					eq(entityLinks.toKind, "pull_request"),
+					eq(entityLinks.linkType, "pr"),
+					eq(entityLinks.fromId, issueId),
+				),
+			),
+	]);
+	return { ...issue, comments, prs };
+}, "admin-issue");
+
+export const createIssueAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const title = String(formData.get("title") || "").trim();
+	if (!title) return { error: "Title is required" };
+	const projectId = String(formData.get("project_id") || "");
+	const status = String(formData.get("status") || "backlog") as IssueStatus;
+	await db.insert(issues).values({
+		title,
+		description: String(formData.get("description") || ""),
+		status,
+		priority: Number(formData.get("priority") ?? 0) || 0,
+		assignee: String(formData.get("assignee") || "") || null,
+		...(projectId ? { projectId } : {}),
+	});
+	await revalidate(getIssuesQuery.key);
+	return { success: "Issue created." };
+}, "createIssue");
+
+export const createIssueCommentAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const issueId = String(formData.get("issue_id"));
+	const body = String(formData.get("body") || "").trim();
+	if (!body) return { error: "Comment cannot be empty" };
+	await db.insert(issueComments).values({ issueId, author: "collin", body });
+	await db.update(issues).set({ updatedAt: new Date() }).where(eq(issues.id, issueId));
+	await revalidate(getIssueQuery.key);
+	await revalidate(getIssuesQuery.key);
+	const ref = formData.get("_referer");
+	throw redirect(ref ? String(ref) : `/admin/issues/${issueId}`);
+}, "createIssueComment");
+
+export const deleteIssueAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const id = String(formData.get("id"));
+	try {
+		await db.delete(issues).where(eq(issues.id, id));
+		await revalidate(getIssuesQuery.key);
+		return { success: "Issue deleted." };
+	} catch (e) {
+		return { error: e instanceof Error ? e.message : "Failed to delete issue." };
+	}
+}, "deleteIssue");
+
+// ── Users (issue-assignee vocabulary) ─────────────────────────────
+
+export const getUsersQuery = query(async () => {
+	"use server";
+	await requireAdmin();
+	return db.select().from(users).orderBy(asc(users.name));
+}, "admin-users");
+
+export const createUserAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const name = String(formData.get("name") || "").trim();
+	if (!name) return { error: "Name is required" };
+	const kind = String(formData.get("kind") || "human") === "agent" ? "agent" : "human";
+	try {
+		await db.insert(users).values({ name, kind });
+	} catch {
+		return { error: `A user named "${name}" already exists.` };
+	}
+	await revalidate(getUsersQuery.key);
+	return { success: `User ${name} added.` };
+}, "createUser");
+
+export const toggleUserActiveAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const id = String(formData.get("id"));
+	const [row] = await db.select({ active: users.active }).from(users).where(eq(users.id, id)).limit(1);
+	if (!row) return { error: "User not found" };
+	await db.update(users).set({ active: !row.active }).where(eq(users.id, id));
+	await revalidate(getUsersQuery.key);
+	return { success: row.active ? "User deactivated." : "User reactivated." };
+}, "toggleUserActive");
+
+// ── Meeting drafts (Anarlog publisher) ─────────────────────────────
 
 export interface TranscriptBlock {
 	speaker: string;
@@ -871,6 +1038,7 @@ export const getOutreachQuery = query(async () => {
 	// synced rows, and fresh rows land on the next board load (sync is
 	// fire-and-forget — never block the board on Gmail round-trips)
 	await triggerSyncIfStale().catch(() => {});
+	await ensureDefaultSequenceTemplate();
 	const rows = await db
 		.select()
 		.from(outreachProspects)
@@ -888,23 +1056,18 @@ export const getOutreachQuery = query(async () => {
 		}
 		all.push({ ...p, emailStatus: status, video: p.id ? (videoByProspect.get(p.id) ?? null) : null });
 	}
-	const now = new Date();
-	const due = all
-		.filter(
-			(p) =>
-				p.nextActionAt &&
-				p.nextActionAt <= now &&
-				p.stage !== "won" &&
-				p.stage !== "shutdown",
-		)
-		.sort(
-			(a, b) => a.nextActionAt!.getTime() - b.nextActionAt!.getTime(),
-		);
+	// due list is computed client-side from pooled rows (local-day boundary),
+	// so the query only ships the corpus
 	const campaignList = await db
 		.select({ id: campaigns.id, name: campaigns.name })
 		.from(campaigns)
 		.orderBy(asc(campaigns.name));
-	return { all, due, campaigns: campaignList };
+	// sequence templates for apply/advance UIs (read-only here — seeded, rarely edited)
+	const templates = await db
+		.select({ id: sequenceTemplates.id, name: sequenceTemplates.name, steps: sequenceTemplates.steps })
+		.from(sequenceTemplates)
+		.orderBy(asc(sequenceTemplates.name));
+	return { all, campaigns: campaignList, templates };
 }, "admin-outreach");
 
 export const createOutreachAction = formAction(async (formData: FormData) => {
@@ -998,6 +1161,38 @@ export const setOutreachIcpAction = formAction(async (formData: FormData) => {
 	await revalidate(getOutreachQuery.key);
 	return { success: "ICP fields saved." };
 }, "setOutreachIcp");
+
+// ── Sequence templates (multi-touch cadences) ─────────────────────
+
+/** Lazily seed the default cadence (ensureIcpFunnel pattern): the schema
+ *  migration ships no rows, so first admin load inserts the template.
+ *  Idempotent — a no-op once the row exists (collin can edit it freely after).
+ *  ponytail: NOT exported — Solid Start compiles exported functions of
+ *  route-imported modules into the client bundle, and this touches ~/db
+ *  ("import bun" unresolvable in the client build; ssr-probe/docker CI). */
+async function ensureDefaultSequenceTemplate() {
+	const [row] = await db
+		.select({ id: sequenceTemplates.id })
+		.from(sequenceTemplates)
+		.where(eq(sequenceTemplates.name, DEFAULT_TEMPLATE_NAME))
+		.limit(1);
+	if (row) return;
+	await db
+		.insert(sequenceTemplates)
+		.values({
+			name: DEFAULT_TEMPLATE_NAME,
+			description: DEFAULT_TEMPLATE_DESCRIPTION,
+			steps: DEFAULT_TEMPLATE_STEPS,
+		})
+		.onConflictDoNothing({ target: sequenceTemplates.name });
+}
+
+export const getSequenceTemplatesQuery = query(async () => {
+	"use server";
+	await requireAdmin();
+	await ensureDefaultSequenceTemplate();
+	return db.select().from(sequenceTemplates).orderBy(asc(sequenceTemplates.name));
+}, "admin-sequences");
 
 // Sidebar badge: prospects whose next action is due now (excludes terminal stages).
 export const getDueOutreachCountQuery = query(async () => {
@@ -1516,6 +1711,60 @@ export const getProjectQuotesQuery = query(async (projectId: string) => {
 	}));
 }, "admin-project-quotes");
 
+// Quote line items across this project's quotes — the "parts" hours can be
+// attributed to. Feeds the Log Time form and the per-part burn summary.
+export const getProjectQuotePartsQuery = query(async (projectId: string) => {
+	"use server";
+	await requireAdmin();
+	return db
+		.select({
+			id: quoteItems.id,
+			quoteId: quotes.id,
+			quoteTitle: quotes.title,
+			quoteStatus: quotes.status,
+			name: quoteItems.name,
+			group: quoteItems.group,
+			quotedHours: quoteItems.hours,
+		})
+		.from(quoteItems)
+		.innerJoin(quotes, eq(quotes.id, quoteItems.quoteId))
+		.where(and(eq(quotes.projectId, projectId), notInArray(quotes.status, ["rejected"])))
+		.orderBy(desc(quotes.updatedAt), asc(quoteItems.sortOrder));
+}, "admin-project-quote-parts");
+
+// One round-trip for the quick-log form's three lookups — firing them as
+// three separate RPCs made the selects lag behind the project pick.
+export const getLogTargetsQuery = query(async (projectId: string) => {
+	"use server";
+	await requireAdmin();
+	const [deliverableRows, partRows, entryRows] = await Promise.all([
+		db
+			.select({ id: deliverables.id, title: deliverables.title })
+			.from(deliverables)
+			.where(eq(deliverables.projectId, projectId))
+			.orderBy(asc(deliverables.sortOrder)),
+		db
+			.select({
+				id: quoteItems.id,
+				quoteId: quotes.id,
+				quoteTitle: quotes.title,
+				quoteStatus: quotes.status,
+				name: quoteItems.name,
+				group: quoteItems.group,
+				quotedHours: quoteItems.hours,
+			})
+			.from(quoteItems)
+			.innerJoin(quotes, eq(quotes.id, quoteItems.quoteId))
+			.where(and(eq(quotes.projectId, projectId), notInArray(quotes.status, ["rejected"])))
+			.orderBy(desc(quotes.updatedAt), asc(quoteItems.sortOrder)),
+		db
+			.select({ id: timeEntries.id, quoteItemId: timeEntries.quoteItemId, hours: timeEntries.hours })
+			.from(timeEntries)
+			.where(eq(timeEntries.projectId, projectId)),
+	]);
+	return { deliverables: deliverableRows, parts: partRows, entries: entryRows };
+}, "admin-log-targets");
+
 export const getQuoteQuery = query(async (id: string) => {
 	"use server";
 	await requireAdmin();
@@ -1537,11 +1786,22 @@ export const getQuoteQuery = query(async (id: string) => {
 		db.select().from(quoteVersions).where(eq(quoteVersions.quoteId, id)).orderBy(desc(quoteVersions.version)),
 		db.select().from(quoteSignatures).where(eq(quoteSignatures.quoteId, id)).orderBy(desc(quoteSignatures.createdAt)),
 	]);
+	// logged hours per line item — the estimate-vs-actual calibration loop
+	const loggedByItem = new Map(
+		items.length
+			? (await db
+					.select({ quoteItemId: timeEntries.quoteItemId, logged: sql<number>`sum(${timeEntries.hours})` })
+					.from(timeEntries)
+					.where(inArray(timeEntries.quoteItemId, items.map((i) => i.id)))
+					.groupBy(timeEntries.quoteItemId)).map((r) => [r.quoteItemId as string, Number(r.logged)])
+			: [] as [string, number][],
+	);
+	const itemsWithLogged = items.map((i) => ({ ...i, loggedHours: loggedByItem.get(i.id) ?? 0 }));
 	return {
 		...row.quote,
 		companyName: row.companyName,
 		projectName: row.projectName,
-		items,
+		items: itemsWithLogged,
 		totals: computeQuoteTotals(items),
 		bodyDoc: bodyDoc[0] ?? null,
 		versions,
@@ -1643,21 +1903,7 @@ export const importQuoteToProjectAction = formAction(async (formData: FormData) 
 		await db.update(projects).set(projectValues).where(eq(projects.id, projectId));
 	}
 
-	const items = await db
-		.select()
-		.from(quoteItems)
-		.where(and(eq(quoteItems.quoteId, quoteId), eq(quoteItems.group, "required")));
-	const existing = await db
-		.select({ title: deliverables.title })
-		.from(deliverables)
-		.where(eq(deliverables.projectId, projectId));
-	const taken = new Set(existing.map((d) => d.title.toLowerCase()));
-	const fresh = items.filter((i) => !taken.has(i.name.toLowerCase()));
-	if (fresh.length) {
-		await db.insert(deliverables).values(
-			fresh.map((i) => ({ projectId, title: i.name, description: i.detail ?? "", sortOrder: i.sortOrder })),
-		);
-	}
+	const imported = await importQuoteDeliverables(db, quoteId, projectId);
 	await revalidate([
 		getQuoteQuery.keyFor(quoteId),
 		getQuotesQuery.key,
@@ -1666,7 +1912,7 @@ export const importQuoteToProjectAction = formAction(async (formData: FormData) 
 		getProjectsQuery.key,
 		getDeliverablesQuery.key,
 	]);
-	return { success: fresh.length ? `Attached — imported ${fresh.length} deliverable(s).` : "Attached." };
+	return { success: imported ? `Attached — imported ${imported} deliverable(s).` : "Attached." };
 }, "importQuoteToProject");
 
 export const upsertQuoteItemAction = formAction(async (formData: FormData) => {
@@ -1728,9 +1974,18 @@ export const setQuoteStatusAction = formAction(async (formData: FormData) => {
 		subtotal: totals.total,
 	});
 	await db.update(quotes).set({ status }).where(eq(quotes.id, id));
-	// accepted → sync the project's fixed price to the everything-in total
-	if (status === "accepted" && q.projectId) {
-		await db.update(projects).set({ fixedPrice: totals.total }).where(eq(projects.id, q.projectId));
+	// accepted → sync the project's fixed price to the everything-in total,
+	// and auto-import its required line items as deliverables (idempotent).
+	let importNote = "";
+	if (status === "accepted") {
+		if (q.projectId) {
+			await db.update(projects).set({ fixedPrice: totals.total }).where(eq(projects.id, q.projectId));
+			const imported = await importQuoteDeliverables(db, id, q.projectId);
+			importNote = acceptanceImportNote(imported, true);
+			if (imported > 0) await revalidate(getDeliverablesQuery.key);
+		} else {
+			importNote = acceptanceImportNote(0, false);
+		}
 	}
 	await revalidate([getQuoteQuery.keyFor(id), getQuotesQuery.key, getProjectQuotesQuery.key, getProjectQuery.key, getProjectsQuery.key]);
 	// draft → sent ("ready for review") notifies the company's portal members.
@@ -1749,7 +2004,7 @@ export const setQuoteStatusAction = formAction(async (formData: FormData) => {
 			console.error("[quote-notify]", e);
 		}
 	}
-	return { success: `Status → ${status}.${notifyNote}` };
+	return { success: `Status → ${status}.${notifyNote}${importNote}` };
 }, "setQuoteStatus");
 
 // Post a client-facing status update on a project; optionally broadcast it
@@ -1809,18 +2064,34 @@ export const getProjectUpdatesQuery = query(async (projectId: string) => {
 export const getPeopleQuery = query(async () => {
 	"use server";
 	await requireAdmin();
-	const [members, extras, memberships] = await Promise.all([
+	const [members, extras, memberships, prosp] = await Promise.all([
 		db.select().from(clientMembers).orderBy(desc(clientMembers.createdAt)),
 		db.select({ memberId: clientMemberEmails.memberId, email: clientMemberEmails.email }).from(clientMemberEmails),
 		db
 			.select({ memberId: clientCompanyMembers.memberId, companyId: companies.id, companyName: companies.name })
 			.from(clientCompanyMembers)
 			.innerJoin(companies, eq(clientCompanyMembers.companyId, companies.id)),
+		// this person's outreach pipeline rows (contactId), with the CRM company
+		// name when the prospect is linked to one
+		db
+			.select({
+				contactId: outreachProspects.contactId,
+				id: outreachProspects.id,
+				company: outreachProspects.company,
+				companyId: outreachProspects.companyId,
+				companyName: companies.name,
+				stage: outreachProspects.stage,
+			})
+			.from(outreachProspects)
+			.leftJoin(companies, eq(outreachProspects.companyId, companies.id)),
 	]);
 	return members.map((m) => ({
 		...m,
 		extraEmails: extras.filter((e) => e.memberId === m.id).map((e) => e.email),
 		companies: memberships.filter((x) => x.memberId === m.id).map((x) => ({ id: x.companyId, name: x.companyName })),
+		prospects: prosp
+			.filter((pr) => pr.contactId === m.id)
+			.map((pr) => ({ id: pr.id, company: pr.company, companyId: pr.companyId ?? null, companyName: pr.companyName ?? null, stage: pr.stage })),
 	}));
 }, "admin-people");
 
@@ -1829,6 +2100,27 @@ export const getPersonQuery = query(async (id: string) => {
 	await requireAdmin();
 	return getPersonDossier(id);
 }, "admin-person");
+
+export const getSavedSearchesQuery = query(async () => {
+	"use server";
+	await requireAdmin();
+	await ensureSavedSearches();
+	return db.select().from(savedSearches).orderBy(savedSearches.name);
+}, "admin-saved-searches");
+
+/** Touch history for one prospect card (newest first, capped — the full list
+ *  is the audit record; the dialog shows the recent tail). */
+export const getProspectTouchesQuery = query(async (prospectId: string) => {
+	"use server";
+	await requireAdmin();
+	if (!UUID_RE.test(prospectId)) return [];
+	return db
+		.select()
+		.from(prospectTouches)
+		.where(eq(prospectTouches.prospectId, prospectId))
+		.orderBy(desc(prospectTouches.completedAt))
+		.limit(20);
+}, "admin-prospect-touches");
 
 const uniqueEmailError = (e: unknown) =>
 	e instanceof Error && "code" in e && (e as { code?: string }).code === "23505"
@@ -1855,6 +2147,63 @@ export const createPersonAction = formAction(async (formData: FormData) => {
 		return { error: uniqueEmailError(e) };
 	}
 }, "create-person");
+
+/**
+ * One-click bridge from an outreach prospect's inline contact to the People
+ * system: creates the person (or reuses an existing profile with the same
+ * address), creates/links the CRM company row so company links resolve, and
+ * wires the prospect's contactId/companyId. Idempotent — safe to re-click.
+ */
+export const promoteProspectContactAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const id = String(formData.get("id"));
+	if (!id) return { error: "id is required" };
+	const [p] = await db.select().from(outreachProspects).where(eq(outreachProspects.id, id)).limit(1);
+	if (!p) return { error: "Prospect not found." };
+	if (p.contactId) return { success: "Already a person." };
+	const name = (p.contactName ?? "").trim();
+	const email = (p.email ?? "").trim().toLowerCase();
+	if (!name || !email) return { error: "Add a contact name and email first — people need an email." };
+
+	// person: reuse an existing profile with the same address, else create one
+	// (re-select on the unique-email race so promote never duplicates)
+	let [member] = await db.select().from(clientMembers).where(eq(clientMembers.email, email)).limit(1);
+	if (!member) {
+		try {
+			[member] = await db.insert(clientMembers).values({ name, email }).returning();
+		} catch {
+			[member] = await db.select().from(clientMembers).where(eq(clientMembers.email, email)).limit(1);
+		}
+	}
+	if (!member) return { error: "Could not create the person." };
+
+	// company: use the linked org, else match by exact name or alias (same
+	// conservative rule as reconcileProspectContacts), else create the row
+	let companyId = p.companyId;
+	if (!companyId) {
+		const [hit] = await db
+			.select({ id: companies.id })
+			.from(companies)
+			.where(
+				or(
+					sql`${companies.name} ILIKE ${p.company}`,
+					sql`coalesce(${companies.aliases}, '') ILIKE ${`%"${p.company}"%`}`,
+				),
+			)
+			.limit(1);
+		companyId =
+			hit?.id ??
+			(
+				await db.insert(companies).values({ name: p.company }).returning({ id: companies.id })
+			)[0].id;
+	}
+	await db.insert(clientCompanyMembers).values({ memberId: member.id, companyId }).onConflictDoNothing();
+	await db.update(outreachProspects).set({ contactId: member.id, companyId }).where(eq(outreachProspects.id, id));
+	await revalidate(getOutreachQuery.key);
+	await revalidate(getPeopleQuery.key);
+	return { success: `${member.name} is now a person.` };
+}, "promote-prospect-contact");
 
 export const addPersonEmailAction = formAction(async (formData: FormData) => {
 	"use server";
@@ -2028,3 +2377,248 @@ export const unlinkGithubIdentityAction = formAction(async (formData: FormData) 
 	await revalidate([getGithubIdentitiesQuery.key]);
 	return { success: "GitHub identity unlinked." };
 }, "unlink-github-identity");
+
+// ── Basalt Reviewer (installations + reviews + fix PRs) ────────────
+
+/** Installations with their company mapping — the reviewer service's old
+ *  Basic-auth /admin, now a dashboard page. */
+export const getReviewerInstallationsQuery = query(async () => {
+	"use server";
+	await requireAdmin();
+	const [installs, companyList] = await Promise.all([
+		db.select().from(reviewerInstallations).orderBy(reviewerInstallations.createdAt),
+		db.select({ id: companies.id, name: companies.name }).from(companies).orderBy(companies.name),
+	]);
+	return { installs, companies: companyList };
+}, "reviewer-installations");
+
+/** One toggle for the installations page: field picked from a whitelist so
+ *  the form can't write arbitrary columns. */
+export const updateReviewerInstallationAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const installationId = Number(formData.get("installation_id"));
+	const field = String(formData.get("field") || "");
+	if (!installationId) return { error: "Missing installation" };
+	switch (field) {
+		case "approve":
+			await db.update(reviewerInstallations).set({ approved: true, enabled: true }).where(eq(reviewerInstallations.installationId, installationId));
+			break;
+		case "enabled":
+			await db.update(reviewerInstallations).set({ enabled: formData.get("value") === "1" }).where(eq(reviewerInstallations.installationId, installationId));
+			break;
+		case "steward":
+			await db.update(reviewerInstallations).set({ steward: formData.get("value") === "1" }).where(eq(reviewerInstallations.installationId, installationId));
+			break;
+		case "companyId": {
+			const companyId = String(formData.get("value") || "");
+			if (companyId && !(await db.select({ id: companies.id }).from(companies).where(eq(companies.id, companyId)).limit(1)).length) {
+				return { error: "Unknown company" };
+			}
+			await db.update(reviewerInstallations).set({ companyId: companyId || null }).where(eq(reviewerInstallations.installationId, installationId));
+			break;
+		}
+		case "approvalsMode": {
+			const mode = String(formData.get("value") || "off");
+			if (!["off", "observe", "active"].includes(mode)) return { error: "Bad mode" };
+			await db.update(reviewerInstallations).set({ approvalsMode: mode }).where(eq(reviewerInstallations.installationId, installationId));
+			break;
+		}
+		default:
+			return { error: "Unknown field" };
+	}
+	await revalidate([getReviewerInstallationsQuery.key]);
+	return { success: "Saved." };
+}, "update-reviewer-installation");
+
+/** All audit findings (newest scan week first), with company names + the
+ *  latest weekly reports + recent fix requests. */
+export const getSecurityFindingsQuery = query(async () => {
+	"use server";
+	await requireAdmin();
+	const [rows, reports, jobs] = await Promise.all([
+		db
+			.select({ finding: securityFindings, companyName: companies.name })
+			.from(securityFindings)
+			.leftJoin(companies, eq(companies.id, securityFindings.companyId))
+			.orderBy(
+				desc(securityFindings.weekOf),
+				sql`array_position(array['critical','high','medium','low','info']::text[], ${securityFindings.severity}::text)`,
+				sql`array_position(array['new','open','fixed','accepted','false_positive']::text[], ${securityFindings.status}::text)`,
+			)
+			.limit(400),
+		db
+			.select({ report: securityReports, companyName: companies.name })
+			.from(securityReports)
+			.innerJoin(companies, eq(companies.id, securityReports.companyId))
+			.orderBy(desc(securityReports.weekOf))
+			.limit(30),
+		db.select().from(fixRequests).orderBy(desc(fixRequests.createdAt)).limit(20),
+	]);
+	return { findings: rows, reports, fixRequests: jobs, statuses: SECURITY_FINDING_STATUSES };
+}, "security-findings");
+
+/** Human decision on a finding — accepted / false_positive are sticky across
+ *  future scans; resetting to open puts it back in the live queue. */
+export const updateSecurityFindingStatusAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const id = String(formData.get("finding_id") || "");
+	const status = String(formData.get("status") || "");
+	if (!id || !(SECURITY_FINDING_STATUSES as readonly string[]).includes(status)) return { error: "Bad status" };
+	await db
+		.update(securityFindings)
+		.set({ status: status as (typeof SECURITY_FINDING_STATUSES)[number], resolvedAt: status === "fixed" ? new Date() : null })
+		.where(eq(securityFindings.id, id));
+	await revalidate([getSecurityFindingsQuery.key]);
+	return { success: "Status saved." };
+}, "update-security-finding-status");
+
+/** One-click fix PR from an admin page. Spawns the sandbox; the PR URL
+ *  lands back on the finding/review row when the runner calls home. */
+export const createFixRequestAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const findingId = String(formData.get("finding_id") || "");
+	const reviewId = String(formData.get("review_id") || "");
+	if (!findingId && !reviewId) return { error: "Nothing to fix" };
+	const { createFixRequest } = await import("~/lib/security/finding-fix");
+	const { reviewerDeps } = await import("~/lib/reviewer/deps");
+	try {
+		await createFixRequest(
+			reviewerDeps(),
+			findingId ? { kind: "security_finding", findingId } : { kind: "pr_review", reviewId: reviewId! },
+		);
+	} catch (err) {
+		return { error: err instanceof Error ? err.message : String(err) };
+	}
+	await revalidate([getSecurityFindingsQuery.key, getReviewerReviewsQuery.key]);
+	return { success: "Fix started — the PR link appears on the page when it opens." };
+}, "create-fix-request");
+
+// ── Tech assets: the per-company tech footprint behind the weekly scan ──
+
+export const getTechAssetsQuery = query(async () => {
+	"use server";
+	await requireAdmin();
+	const rows = await db
+		.select({ asset: techAssets, companyName: companies.name })
+		.from(techAssets)
+		.innerJoin(companies, eq(techAssets.companyId, companies.id))
+		.orderBy(asc(companies.name), asc(techAssets.kind), asc(techAssets.name));
+	const companyList = await db.select({ id: companies.id, name: companies.name }).from(companies).orderBy(asc(companies.name));
+	return { assets: rows, companies: companyList };
+}, "tech-assets");
+
+const TECH_ASSET_KINDS = ["repo", "site", "host"] as const;
+
+export const createTechAssetAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const companyId = String(formData.get("company_id") || "");
+	const kind = String(formData.get("kind") || "");
+	const name = String(formData.get("name") || "").trim();
+	const cpe = String(formData.get("cpe") || "").trim() || null;
+	const notes = String(formData.get("notes") || "").trim() || null;
+	const activeScan = formData.get("active_scan") === "on";
+	if (!companyId || !name) return { error: "Company and name are required." };
+	if (!(TECH_ASSET_KINDS as readonly string[]).includes(kind)) return { error: "Bad kind" };
+	if (kind === "repo" && !/^[^/\s]+\/[^/\s]+$/.test(name)) return { error: "Repo must look like owner/name" };
+	if (kind === "site" && !/^https?:\/\//.test(name)) return { error: "Site must be an http(s) URL" };
+	await db.insert(techAssets).values({ companyId, kind, name, cpe: kind === "host" ? cpe : null, notes, activeScan: kind === "site" ? activeScan : false });
+	await revalidate([getTechAssetsQuery.key]);
+	return { success: "Asset added." };
+}, "create-tech-asset");
+
+export const deleteTechAssetAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const id = String(formData.get("asset_id") || "");
+	if (!id) return { error: "Missing asset" };
+	await db.delete(techAssets).where(eq(techAssets.id, id));
+	await revalidate([getTechAssetsQuery.key]);
+	return { success: "Asset removed." };
+}, "delete-tech-asset");
+
+export const toggleTechAssetScanAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const id = String(formData.get("asset_id") || "");
+	if (!id) return { error: "Missing asset" };
+	const [row] = await db.select().from(techAssets).where(eq(techAssets.id, id)).limit(1);
+	if (!row || row.kind !== "site") return { error: "Only sites toggle active scan" };
+	await db.update(techAssets).set({ activeScan: !row.activeScan }).where(eq(techAssets.id, id));
+	await revalidate([getTechAssetsQuery.key]);
+	return { success: row.activeScan ? "Switched to passive." : "Switched to active scan." };
+}, "toggle-tech-asset-scan");
+
+/** One-time seed: pull the committed clients.json manifest into tech_assets so
+ *  the admin page starts populated; the workflow then reads the DB, not the file. */
+export const importClientsJsonAction = formAction(async () => {
+	"use server";
+	await requireAdmin();
+	const { readFile } = await import("node:fs/promises");
+	const path = await import("node:path");
+	const manifest: { clients: Array<{ slug: string; label: string; repos?: string[]; sites?: { url: string; activeScan?: boolean }[]; infra?: { label: string; cpe: string }[]; basaltCompanyId?: string }> } = JSON.parse(
+		await readFile(path.join(process.cwd(), "scripts/security/assets/clients.json"), "utf8"),
+	);
+	let created = 0;
+	for (const c of manifest.clients) {
+		if (!c.basaltCompanyId) continue;
+		const existing = await db.select({ id: techAssets.id }).from(techAssets).where(eq(techAssets.companyId, c.basaltCompanyId)).limit(1);
+		if (existing.length) continue;
+		const rows = [
+			...(c.repos ?? []).map((name) => ({ companyId: c.basaltCompanyId!, kind: "repo", name })),
+			...(c.sites ?? []).map((s) => ({ companyId: c.basaltCompanyId!, kind: "site", name: s.url, activeScan: !!s.activeScan })),
+			...(c.infra ?? []).map((i) => ({ companyId: c.basaltCompanyId!, kind: "host", name: i.label, cpe: i.cpe })),
+		];
+		if (rows.length) {
+			await db.insert(techAssets).values(rows);
+			created += rows.length;
+		}
+	}
+	await revalidate([getTechAssetsQuery.key]);
+	return created ? { success: `Imported ${created} assets from clients.json.` } : { success: "Nothing to import (companies already populated)." };
+}, "import-clients-json");
+
+/** One click: spawn fix-PR jobs for up to 5 open repo-scoped findings of a
+ *  company, most severe first. Each finding gets its own review + PR (the
+ *  per-finding caps and sandbox machinery apply unchanged). Site/infra
+ *  findings are skipped — they aren't repo-scoped and need a human. */
+export const fixAllOpenFindingsAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const companyId = String(formData.get("company_id") || "");
+	if (!companyId) return { error: "Missing company" };
+	const sevRank = sql`CASE ${securityFindings.severity} WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END`;
+	const rows = await db
+		.select({ id: securityFindings.id, title: securityFindings.title })
+		.from(securityFindings)
+		.where(
+			and(
+				eq(securityFindings.companyId, companyId),
+				inArray(securityFindings.status, ["new", "open"]),
+				notInArray(securityFindings.severity, ["info"]),
+				sql`${securityFindings.where} NOT LIKE '%://%' AND ${securityFindings.where} NOT LIKE '%.%'`,
+			),
+		)
+		.orderBy(sevRank, asc(securityFindings.firstSeenAt))
+		.limit(5);
+	if (!rows.length) return { success: "No open repo-scoped findings to fix." };
+
+	const { createFixRequest } = await import("~/lib/security/finding-fix");
+	const { reviewerDeps } = await import("~/lib/reviewer/deps");
+	let started = 0;
+	const errors: string[] = [];
+	for (const r of rows) {
+		try {
+			await createFixRequest(reviewerDeps(), { kind: "security_finding", findingId: r.id });
+			started++;
+		} catch (err) {
+			errors.push(`${r.title}: ${err instanceof Error ? err.message : String(err)}`);
+		}
+	}
+	await revalidate([getSecurityFindingsQuery.key]);
+	const note = errors.length ? ` ${errors.length} failed: ${errors.join("; ")}` : "";
+	return { success: `Started ${started} fix review${started === 1 ? "" : "s"} — PR links appear on each finding as they open.${note}` };
+}, "fix-all-open-findings");

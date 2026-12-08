@@ -26,20 +26,30 @@ import {
 	funnelItems,
 	funnelStageResults,
 	outreachProspects,
+	OUTREACH_STAGES,
 	OUTREACH_STAGE_LABELS,
 	videos,
 	shortLinks,
 	invoices,
 	deliverables,
+	agentRuns,
+	issues,
+	issueComments,
 	projectUpdates,
+	projectProofs,
 	pullRequests,
+	securityFindings,
+	techAssets,
 	reviewerInstallations,
 	reviewerReviews,
 	quotes,
 	quoteItems,
 	quoteSignatures,
 	secureShares,
+	sequenceTemplates,
 	tools,
+	users,
+	type User,
 } from "~/db/schema";
 import { computeQuoteTotals, type QuoteTotals } from "~/lib/quotes";
 import {
@@ -71,11 +81,12 @@ const contact = defineComponent({
 	kind: "contact",
 	label: "Contact",
 	description:
-		"A client-side person (portal login). Member of one or more companies; standalone admin page is future work.",
+		"A person — one profile per human (outreach targets and client-side people). Member of one or more companies; dossier at /admin/contacts/:id.",
 	table: clientMembers,
 	title: (r) => r.name,
 	subtitle: (r) => r.email,
 	status: { get: (r) => (r.isActive ? "active" : "inactive") },
+	adminPath: (r) => `/admin/contacts/${r.id}`,
 	search: { columns: [clientMembers.name, clientMembers.email] },
 });
 
@@ -102,6 +113,7 @@ const doc = defineComponent({
 	subtitle: (r) => [r.kind ?? "doc", r.genre].filter(Boolean).join(" · "),
 	status: {
 		get: (r) => r.status,
+		all: ["draft", "final", "scheduled", "publishing", "published", "failed"],
 		labels: { draft: "draft — awaiting human review" },
 	},
 	adminPath: (r) => `/admin/docs/${r.id}`,
@@ -118,6 +130,7 @@ const emailThread = defineComponent({
 	subtitle: (r) => r.fromEmail,
 	status: {
 		get: (r) => (r.archived ? "archived" : r.unread ? "unread" : "inbox"),
+		all: ["inbox", "unread", "archived"],
 	},
 	adminPath: () => `/admin/email`,
 	search: { columns: [emailThreads.subject, emailThreads.snippet] },
@@ -131,7 +144,10 @@ const emailDraft = defineComponent({
 	table: emailOutbox,
 	title: (r) => r.subject,
 	subtitle: (r) => `to ${r.toEmail}`,
-	status: { get: (r) => r.status },
+	status: {
+		get: (r) => r.status,
+		all: ["draft", "sending", "sent", "failed"],
+	},
 	adminPath: () => `/admin/email`,
 	search: { columns: [emailOutbox.subject, emailOutbox.toEmail] },
 });
@@ -156,7 +172,11 @@ const prospect = defineComponent({
 	table: outreachProspects,
 	title: (r) => r.company,
 	subtitle: (r) => r.contactName ?? r.email,
-	status: { get: (r) => r.stage, labels: OUTREACH_STAGE_LABELS },
+	status: {
+		get: (r) => r.stage,
+		all: [...OUTREACH_STAGES],
+		labels: OUTREACH_STAGE_LABELS,
+	},
 	adminPath: () => `/admin/outreach`,
 	search: {
 		columns: [outreachProspects.company, outreachProspects.contactName, outreachProspects.email, outreachProspects.notes],
@@ -168,6 +188,18 @@ const prospect = defineComponent({
 	],
 });
 
+const sequenceTemplate = defineComponent({
+	kind: "sequence-template",
+	label: "Sequence template",
+	description:
+		"A multi-touch outreach cadence — ordered touches (channel, day offset, subject/note stub). Applying one to a prospect row schedules its next actions; completing a touch advances the row to the next step.",
+	table: sequenceTemplates,
+	title: (r) => r.name,
+	subtitle: (r) => r.description,
+	adminPath: () => `/admin/sequences`,
+	search: { columns: [sequenceTemplates.name, sequenceTemplates.description] },
+});
+
 const video = defineComponent({
 	kind: "video",
 	label: "Video",
@@ -175,7 +207,10 @@ const video = defineComponent({
 	table: videos,
 	title: (r) => r.title,
 	subtitle: (r) => r.url,
-	status: { get: (r) => r.status },
+	status: {
+		get: (r) => r.status,
+		all: ["unwatched", "watching", "watched", "completed"],
+	},
 	adminPath: () => `/admin/videos`,
 	publicPath: (r) => `/v/${r.id}`,
 	search: { columns: [videos.title, videos.description, videos.url] },
@@ -194,6 +229,7 @@ const meeting = defineComponent({
 	subtitle: (r) => r.audioFileName ?? null,
 	status: {
 		get: (r) => r.visibility,
+		all: ["client", "draft"],
 		labels: { client: "published", draft: "draft (unpublished)" },
 	},
 	adminPath: (r) => `/admin/meetings/${r.id}`,
@@ -228,6 +264,7 @@ const secureShare = defineComponent({
 	subtitle: (r) => (r.note ? r.note : null),
 	status: {
 		get: (r) => (r.expiresAt && r.expiresAt.getTime() < Date.now() ? "expired" : r.status),
+		all: ["open", "closed", "expired"],
 		labels: { open: "open — accepting uploads", closed: "closed" },
 	},
 	adminPath: (r) => `/admin/secure-shares/${r.id}`,
@@ -243,7 +280,10 @@ const invoice = defineComponent({
 	table: invoices,
 	title: (r) => `Invoice ${r.number}`,
 	subtitle: (r) => `$${r.amount}`,
-	status: { get: (r) => r.status },
+	status: {
+		get: (r) => r.status,
+		all: ["draft", "sent", "paid"],
+	},
 	adminPath: (r) => `/admin/projects/${r.projectId}`,
 	search: { columns: [invoices.number, invoices.notes] },
 	ownerLinks: [{ key: "projectId", column: invoices.projectId, kind: "project" }],
@@ -258,12 +298,69 @@ const deliverable = defineComponent({
 	subtitle: (r) => r.description || null,
 	status: {
 		get: (r) => r.status,
+		all: ["planned", "in_progress", "review", "completed"],
 		labels: { in_progress: "in progress" },
 	},
 	adminPath: (r) => `/admin/projects/${r.projectId}`,
 	search: { columns: [deliverables.title, deliverables.description] },
 	ownerLinks: [{ key: "projectId", column: deliverables.projectId, kind: "project" }],
 });
+
+const agentRun = defineComponent({
+	kind: "agent-run",
+	label: "Agent run",
+	description: "One settled Pi task, with per-model usage, API-equivalent cost, wall runtime, and a human-confirmed deliverable/project reference.",
+	table: agentRuns,
+	title: (r) => r.title,
+	subtitle: (r) => `${r.workspace ?? "Pi"} · ${(r.elapsedMs / 60_000).toFixed(1)} min agent elapsed`,
+	status: { get: (r) => r.status, all: ["proposed", "confirmed", "dismissed"] },
+	adminPath: () => "/admin/agent-runs",
+	search: { columns: [agentRuns.title, agentRuns.workspace] },
+});
+
+// Issues — the internal Linear-lite tracker (Collin + agents). Distinct from
+// deliverables: deliverables are client-visible contract work shown in the
+// portal; issues are internal and never exposed there. projectId is a
+// reference (SET NULL on delete), so an issue survives its project. PRs link
+// via entity_links (ISS-<n> key, lib/github-prs.ts); get_component attaches
+// the comment thread as issue extras (same pattern as quote items).
+const issue = defineComponent({
+	kind: "issue",
+	label: "Issue",
+	description:
+		"An internal work item in the Linear-lite tracker (backlog → todo → in_progress → in_review → done). Agents and Collin create/move/comment via MCP + /admin/issues. NOT client-visible (that's a deliverable). ISS-<n> in a branch/PR title links the GitHub PR and moves status; optionally references a project.",
+	table: issues,
+	title: (r) => r.title,
+	subtitle: (r) =>
+		[`ISS-${r.number}`, r.assignee, r.description ? r.description.slice(0, 60) : null]
+			.filter(Boolean)
+			.join(" · ") || null,
+	status: {
+		get: (r) => r.status,
+		labels: {
+			in_progress: "in progress",
+			in_review: "in review",
+		},
+	},
+	adminPath: (r) => `/admin/issues/${r.id}`,
+	search: { columns: [issues.title, issues.description, issues.assignee] },
+	ownerLinks: [{ key: "projectId", column: issues.projectId, kind: "project" }],
+});
+
+// Internal dashboard users — the issue-assignee vocabulary (Collin + agents).
+const user = defineComponent({
+	kind: "user",
+	label: "User",
+	description:
+		"An internal dashboard user (human or agent) — the vocabulary for issue assignment. issues.assignee stores the name string, so renaming a user orphans past assignments — names are stable.",
+	table: users,
+	title: (r) => r.name,
+	subtitle: (r) => (r.kind === "agent" ? "agent" : null),
+	status: { get: (r) => (r.active ? "active" : "inactive") },
+	adminPath: () => `/admin/users`,
+	search: { columns: [users.name] },
+});
+
 
 // Project status updates: Collin's client-facing broadcast posts. Emailing
 // the company's stakeholders goes through lib/notify.ts (Resend); emailedAt
@@ -272,12 +369,13 @@ const projectUpdate = defineComponent({
 	kind: "project-update",
 	label: "Project update",
 	description:
-		"A client-facing status update posted on a project and broadcast by email to the company's portal members — the weekly-update record. Post from the admin project page; the email carries a preview + this week's hours/deliverables digest.",
+		"A client-facing status update posted on a project and broadcast by email to the company's portal members — the weekly-update record. Post from the admin project page; the email carries a preview + this week's deliverables digest.",
 	table: projectUpdates,
 	title: (r) => r.title ?? r.body.slice(0, 60),
 	subtitle: (r) => (r.emailedAt ? "emailed to stakeholders" : "posted — not emailed"),
 	status: {
 		get: (r) => (r.emailedAt ? "emailed" : "posted"),
+		all: ["posted", "emailed"],
 		labels: { posted: "posted — not emailed", emailed: "emailed to stakeholders" },
 	},
 	adminPath: (r) => `/admin/projects/${r.projectId}`,
@@ -298,6 +396,7 @@ const pullRequest = defineComponent({
 	subtitle: (r) => `${r.repo} · ${r.author}`,
 	status: {
 		get: (r) => (r.merged ? "merged" : r.state),
+		all: ["open", "merged", "closed"],
 		labels: { open: "open", merged: "merged", closed: "closed" },
 	},
 	search: { columns: [pullRequests.title, pullRequests.repo, pullRequests.headBranch] },
@@ -322,6 +421,7 @@ const prReview = defineComponent({
 		.join(" · "),
 	status: {
 		get: (r) => r.status,
+		all: ["posted", "failed", "skipped_draft", "skipped_bot", "skipped_unapproved", "skipped_budget", "skipped_too_large", "failed_ledger"],
 		labels: {
 			posted: "posted",
 			failed: "failed",
@@ -335,6 +435,45 @@ const prReview = defineComponent({
 	},
 	adminPath: () => `/admin/github/reviews`,
 	search: { columns: [reviewerReviews.repo] },
+});
+
+
+// Weekly security audit findings, upserted by the scan workflow's findings
+// POST. One row per deduped finding per company; statuses feed the deltas
+// (new/open/fixed) and human decisions (accepted/false_positive) are sticky.
+// Repo-scoped findings can open a fix PR from /admin/security.
+const securityFinding = defineComponent({
+	kind: "security_finding",
+	label: "Security finding",
+	description:
+		"One deduplicated finding from the weekly Basalt security audit — dependency CVEs, leaked secrets, SAST hits, RLS gaps, website issues, infra CVEs (KEV items flagged). Status drives the week-over-week deltas; a fix PR can be opened with one click.",
+	table: securityFindings,
+	title: (r) => r.title,
+	subtitle: (r) => `${r.tool} · ${r.severity}${r.where ? ` · ${r.where}` : ""}`,
+	status: {
+		get: (r) => r.status,
+		all: ["new", "open", "fixed", "accepted", "false_positive"],
+		labels: { new: "new this week", open: "still open", fixed: "fixed", accepted: "accepted risk", false_positive: "false positive" },
+	},
+	adminPath: () => `/admin/security`,
+	search: { columns: [securityFindings.title, securityFindings.where, securityFindings.fingerprint] },
+});
+
+const techAsset = defineComponent({
+	kind: "tech_asset",
+	label: "Tech asset",
+	description:
+		"One piece of a client's declared tech footprint — a git repo, a public-facing site, or a hosted system with its CPE. Drives the weekly security scan's targets (GET /api/security/targets) and what the client's report covers. Managed on /admin/tech.",
+	table: techAssets,
+	title: (r) => r.name,
+	subtitle: (r) => `${r.kind}${r.kind === "site" ? (r.activeScan ? " · active scan" : " · passive") : r.kind === "host" && r.cpe ? ` · ${r.cpe}` : ""}`,
+	status: {
+		get: (r) => (r.activeScan ? "active" : "in_roster"),
+		all: ["in_roster", "active"],
+		labels: { in_roster: "in roster", active: "active-scanned" },
+	},
+	adminPath: () => `/admin/tech`,
+	search: { columns: [techAssets.name, techAssets.notes] },
 });
 
 // Quote = fixed-price proposal that becomes the contract once accepted and
@@ -377,6 +516,7 @@ const quote = defineComponent({
 	},
 	status: {
 		get: (r) => r.status,
+		all: ["draft", "sent", "accepted", "rejected"],
 		labels: { sent: "sent — awaiting client", accepted: "accepted (signed)", rejected: "rejected" },
 	},
 	adminPath: (r) => `/admin/quotes/${r.id}`,
@@ -397,6 +537,7 @@ const tool = defineComponent({
 	subtitle: (r) => `${usd(r.monthlyCost)}/mo · ${r.cutoverDate ? `cut over ${new Date(r.cutoverDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : "planned"}`,
 	status: {
 		get: (r) => (r.cutoverDate ? "replaced" : "planned"),
+		all: ["replaced", "planned"],
 		labels: { replaced: "replaced — savings accruing", planned: "planned — not yet cut over" },
 	},
 	adminPath: (r) => `/admin/companies/${r.companyId}`,
@@ -460,6 +601,7 @@ const funnelItem = defineComponent({
 	},
 	status: {
 		get: (r) => (r.prospectId ? "promoted" : "pending"),
+		all: ["pending", "promoted"],
 		labels: { promoted: "promoted to outreach", pending: "in funnel" },
 	},
 	adminPath: (r) => `/admin/funnels/${r.runId}`,
@@ -467,6 +609,19 @@ const funnelItem = defineComponent({
 	ownerLinks: [{ key: "runId", column: funnelItems.runId, kind: "funnel-run" }],
 	// a run's roster is the payload — 10 (default) would hide most companies
 	ownerQueryLimit: 500,
+});
+
+const proof = defineComponent({
+	kind: "proof",
+	label: "Client proof",
+	description: "Project evidence, follow-up, private client feedback, and exact-copy publication consent. Admin captures baseline/results and requests review; only the authenticated client grants permission, then an admin publishes. Editing claims withdraws publication.",
+	table: projectProofs,
+	title: (r) => r.publicDraft.slice(0, 80) || "Project proof",
+	subtitle: (r) => r.followUpOn ? `Follow up ${r.followUpOn}` : null,
+	status: { get: (r) => r.publishedAt ? "published" : r.respondedAt ? "reviewed" : r.requestedAt ? "requested" : "collecting" },
+	adminPath: (r) => `/admin/proof/${r.id}`,
+	search: { columns: [projectProofs.baseline, projectProofs.result, projectProofs.publicDraft] },
+	ownerLinks: [{ key: "projectId", column: projectProofs.projectId, kind: "project" }],
 });
 
 // NOTE: brain tables (brain_pages, brain_facts, …) are deliberately NOT
@@ -484,19 +639,26 @@ export const COMPONENTS: Record<string, AnyComponentDefinition> = {
 	"email-draft": emailDraft as AnyComponentDefinition,
 	campaign: campaign as AnyComponentDefinition,
 	prospect: prospect as AnyComponentDefinition,
+	"sequence-template": sequenceTemplate as AnyComponentDefinition,
 	video: video as AnyComponentDefinition,
 	meeting: meeting as AnyComponentDefinition,
 	"short-link": shortLink as AnyComponentDefinition,
 	invoice: invoice as AnyComponentDefinition,
 	deliverable: deliverable as AnyComponentDefinition,
+	"agent-run": agentRun as AnyComponentDefinition,
+	issue: issue as AnyComponentDefinition,
 	"project-update": projectUpdate as AnyComponentDefinition,
+	proof: proof as AnyComponentDefinition,
+	techAsset: techAsset as AnyComponentDefinition,
 	"pull_request": pullRequest as AnyComponentDefinition,
 	"pr_review": prReview as AnyComponentDefinition,
+	"security_finding": securityFinding as AnyComponentDefinition,
 	"quote": quote as AnyComponentDefinition,
 	tool: tool as AnyComponentDefinition,
 	"funnel-run": funnelRun as AnyComponentDefinition,
 	"funnel-item": funnelItem as AnyComponentDefinition,
 	"secure-share": secureShare as AnyComponentDefinition,
+	user: user as AnyComponentDefinition,
 };
 
 export function getComponent(kind: string): AnyComponentDefinition | undefined {
@@ -509,7 +671,9 @@ export function listComponentTypes(): ComponentTypeSummary[] {
 		kind: d.kind,
 		label: d.label,
 		description: d.description,
-		statuses: Object.keys(d.status?.labels ?? {}),
+		// real state vocabulary when the component declares one — label keys
+		// alone hide states like published/sent that agents must discover
+		statuses: d.status?.all ?? Object.keys(d.status?.labels ?? {}),
 	}));
 }
 
@@ -578,9 +742,9 @@ function cardFromRow(def: AnyComponentDefinition, row: Record<string, unknown>):
 // ── Search ─────────────────────────────────────────────────────────
 
 /** One query across every registered component (registry-driven union). */
-export async function searchAll(q: string, limitPerKind = 5): Promise<ComponentSearchHit[]> {
+export async function searchAll(q: string, limitPerKind = 5): Promise<{ hits: ComponentSearchHit[]; truncated: boolean }> {
 	const needle = `%${q.trim()}%`;
-	if (!q.trim()) return [];
+	if (!q.trim()) return { hits: [], truncated: false };
 	const results = await Promise.all(
 		Object.values(COMPONENTS)
 			.filter((d) => d.table && d.search?.columns.length)
@@ -606,7 +770,10 @@ export async function searchAll(q: string, limitPerKind = 5): Promise<ComponentS
 				});
 			}),
 	);
-	return results.flat().slice(0, 40);
+	const flat = results.flat();
+	// honest truncation: 5/kind then a global 40 slice means later kinds can
+	// vanish even when strongly relevant — say so instead of implying completeness (F5)
+	return { hits: flat.slice(0, 40), truncated: flat.length > 40 };
 }
 
 // ── Links ──────────────────────────────────────────────────────────
@@ -625,16 +792,18 @@ export type ComponentLinks = {
 	children: { via: string; card: ComponentCard }[];
 	/** entity_links rows, both directions, with resolved cards */
 	links: ResolvedLink[];
+	/** a backlink cap was hit — the picture may be partial (F5) */
+	truncated: boolean;
 };
 
-/** Complete link picture for a component: declared FKs (ownership) both
- *  directions + entity_links (references) both directions. Backlinks are
- *  whole from day one — existing FKs were never migrated into entity_links,
- *  they're reported from the registry instead. */
+/** Link picture for a component: declared FKs (ownership) both directions +
+ *  entity_links (references) both directions. Backlink queries are capped;
+ *  `truncated` says when a cap was hit so callers know it may be partial. */
 export async function linksFor(ref: EntityRef): Promise<ComponentLinks> {
 	const def = getComponent(ref.kind);
-	if (!def) return { owners: [], children: [], links: [] };
+	if (!def) return { owners: [], children: [], links: [], truncated: false };
 	const row = await loadRow(def, ref.id);
+	let truncated = false;
 
 	// declared FK out: this row's owner columns → owner cards
 	const owners: ComponentLinks["owners"] = [];
@@ -660,6 +829,7 @@ export async function linksFor(ref: EntityRef): Promise<ComponentLinks> {
 						.from(d.table!)
 						.where(and(eq(link.column, ref.id), d.where ?? sql`true`))
 						.limit(d.ownerQueryLimit ?? 10);
+					if (rows.length >= (d.ownerQueryLimit ?? 10)) truncated = true;
 					for (const r of rows as Record<string, unknown>[]) {
 						children.push({ via: `${d.kind}.${link.key}`, card: cardFromRow(d, r) });
 					}
@@ -678,9 +848,11 @@ export async function linksFor(ref: EntityRef): Promise<ComponentLinks> {
 				and(eq(entityLinks.toKind, ref.kind), eq(entityLinks.toId, ref.id)),
 			),
 		)
-		.limit(50);
+		.limit(51);
+	if (rows.length > 50) truncated = true;
+	const linkRows = rows.slice(0, 50);
 	const links: ResolvedLink[] = await Promise.all(
-		rows.map(async (r) => {
+		linkRows.map(async (r) => {
 			const outbound = r.fromKind === ref.kind && r.fromId === ref.id;
 			return {
 				direction: outbound ? "out" : "in",
@@ -691,5 +863,5 @@ export async function linksFor(ref: EntityRef): Promise<ComponentLinks> {
 		}),
 	);
 
-	return { owners, children, links };
+	return { owners, children, links, truncated };
 }

@@ -2,7 +2,9 @@
 // publish-core's issue emails. Deliberately NOT importing emails/kit.tsx:
 // it's Solid JSX, which bun test can't evaluate outside vite. The palette
 // mirrors the kit; kit itself inlines SIGNAL_RED for the same reason.
-export const SITE_URL = (process.env.PUBLIC_SITE_URL?.replace(/\/$/, "") ?? "https://basalt.ac") as string;
+import { SITE_URL } from "./site-url";
+
+export { SITE_URL };
 
 const BRAND = {
 	red: "#C8102E",
@@ -88,6 +90,37 @@ export function renderQuoteReadyEmail(props: {
 		button(props.quoteUrl, "Review &amp; sign") +
 		fallbackLink(props.quoteUrl) +
 		signoff("Reply with any questions — I read every reply.") +
+		footer;
+	return layout(inner);
+}
+
+/** Weekly security review is ready: summary counts + portal CTA. */
+export function renderSecurityReportEmail(props: {
+	company: string;
+	weekLabel: string;
+	open: number;
+	newCount: number;
+	fixed: number;
+	criticalHigh: number;
+	reportUrl: string;
+}): string {
+	const stat = (label: string, value: number | string) =>
+		`<td align="center" style="padding:12px 8px;font-family:${BRAND.sans};"><div style="font-size:26px;font-family:${BRAND.serif};color:${BRAND.ink};">${value}</div><div style="font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:${BRAND.muted};">${label}</div></td>`;
+	const inner =
+		logo +
+		heading(`Security review — ${esc(props.weekLabel)}`) +
+		text(
+			`Your weekly security review for <b>${esc(props.company)}</b> is ready. We checked your repos, websites, and declared systems, and the full write-up (with plain-English fixes) is waiting in your portal.`,
+		) +
+		`<tr><td style="padding:24px 40px 0;"><table style="width:100%;border-collapse:collapse;border:1px solid ${BRAND.hairline};"><tr>${stat("open", props.open)}${stat("new", props.newCount)}${stat("fixed", props.fixed)}${stat("critical / high", props.criticalHigh)}</tr></table></td></tr>` +
+		text(
+			props.criticalHigh > 0
+				? `${props.criticalHigh} item${props.criticalHigh === 1 ? " is" : "s are"} rated critical or high — worth a look this week. Everything else can ride its normal pace.`
+				: "Nothing critical or high this week — the routine items can ride their normal pace.",
+		) +
+		button(props.reportUrl, "View your report") +
+		fallbackLink(props.reportUrl) +
+		signoff("Reply here with any questions about a finding — I read every reply.") +
 		footer;
 	return layout(inner);
 }

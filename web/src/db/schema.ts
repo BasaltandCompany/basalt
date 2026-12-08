@@ -41,6 +41,24 @@ export const deliverableStatus = pgEnum("deliverable_status", [
 	"completed",
 	"blocked",
 ]);
+export const issueStatus = pgEnum("issue_status", [
+	"backlog",
+	"todo",
+	"in_progress",
+	"in_review",
+	"done",
+	"canceled",
+]);
+
+// Internal dashboard users — the issue-assignee vocabulary. Solo shop: one
+// human + the agents that work for it. issues.assignee stores the NAME (text)
+// so historical rows keep matching without a backfill.
+export const userKind = pgEnum("user_kind", ["human", "agent"]);
+
+// Linear-shaped vocab for the internal tracker; enumValues feeds the sync
+// whitelist validator and UI selects (single source of truth).
+export const ISSUE_STATUSES = issueStatus.enumValues;
+
 
 export const documentType = pgEnum("document_type", [
 	"link",
@@ -93,6 +111,17 @@ export const outreachProspects = pgTable(
 		company: text("company").notNull(),
 		contactName: text("contact_name"),
 		email: text("email"),
+		// ── person-card fields (one row per person; a company may have several rows) ──
+		phone: text("phone"),
+		linkedinUrl: text("linkedin_url"),
+		// Prospeo person id — the exact enrich-person key (90-day re-enrich is free)
+		// and the dedup key for saved-search imports
+		prospeoPersonId: text("prospeo_person_id"),
+		title: text("title"),
+		// set when Prospeo revealed the field — kept even if the value is later cleared,
+		// so the UI can say "revealed" vs "unknown"
+		emailRevealedAt: timestamp("email_revealed_at", { withTimezone: true }),
+		phoneRevealedAt: timestamp("phone_revealed_at", { withTimezone: true }),
 		stage: text("stage").notNull().default("proposed"),
 		nextActionAt: timestamp("next_action_at", { withTimezone: true }),
 		nextActionNote: text("next_action_note"),
@@ -121,6 +150,10 @@ export const outreachProspects = pgTable(
 		// set once the connect automation sent the invite — never invite twice
 		invitedAt: timestamp("invited_at", { withTimezone: true }),
 		notes: text("notes"),
+		// multi-touch cadence position: which template is running and the
+		// 1-based step; both null = no sequence applied (manual scheduling)
+		sequenceTemplateId: uuid("sequence_template_id").references(() => sequenceTemplates.id, { onDelete: "set null" }),
+		sequenceStep: integer("sequence_step"),
 		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp("updated_at", { withTimezone: true })
 			.notNull()
@@ -135,8 +168,61 @@ export const outreachProspects = pgTable(
 			),
 		index("idx_prospects_contact").on(t.contactId),
 		index("idx_prospects_company").on(t.companyId),
+		index("idx_prospects_prospeo_person").on(t.prospeoPersonId),
+		index("idx_prospects_linkedin").on(t.linkedinUrl),
 	],
 	);
+
+// ── Saved searches (Prospeo search-person rails — the Sales Navigator replacement) ──
+// Each row is one /search-person filter payload run on a schedule; every hit
+// lands directly on the board as a candidate person row (no funnel stages — the
+// filters ARE the qualification). Reveal (email/phone) stays a manual per-card
+// button: Prospeo charges 1 credit per email, 10 per mobile.
+export const savedSearches = pgTable("saved_searches", {
+	id: uuid("id").primaryKey().defaultRandom(),
+	name: text("name").notNull().unique(),
+	// the exact /search-person `filters` payload (dashboard Search-API export compatible)
+	filters: jsonb("filters").$type<Record<string, unknown>>().notNull().default({}),
+	enabled: boolean("enabled").notNull().default(true),
+	intervalDays: integer("interval_days").notNull().default(7),
+	maxPages: integer("max_pages").notNull().default(4),
+	// pagination cursor: each run continues where the last stopped, so weekly
+	// runs walk the whole result set instead of re-pulling page 1 (pages Prospeo
+	// already served dedupe free for 30 days; wraps to 1 past the end)
+	nextPage: integer("next_page").notNull().default(1),
+	lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+	// in-flight lock: claimed by the scheduler or Run-now before any Prospeo
+	// request (atomic UPDATE ... WHERE claimable), cleared on completion;
+	// stale claims expire so a crashed run can't wedge the search shut
+	claimedAt: timestamp("claimed_at", { withTimezone: true }),
+	lastResult: text("last_result"),
+	createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	updatedAt: timestamp("updated_at", { withTimezone: true })
+		.notNull()
+		.defaultNow()
+		.$onUpdate(() => new Date()),
+});
+export type SavedSearch = typeof savedSearches.$inferSelect;
+
+// ── Prospect touch log (the "everything in one place" record) ──────
+// One row per completed touch, written when the sequence advances. The board
+// card shows the last one; the full list is the outreach history.
+export const prospectTouches = pgTable(
+	"prospect_touches",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		prospectId: uuid("prospect_id")
+			.notNull()
+			.references(() => outreachProspects.id, { onDelete: "cascade" }),
+		step: integer("step").notNull(),
+		channel: text("channel").notNull(),
+		subject: text("subject"),
+		note: text("note"),
+		completedAt: timestamp("completed_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [index("idx_touches_prospect").on(t.prospectId, t.completedAt)],
+);
+export type ProspectTouch = typeof prospectTouches.$inferSelect;
 
 // ponytail: doublePrecision (float8) instead of numeric. Float8 gives 15-digit
 // precision with native JS numbers — no string conversion needed. Real money
@@ -355,6 +441,48 @@ export const campaignCompanies = pgTable(
 	(t) => [uniqueIndex("campaign_company_uq").on(t.campaignId, t.companyName)],
 );
 
+// ── Sequence templates (multi-touch outreach cadences) ────────────
+// An ordered touch list (channel, day offset from the previous touch,
+// subject/note stub). Applying one to a prospect row stamps nextActionAt;
+// completing a touch advances sequenceStep and re-stamps. The last step
+// repeats monthly — cadences never silently end.
+export const TOUCH_CHANNELS = [
+	"call",
+	"voicemail",
+	"email",
+	"linkedin-connect",
+	"linkedin-comment",
+	"on-thread",
+	"loom",
+	"quiet",
+] as const;
+export type TouchChannel = (typeof TOUCH_CHANNELS)[number];
+export type SequenceTouch = {
+	channel: TouchChannel;
+	/** days after the previous touch completes (0 = same day) */
+	dayOffset: number;
+	/** email subject / short stub shown on the card */
+	subject?: string;
+	/** what to actually do/say — the stub that lands in nextActionNote */
+	note?: string;
+	/** the actual copy: email body, call script, LI message — what the Today
+	 *  queue renders. Kept on the template so scripts stay current in one place. */
+	body?: string;
+};
+
+export const sequenceTemplates = pgTable("sequence_templates", {
+	id: uuid("id").primaryKey().defaultRandom(),
+	name: text("name").notNull().unique(),
+	description: text("description"),
+	steps: jsonb("steps").$type<SequenceTouch[]>().notNull().default([]),
+	createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	updatedAt: timestamp("updated_at", { withTimezone: true })
+		.notNull()
+		.defaultNow()
+		.$onUpdate(() => new Date()),
+});
+export type SequenceTemplate = typeof sequenceTemplates.$inferSelect;
+
 // ── Client members (the person / portal login) ─────────────────────
 
 export const clientMembers = pgTable("client_members", {
@@ -437,6 +565,36 @@ export const projects = pgTable(
 	(t) => [index("idx_projects_company").on(t.companyId)],
 );
 
+// One evidence and permission record per engagement. Public copy is approved
+// separately from private feedback; only the exact approved draft can publish.
+export const projectProofs = pgTable("project_proofs", {
+	id: uuid("id").primaryKey().defaultRandom(),
+	projectId: uuid("project_id").notNull().unique().references(() => projects.id, { onDelete: "cascade" }),
+	baseline: text("baseline").notNull().default(""),
+	result: text("result").notNull().default(""),
+	period: text("period").notNull().default(""),
+	evidence: text("evidence").notNull().default(""),
+	publicDraft: text("public_draft").notNull().default(""),
+	followUpOn: date("follow_up_on"),
+	requestedAt: timestamp("requested_at", { withTimezone: true }),
+	feedback: text("feedback").notNull().default(""),
+	testimonial: text("testimonial").notNull().default(""),
+	reviewerId: uuid("reviewer_id").references(() => clientMembers.id, { onDelete: "set null" }),
+	reviewerName: text("reviewer_name").notNull().default(""),
+	reviewedDraft: text("reviewed_draft"),
+	respondedAt: timestamp("responded_at", { withTimezone: true }),
+	publicationScope: text("publication_scope").notNull().default("private"),
+	approvedDraft: text("approved_draft"),
+	approvedCompanyId: uuid("approved_company_id"),
+	approvedCompanyName: text("approved_company_name").notNull().default(""),
+	approvedAt: timestamp("approved_at", { withTimezone: true }),
+	publishedAt: timestamp("published_at", { withTimezone: true }),
+	createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+}, (t) => [check("proof_publication_scope", sql`${t.publicationScope} in ('private', 'anonymous', 'named')`)]).enableRLS();
+
+export type ProjectProof = typeof projectProofs.$inferSelect;
+
 // ── Time entries ───────────────────────────────────────────────────
 
 export const timeEntries = pgTable(
@@ -451,6 +609,11 @@ export const timeEntries = pgTable(
 		deliverableId: uuid("deliverable_id").references(() => deliverables.id, {
 			onDelete: "set null",
 		}),
+		// optional link to the quote line item ("part" of the quote) these hours
+		// built — powers per-part burn vs quoted hours
+		quoteItemId: uuid("quote_item_id").references(() => quoteItems.id, {
+			onDelete: "set null",
+		}),
 		entryDate: timestamp("entry_date").notNull().defaultNow(),
 		hours: doublePrecision("hours").notNull(),
 		description: text("description").notNull(),
@@ -460,6 +623,7 @@ export const timeEntries = pgTable(
 	(t) => [
 		index("idx_time_entries_date").on(t.entryDate),
 		index("idx_time_entries_project").on(t.projectId),
+		index("idx_time_entries_quote_item").on(t.quoteItemId),
 	],
 );
 
@@ -621,7 +785,7 @@ export const quoteSignatures = pgTable(
 		userAgent: text("user_agent"),
 		createdAt: timestamp("created_at").notNull().defaultNow(),
 	},
-	(t) => [index("idx_quote_signatures_quote").on(t.quoteId)],
+	(t) => [uniqueIndex("quote_signatures_quote_member_key").on(t.quoteId, t.memberId)],
 );
 
 // ── API Keys (per member — grants access to all their companies' projects) ─
@@ -689,6 +853,43 @@ export const deliverableUpdates = pgTable(
 	],
 );
 
+// One settled Pi task. Agent elapsed time is wall runtime, never billable hours.
+// Deliverable/project attribution is a reference in entity_links.
+export type AgentRunModelUsage = {
+	provider: string;
+	model: string;
+	input: number;
+	output: number;
+	cacheRead: number;
+	cacheWrite: number;
+	totalTokens: number;
+	apiCostUsd: number;
+};
+
+export const agentRuns = pgTable(
+	"agent_runs",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		sessionId: text("session_id").notNull(),
+		runId: text("run_id").notNull(),
+		startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+		endedAt: timestamp("ended_at", { withTimezone: true }).notNull(),
+		elapsedMs: integer("elapsed_ms").notNull(),
+		title: text("title").notNull(),
+		workspace: text("workspace"),
+		usage: jsonb("usage").$type<AgentRunModelUsage[]>().notNull().default([]),
+		status: text("status").$type<"proposed" | "confirmed" | "dismissed">().notNull().default("proposed"),
+		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		uniqueIndex("uq_agent_runs_session_run").on(t.sessionId, t.runId),
+		index("idx_agent_runs_ended").on(t.endedAt),
+		check("agent_run_elapsed_check", sql`${t.elapsedMs} >= 0`),
+		check("agent_run_span_check", sql`${t.endedAt} >= ${t.startedAt}`),
+		check("agent_run_status_check", sql`${t.status} in ('proposed', 'confirmed', 'dismissed')`),
+	],
+);
+
 // ── Project status updates (client-facing broadcasts) ──────────────
 // Collin posts a status update on a project from the admin side; emailing
 // the company's portal members goes through lib/notify.ts (Resend) and
@@ -708,6 +909,70 @@ export const projectUpdates = pgTable(
 	},
 	(t) => [index("idx_project_updates_project").on(t.projectId)],
 );
+
+// ── Issues (internal tracker — never exposed to the portal) ────────
+// Linear-lite for Collin + agents: status pipeline, priority, comments,
+// ISS-<n> GitHub PR linking. Deliverables stay the client-visible contract
+// work; issues are internal. projectId is a reference (SET NULL on delete)
+// — an issue survives the project it was about.
+export const issues = pgTable(
+	"issues",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		// ISS-<n> key — humans put it in branch names / PR titles; the GitHub
+		// webhook matches it (see lib/github-prs.ts). Fresh table, so drizzle can
+		// emit the identity directly (deliverables needed a companion migration
+		// only because it was already populated).
+		number: integer("number").generatedByDefaultAsIdentity().notNull().unique(),
+		title: text("title").notNull(),
+		description: text("description").default(""),
+		status: issueStatus("status").notNull().default("backlog"),
+		// Linear's priority scale: 0=none, 1=urgent, 2=high, 3=medium, 4=low
+		priority: integer("priority").notNull().default(0),
+		// free text: "collin" | "agent:<name>" — no auth wiring (solo shop)
+		assignee: text("assignee"),
+		projectId: uuid("project_id").references(() => projects.id, {
+			onDelete: "set null",
+		}),
+		createdAt: timestamp("created_at").notNull().defaultNow(),
+		updatedAt: timestamp("updated_at")
+			.notNull()
+			.defaultNow()
+			.$onUpdate(() => new Date()),
+	},
+	(t) => [
+		index("idx_issues_project").on(t.projectId),
+		index("idx_issues_status").on(t.status),
+	],
+);
+
+export const issueComments = pgTable(
+	"issue_comments",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		issueId: uuid("issue_id")
+			.notNull()
+			.references(() => issues.id, { onDelete: "cascade" }),
+		author: text("author").notNull(), // same vocabulary as issues.assignee
+		body: text("body").notNull(),
+		createdAt: timestamp("created_at").notNull().defaultNow(),
+	},
+	(t) => [index("idx_issue_comments_issue").on(t.issueId)],
+);
+
+// Internal users (registry kind "user") — who issues get assigned to.
+export const users = pgTable(
+	"users",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		// the string stored in issues.assignee — stable, human-readable
+		name: text("name").notNull().unique(),
+		kind: userKind("kind").notNull().default("human"),
+		active: boolean("active").notNull().default(true),
+		createdAt: timestamp("created_at").notNull().defaultNow(),
+	},
+);
+
 
 // ── Pull requests (GitHub App webhook mirror) ─────────────────────
 // Rows mirror GitHub PRs; githubId is the stable API id so webhook
@@ -793,6 +1058,10 @@ export const reviewerInstallations = pgTable("reviewer_installations", {
 	companyId: uuid("company_id").references(() => companies.id, { onDelete: "set null" }),
 	approved: boolean("approved").notNull().default(false),
 	enabled: boolean("enabled").notNull().default(true),
+	// PR Steward: auto-fix failing CI/conflicts on this client's PRs
+	steward: boolean("steward").notNull().default(false),
+	// approval policy lane: off | observe | active
+	approvalsMode: text("approvals_mode").notNull().default("off"),
 	note: text("note"),
 	createdAt: timestamp("created_at").notNull().defaultNow(),
 	updatedAt: timestamp("updated_at")
@@ -823,6 +1092,8 @@ export const reviewerReviews = pgTable(
 		testsPassed: integer("tests_passed"), // deep lane only
 		testsFailed: integer("tests_failed"),
 		error: text("error"),
+		// posted review markdown — the dashboard shows findings without a GitHub trip
+		body: text("body"),
 		createdAt: timestamp("created_at").notNull().defaultNow(),
 	},
 	(t) => [
@@ -830,6 +1101,105 @@ export const reviewerReviews = pgTable(
 		index("idx_reviewer_reviews_installation").on(t.installationId, t.createdAt),
 		index("idx_reviewer_reviews_repo_number").on(t.repo, t.prNumber),
 	],
+);
+
+// ── Security findings (weekly audit, first-class) ─────────────────
+// One row per deduped finding per client company, upserted by the weekly
+// scan workflow's findings POST (POST /api/security/findings, cron secret).
+// fingerprint is scan.ts's dedupe key; unique per company so week-over-week
+// NEW/STILL-OPEN/FIXED deltas come from this table instead of a state file.
+// ── Tech assets (per-company tech footprint) ─────────────────
+// The client's declared exposure surface: git repos, public-facing sites,
+// and on-prem/hosted systems. Drives /admin/tech and the weekly scan's
+// target manifest (GET /api/security/targets, cron secret).
+export const techAssets = pgTable(
+	"tech_assets",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		companyId: uuid("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "cascade" }),
+		// repo ("owner/name") | site (URL) | host (on-prem system)
+		kind: text("kind").notNull(),
+		name: text("name").notNull(),
+		// hosts only: CPE string for the NVD/KEV CVE watch
+		cpe: text("cpe"),
+		// sites only: run the full ZAP active scan instead of passive baseline
+		activeScan: boolean("active_scan").notNull().default(false),
+		notes: text("notes"),
+		createdAt: timestamp("created_at").notNull().defaultNow(),
+		updatedAt: timestamp("updated_at")
+			.notNull()
+			.defaultNow()
+			.$onUpdate(() => new Date()),
+	},
+	(t) => [index("idx_tech_assets_company").on(t.companyId, t.kind)],
+);
+
+export const SECURITY_FINDING_STATUSES = ["new", "open", "fixed", "accepted", "false_positive"] as const;
+export type SecurityFindingStatus = (typeof SECURITY_FINDING_STATUSES)[number];
+
+export const securityFindings = pgTable(
+	"security_findings",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		companyId: uuid("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "cascade" }),
+		// Monday of the scan week that last reported this finding (YYYY-MM-DD)
+		weekOf: date("week_of").notNull(),
+		// osv | gitleaks | semgrep | rls | zap | infra | gh
+		tool: text("tool").notNull(),
+		severity: text("severity").notNull().default("medium"), // critical|high|medium|low|info
+		fingerprint: text("fingerprint").notNull(),
+		title: text("title").notNull(),
+		detail: text("detail").notNull().default(""),
+		// the Fix block — exact command or patch-level instruction
+		fixText: text("fix_text").notNull().default(""),
+		// repo/file/site the finding came from
+		where: text("where").notNull().default(""),
+		// human decisions (accepted / false_positive) are sticky across scans;
+		// fixed flips back to open if the fingerprint reappears (regression)
+		status: text("status").notNull().default("new"),
+		kev: boolean("kev").notNull().default(false),
+		prUrl: text("pr_url"),
+		firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+		lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+		resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+	},
+	(t) => [
+		uniqueIndex("uq_security_findings_company_fp").on(t.companyId, t.fingerprint),
+		index("idx_security_findings_company").on(t.companyId, t.status),
+	],
+);
+
+// ── Fix requests (one-click fix PRs) ──────────────────────────────
+// Created from /admin/security findings or PR reviews; spawns the shared
+// sandbox runner which applies the fix and opens a PR. Same guardrail
+// machinery as the steward (attempt caps live in lib/reviewer/caps.ts).
+export const FIX_REQUEST_STATUSES = ["queued", "running", "opened", "failed", "cant_fix", "stopped"] as const;
+
+export const fixRequests = pgTable(
+	"fix_requests",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		// exactly one of these is set
+		findingId: uuid("finding_id").references(() => securityFindings.id, { onDelete: "cascade" }),
+		reviewId: uuid("review_id").references(() => reviewerReviews.id, { onDelete: "set null" }),
+		installationId: bigint("installation_id", { mode: "number" }).notNull(),
+		repo: text("repo").notNull(),
+		status: text("status").notNull().default("queued"),
+		sandboxTaskId: text("sandbox_task_id"),
+		prUrl: text("pr_url"),
+		prNumber: integer("pr_number"),
+		error: text("error"),
+		createdAt: timestamp("created_at").notNull().defaultNow(),
+		updatedAt: timestamp("updated_at")
+			.notNull()
+			.defaultNow()
+			.$onUpdate(() => new Date()),
+	},
+	(t) => [index("idx_fix_requests_finding").on(t.findingId), index("idx_fix_requests_review").on(t.reviewId)],
 );
 
 // ── Timer (singleton — one running timer, id always 1) ────────────
@@ -919,6 +1289,10 @@ export const docs = pgTable(
 		scheduledFor: timestamp("scheduled_for", { withTimezone: true }),
 		publishedAt: timestamp("published_at", { withTimezone: true }),
 		publishError: text("publish_error"),
+		// token stamped by the publish scheduler at claim time — completion/failure
+		// writes only land while this still matches, so a stale-reclaimed or
+		// re-scheduled doc can't be overwritten by a dead dispatch (see tick())
+		dispatchToken: text("dispatch_token"),
 		chatUuid: text("chat_uuid"),
 		// set = publicly viewable at /share/<token>
 		shareToken: text("share_token").unique(),
@@ -1254,7 +1628,12 @@ export const brainJobs = pgTable(
 			.defaultNow()
 			.$onUpdate(() => new Date()),
 	},
-	(t) => [index("idx_brain_jobs_phase_status").on(t.phase, t.status)],
+	(t) => [
+		index("idx_brain_jobs_phase_status").on(t.phase, t.status),
+		// one running brain cycle at a time — a second startCycle insert hits this
+		// and returns the existing job's id instead (idempotent start)
+		uniqueIndex("brain_jobs_one_running_cycle").on(t.phase).where(sql`phase = 'cycle' and status = 'running'`),
+	],
 );
 
 // cycle cursors + key/value state (mirrors gbrain's config + ingest_log)
@@ -1357,6 +1736,10 @@ export const emailOutbox = pgTable(
 		// set + status=draft = scheduled send — ticker fires via sendOutboxDraft
 		sendAt: timestamp("send_at", { withTimezone: true }),
 		gmailMessageId: text("gmail_message_id"),
+		// token stamped by sendOutboxInner's atomic claim — the sent/failed
+		// writes only land while it still matches, so a stale-reclaimed send
+		// can never settle over a newer claim (same pattern as docs)
+		dispatchToken: text("dispatch_token"),
 		error: text("error"),
 		// campaign linkage: every campaign send is a real outbox row pointing at
 		// its campaign_companies row — stats and reply detection join through here
@@ -1622,13 +2005,14 @@ export const secureShareItems = pgTable(
 
 
 
-// ── Weekly security reports (delivered by the security-review skill) ─
+// ── Weekly security reports (this repo's weekly-security-report workflow) ─
 
-// One row per company per scan week. The GitHub Actions pipeline in
-// BasaltandCompany/security-review uploads report.html/report.pdf to the
-// private `security-reports` bucket and upserts these rows with the service
-// role. Portal clients read their own company's rows at /portal/security;
-// scoping is app-level (clientCompanyMembers) like every other portal table.
+// One row per company per scan week. The GitHub Actions workflow in this
+// repo (.github/workflows/weekly-security-report.yml) uploads
+// report.html/report.pdf to the private `security-reports` bucket and
+// upserts these rows with the service role. Portal clients read their own
+// company's rows at /portal/security; scoping is app-level
+// (clientCompanyMembers) like every other portal table.
 export const securityReports = pgTable(
 	"security_reports",
 	{
@@ -1648,6 +2032,20 @@ export const securityReports = pgTable(
 	},
 	(t) => [uniqueIndex("uq_security_reports_company_week").on(t.companyId, t.weekOf)],
 );
+
+// ── Impersonation audit (admin “view portal as client”) ──────────
+
+// One row per impersonation start. Operational log, deliberately NOT a
+// registered component (same call as the brain subsystem): it exists for
+// accountability, not as a business object. The session itself rides the
+// normal mc-client-session cookie — see lib/impersonation.ts.
+export const impersonationEvents = pgTable("impersonation_events", {
+	id: uuid("id").primaryKey().defaultRandom(),
+	adminEmail: text("admin_email").notNull(),
+	memberId: uuid("member_id").references(() => clientMembers.id, { onDelete: "set null" }),
+	companyId: uuid("company_id").references(() => companies.id, { onDelete: "set null" }),
+	startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+});
 // ── Inferred types (replaces hand-maintained interfaces) ───────────
 
 export type Company = typeof companies.$inferSelect;
@@ -1659,17 +2057,22 @@ export type Invoice = typeof invoices.$inferSelect;
 export type ApiKey = typeof apiKeys.$inferSelect;
 export type Deliverable = typeof deliverables.$inferSelect;
 export type DeliverableUpdate = typeof deliverableUpdates.$inferSelect;
+export type Issue = typeof issues.$inferSelect;
+export type IssueComment = typeof issueComments.$inferSelect;
+export type User = typeof users.$inferSelect;
 export type Timer = typeof timer.$inferSelect;
 export type Quote = typeof quotes.$inferSelect;
 export type QuoteItem = typeof quoteItems.$inferSelect;
 export type QuoteVersion = typeof quoteVersions.$inferSelect;
 export type QuoteSignature = typeof quoteSignatures.$inferSelect;
 export type SecurityReport = typeof securityReports.$inferSelect;
+export type ImpersonationEvent = typeof impersonationEvents.$inferSelect;
 
 // Type aliases for UI code (badge maps, selects, etc.)
 export type EngagementType = Project["engagementType"];
 export type ProjectStatus = Project["status"];
 export type DeliverableStatus = Deliverable["status"];
+export type IssueStatus = Issue["status"];
 export type DocumentType = Document["type"];
 export type DocumentVisibility = Document["visibility"];
 export type InvoiceStatus = Invoice["status"];
@@ -1696,3 +2099,5 @@ export type BrainRequest = typeof brainRequests.$inferSelect;
 export type NewsletterEvent = typeof newsletterEvents.$inferSelect;
 export type SecureShare = typeof secureShares.$inferSelect;
 export type SecureShareItem = typeof secureShareItems.$inferSelect;
+export type SecurityFinding = typeof securityFindings.$inferSelect;
+export type FixRequest = typeof fixRequests.$inferSelect;

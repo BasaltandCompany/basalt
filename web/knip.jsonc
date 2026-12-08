@@ -1,0 +1,34 @@
+{
+	"$schema": "https://unpkg.com/knip@5/schema.json",
+	"entry": [
+		"src/app.tsx",
+		"src/Document.tsx",
+		"src/middleware.ts",
+		"src/router.ts",
+		"src/server-setup.ts",
+		"src/routes/**/*.{ts,tsx}",
+		"scripts/**/*.ts"
+	],
+	"project": ["src/**/*.{ts,tsx}", "scripts/**/*.ts"],
+	"ignore": [
+		// scratch/gallery pages kept intentionally
+		"src/ui-gallery.tsx",
+		"src/feedback-widget-stub.ts",
+		// reference email templates — notify-emails deliberately does not import them
+		"src/emails/**",
+		// SolidStart aliases these internally as the app's jsx runtime
+		"src/jsx-runtime/**",
+		"e2e/**"
+	],
+	// @solidjs/start is provided transitively by SolidStart's runtime (never a
+	// direct dep); the rest load via app.css @imports
+	"ignoreDependencies": [
+		"@solidjs/start",
+		"@fontsource-variable/bodoni-moda",
+		"@fontsource-variable/geist",
+		"tailwindcss",
+		"tw-animate-css"
+	],
+	"ignoreBinaries": ["pi", "ffprobe", "ffmpeg"],
+	"ignoreExportsUsedInFile": true
+}

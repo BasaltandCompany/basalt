@@ -360,7 +360,14 @@ export default function CompanyDetail() {
 																	{m.isActive ? "active" : "disabled"}
 																</span>
 															</div>
-															<div style={{ display: "flex", gap: "8px" }}>
+													<div style={{ display: "flex", gap: "8px", "align-items": "center" }}>
+														<Show when={m.isActive}>
+															<form method="post" action="/admin/companies/impersonate">
+																<input type="hidden" name="member_id" value={m.id} />
+																<input type="hidden" name="back" value={`/admin/companies/${companyId()}`} />
+																<Button variant="outline" size="sm" type="submit">View portal as</Button>
+															</form>
+														</Show>
 																<Show when={invitePending(m.email)}>
 																	<Button variant="outline" size="sm" onClick={() => handleResendInvite(m.id, m.email)}
 																	>

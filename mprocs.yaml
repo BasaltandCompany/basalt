@@ -1,8 +1,8 @@
 procs:
   supabase:
-    # Local Supabase stack: Postgres :54322, auth+storage :54321, Studio :54323.
+    # This checkout's own Supabase stack (ports from dev-setup.sh — `supabase status` prints them).
     # One-shot — containers daemonize under Docker (OrbStack); re-run anytime.
     shell: supabase start
-  web:
-    # The one app: marketing site + admin + client portal + API. :3001 locally.
+    # The one app: marketing site + admin + client portal + API, on this
+    # checkout's DEV_PORT (web/.env.local, set by scripts/dev-setup.sh).
     shell: cd web && bun run dev

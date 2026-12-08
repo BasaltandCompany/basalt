@@ -13,7 +13,8 @@ import {
 	getProjectQuery,
 	getUserQuery,
 } from "~/lib/queries";
-import { createDeliverableAction, getDeliverablesQuery, deleteDeliverableAction, updateQuoteMetaAction, importQuoteToProjectAction, getProjectQuotesQuery, getQuotesQuery, getCompaniesForSelectQuery, postProjectUpdateAction, getProjectUpdatesQuery } from "~/lib/admin-queries";
+import { createDeliverableAction, getDeliverablesQuery, deleteDeliverableAction, updateQuoteMetaAction, importQuoteToProjectAction, getProjectQuotesQuery, getProjectQuotePartsQuery, getQuotesQuery, getCompaniesForSelectQuery, postProjectUpdateAction, getProjectUpdatesQuery } from "~/lib/admin-queries";
+import { getDeliverableAgentTotalsQuery } from "~/lib/agent-run-queries";
 import type { LintViolation } from "~/lib/voice-lint";
 import { updateProjectAction } from "~/lib/queries";
 import type { DeliverableStatus, ProjectStatus, QuoteStatus, Project } from "~/db/schema";
@@ -24,6 +25,7 @@ import { poolRow } from "~/lib/sync/pool";
 import type { PoolRow } from "~/lib/sync/merge";
 import { Button, Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@basaltac/ui";
 import SelectField from "~/components/select-field";
+import { groupQuoteParts, loggedPartHours, QuotePartSelect, QuotePartBurn } from "~/components/quote-part";
 
 const STATUS_OPTIONS: DeliverableStatus[] = [
 	"planned",
@@ -57,8 +59,10 @@ export default function ProjectDetail() {
 	const project = createMemo(() => getProjectQuery(params.id!), { deferStream: true });
 	const entries = createMemo(() => getProjectEntriesQuery(params.id!), { deferStream: true });
 	const deliverables = createMemo(() => getDeliverablesQuery(params.id!), { deferStream: true });
+	const agentTotals = createMemo(() => getDeliverableAgentTotalsQuery(params.id!), { deferStream: true });
 	const companies = createMemo(() => getCompaniesForSelectQuery(), { deferStream: true });
 	const projectQuotes = createMemo(() => getProjectQuotesQuery(params.id!), { deferStream: true });
+	const quoteParts = createMemo(() => getProjectQuotePartsQuery(params.id!), { deferStream: true });
 	const projectUpdates = createMemo(() => getProjectUpdatesQuery(params.id!), { deferStream: true });
 	const allQuotes = createMemo(() => getQuotesQuery(), { deferStream: true });
 	const createEntry = useAction(createTimeEntryAction);
@@ -124,6 +128,10 @@ export default function ProjectDetail() {
 	// hours linked to one deliverable (rollup on each deliverable card)
 	const linkedHours = (deliverableId: string) =>
 		(entries() ?? []).filter((e) => e.deliverableId === deliverableId).reduce((sum, e) => sum + e.hours, 0);
+	// hours attributed to a quote line item ("part" of the quote)
+	const loggedForPart = (quoteItemId: string) => loggedPartHours(entries(), quoteItemId);
+	const quoteGroups = () => groupQuoteParts(quoteParts() ?? []);
+	const partName = (id: string | null) => (quoteParts() ?? []).find((p) => p.id === id)?.name;
 
 	async function handleLog(e: Event) {
 		e.preventDefault();
@@ -137,6 +145,10 @@ export default function ProjectDetail() {
 			const result = (await createEntry(fd)) as { error?: string } | undefined;
 			if (result?.error) setError(result.error);
 			else form.reset();
+		} catch (e) {
+			// A failed action (cold server, network flap) must surface inline, not
+			// escape to the error boundary — the request may still have landed.
+			setError(e instanceof Error && e.message ? e.message : "Couldn't reach the server — try again.");
 		} finally {
 			setLogging(false);
 		}
@@ -199,9 +211,9 @@ export default function ProjectDetail() {
 								<div style={{ display: "flex", gap: "8px", "align-items": "center", "flex-shrink": 0, "padding-top": "6px" }}>
 									<SelectField
 										aria-label="Project status"
-										value={p().status}
+										value={poolRow<Project>("project", p().id)?.status ?? p().status}
 										options={PROJECT_STATUS_OPTIONS.map((s) => ({ value: s, label: s }))}
-										onChange={(s) => handleStatus(p().id, p().status, s)}
+										onChange={(s) => handleStatus(p().id, poolRow<Project>("project", p().id)?.status ?? p().status, s)}
 										style={{ "font-size": "13px" }}
 									/>
 									<CreateDialog
@@ -221,6 +233,7 @@ export default function ProjectDetail() {
 								patch[col] = coerce(v);
 							};
 							setIf("name", "name", (v) => v);
+							setIf("status", "status", (v) => v);
 							setIf("hourly_rate", "hourlyRate", Number);
 							setIf("fixed_price", "fixedPrice", (v) => (v === "" ? null : Number(v)));
 							setIf("monthly_cap_hours", "monthlyCapHours", (v) => (v === "" ? null : Number(v)));
@@ -234,10 +247,14 @@ export default function ProjectDetail() {
 							return { success: "Saved." };
 						}}
 									>
-										<EditProjectForm p={p()} companies={companies() ?? []} />
+										<EditProjectForm p={poolRow<Project>("project", p().id) ?? p()} companies={companies() ?? []} />
 									</CreateDialog>
 								</div>
 							</div>
+							<Card style={{ "margin-bottom": "24px" }}>
+								<a href={`/admin/proof?project=${p().id}`}>Capture results and request client feedback</a>
+								<p class="muted">Record a baseline now, measure the result after adoption, and get permission before sharing a case study. Completing or billing this project does not close that loop.</p>
+							</Card>
 
 							<Show when={p().notes}>
 								<Card style={{ "margin-bottom": "32px" }}>
@@ -298,17 +315,31 @@ export default function ProjectDetail() {
 																					{linkedHours(delv.id)}h logged
 																				</span>
 																			</Show>
+																			<Show when={agentTotals()?.[delv.id]}>
+																				{(a) => <span class="muted" style={{ "font-size": "12px", "margin-left": "8px" }} title="Agent wall time, not human or billable hours; API-equivalent cost is an estimate">
+																					{(a().elapsedMs / 60_000).toFixed(1)} min agent · {a().tokens.toLocaleString()} tokens · ${a().apiCostUsd.toFixed(2)} API-equiv
+																				</span>}
+																			</Show>
 																</div>
 																{/* Status changer */}
 																<form method="post" action="/admin/projects/update-deliverable" style={{ display: "inline-flex", gap: "0" }} ref={(f) => (statusForms[delv.id] = f)}>
 																	<input type="hidden" name="id" value={delv.id} />
 																	<input type="hidden" name="_referer" value={`/admin/projects/${params.id}`} />
+																	<input type="hidden" name="status" value={delv.status} />
 																	<SelectField
-																		name="status"
 																		value={delv.status}
 																		style={{ padding: "6px 12px", "font-size": "13px" }}
 																		options={STATUS_OPTIONS.map((opt) => ({ value: opt, label: opt.replace("_", " ") }))}
-																		onChange={() => statusForms[delv.id]?.requestSubmit()}
+																		onChange={(v) => {
+																			// ponytail: Kobalte's controlled value pins its hidden select, so the posted
+																			// status rides this input; upgrade path = move section to transact().
+																			if (!v) return;
+																			const f = statusForms[delv.id];
+																			const input = f?.querySelector<HTMLInputElement>('input[name="status"]');
+																			if (!f || !input) return;
+																			input.value = v;
+																			f.requestSubmit();
+																		}}
 																	/>
 																</form>
 															</div>
@@ -550,6 +581,7 @@ export default function ProjectDetail() {
 											<For each={deliverables() ?? []}>{(d) => <option value={d.id}>{d.title}</option>}</For>
 										</select>
 									</div>
+									<QuotePartSelect groups={quoteGroups} />
 									<div class="form-group">
 										<label style={{ display: "flex", "align-items": "center", gap: "8px", cursor: "pointer" }}>
 											<input type="checkbox" name="billable" checked style={{ width: "auto" }} />
@@ -563,6 +595,11 @@ export default function ProjectDetail() {
 							{logging() ? "Logging…" : "Log Entry"}
 						</Button>
 								</form>
+								{/* Per-part burn: quoted vs logged hours for every line item of
+									this project's quotes */}
+								<Show when={(quoteParts() ?? []).length > 0}>
+									<QuotePartBurn groups={quoteGroups} logged={loggedForPart} />
+								</Show>
 							</Card>
 
 							{/* Entries */}
@@ -598,7 +635,12 @@ export default function ProjectDetail() {
 															year: "numeric",
 														})}
 													</TableCell>
-													<TableCell>{e.description}</TableCell>
+													<TableCell>
+														{e.description}
+														<Show when={partName(e.quoteItemId)}>
+															<span class="muted" style={{ "font-size": "12px" }}> · {partName(e.quoteItemId)}</span>
+														</Show>
+													</TableCell>
 													<TableCell class="hours" style={{ "text-align": "right" }}>{e.hours}</TableCell>
 													<TableCell style={{ width: "40px" }}>
 														<ConfirmButton

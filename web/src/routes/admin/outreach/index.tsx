@@ -8,6 +8,10 @@ import Layout from "~/components/Layout";
 import { getUserQuery } from "~/lib/queries";
 import {
 	getOutreachQuery,
+	getCompaniesQuery,
+	getPeopleQuery,
+	createPersonAction,
+	promoteProspectContactAction,
 	createOutreachAction,
 	setOutreachStageAction,
 	setOutreachIcpAction,
@@ -20,12 +24,14 @@ import {
 	resetBrainActivityAction,
 	getProspectEmailCardQuery,
 	setProspectCampaignAction,
+	getProspectTouchesQuery,
 	type BrainActivity,
 	type BrainDigestItem,
 } from "~/lib/admin-queries";
-import { OUTREACH_STAGES, stageLabel, type OutreachProspect, type OutreachStage, type Video } from "~/db/schema";
+import { OUTREACH_STAGES, stageLabel, type OutreachProspect, type OutreachStage, type SequenceTemplate, type Video, type ProspectTouch } from "~/db/schema";
 import { STAGE_NEXT_DAYS, type ProspectEmailStatus } from "~/lib/admin-queries";
 import { ingestKind } from "~/lib/sync/sync-client";
+import { advanceTouch, applyTouch, touchLabel } from "~/lib/sequence";
 import { transact } from "~/lib/sync/transactions";
 import { poolRow, poolRows, poolSeeded } from "~/lib/sync/pool";
 import type { PoolRow } from "~/lib/sync/merge";
@@ -58,7 +64,7 @@ const ADVANCE: Partial<Record<OutreachStage, { next: OutreachStage; label: strin
 };
 
 /** datetime-local value for an existing date (local wall clock). */
-function toInputValue(d: Date | null): string {
+function toInputValue(d: Date | string | null): string {
 	if (!d) return "";
 	const p = (n: number) => String(n).padStart(2, "0");
 	const x = new Date(d);
@@ -66,15 +72,34 @@ function toInputValue(d: Date | null): string {
 }
 
 /** datetime-local submits wall clock; pin it to an instant (ISO+Z) in the
- * browser's tz so the server (which may run UTC) stores what was meant. */
+ *  browser's tz so the server (which may run UTC) stores what was meant. */
 function withInstantIso(fd: FormData): FormData {
 	const v = String(fd.get("next_action_at") || "");
 	fd.set("next_action_at", v ? new Date(v).toISOString() : "");
 	return fd;
 }
 
+/** Local-day window for the Due today queue — computed client-side so the
+ *  day boundary follows the user, not the server's UTC clock. */
+function startOfToday(): Date {
+	const d = new Date();
+	d.setHours(0, 0, 0, 0);
+	return d;
+}
+function endOfToday(): Date {
+	const d = new Date();
+	d.setHours(23, 59, 59, 999);
+	return d;
+}
+
+/** board card shape — a prospect row plus the email/video joins. */
+type ProspectCard = OutreachProspect & { emailStatus?: ProspectEmailStatus | null; video?: Video | null };
+
+/** sequence template as shipped by getOutreachQuery — enough to schedule */
+type SeqTemplate = Pick<SequenceTemplate, "id" | "name" | "steps">;
+
 /** Due first, then by next action (no date sinks to bottom), then newest. */
-function sortCards(a: OutreachProspect, b: OutreachProspect, dueIds: Set<string>): number {
+function sortCards(a: ProspectCard, b: ProspectCard, dueIds: Set<string>): number {
 	const d = Number(dueIds.has(b.id)) - Number(dueIds.has(a.id));
 	if (d) return d;
 	const an = a.nextActionAt?.getTime() ?? Infinity;
@@ -163,6 +188,31 @@ function ActivityDetails(props: { prospect: OutreachProspect }) {
 				)}
 			</Show>
 		</Loading>
+	);
+}
+
+/** Touch history — the audit record. Recent tail in the dialog; the table
+ *  holds the full list. */
+function TouchHistory(props: { prospectId: string }) {
+	const touches = createMemo(() => getProspectTouchesQuery(props.prospectId));
+	return (
+		<details style={{ "margin-top": "8px" }}>
+			<summary class="muted" style={{ cursor: "pointer", "font-size": "12px" }}>Touch history</summary>
+			<Loading fallback={<p class="muted" style={{ "font-size": "12px" }}>Loading…</p>}>
+				<Show when={touches()}
+					fallback={<p class="muted" style={{ "font-size": "12px" }}>No touches logged yet.</p>}
+				>
+					<For each={touches() as unknown as ProspectTouch[]}>
+						{(t) => (
+							<div class="muted" style={{ "font-size": "12px", margin: "3px 0" }}>
+								{new Date(t.completedAt as unknown as string).toLocaleDateString()} · {t.channel}
+								<Show when={t.subject}>: {t.subject}</Show>
+							</div>
+						)}
+					</For>
+				</Show>
+			</Loading>
+		</details>
 	);
 }
 
@@ -370,13 +420,14 @@ function VideoSection(props: { videoUrl?: string | null; videoId: string; descri
 }
 
 function BoardCard(props: {
-		prospect: OutreachProspect & { emailStatus?: ProspectEmailStatus | null; video?: Video | null };
+		prospect: ProspectCard;
 		due: boolean;
 		overdue?: boolean;
 		onDragStart?: (id: string | undefined) => void;
 		onHoverStage?: (stage: string | undefined) => void;
 		onDrop?: (stage: OutreachStage, id: string) => void;
 		campaigns?: { id: string; name: string }[];
+		templates?: SeqTemplate[];
 	}) {
 	const p = () => props.prospect;
 	const setStage = useAction(setOutreachStageAction);
@@ -385,6 +436,7 @@ function BoardCard(props: {
 	const setVideo = useAction(setOutreachVideoAction);
 	const setNextAction = useAction(setOutreachNextActionAction);
 	const setContact = useAction(setOutreachContactAction);
+	const promote = useAction(promoteProspectContactAction);
 	const setCampaign = useAction(setProspectCampaignAction);
 	const [editing, setEditing] = createSignal(false);
 	const [error, setError] = createSignal("");
@@ -463,9 +515,74 @@ function BoardCard(props: {
 		if (stage && stage !== p().stage) props.onDrop?.(stage as OutreachStage, p().id);
 	}
 
-	// advance button: one click to the next stage WITH its next-action preset
-	// (a tx now: stage + computed nextActionAt move together, optimistically)
+	// advance button: on a sequence it completes the current touch (next step +
+	// re-stamped nextActionAt/note, one tx); otherwise one click to the next
+	// stage WITH its next-action preset (STAGE_NEXT_DAYS).
+	const seqSteps = () => props.templates?.find((t) => t.id === p().sequenceTemplateId)?.steps ?? null;
+	const seqAdvance = () => {
+		const steps = seqSteps();
+		const step = p().sequenceStep;
+		return steps && step ? advanceTouch(steps, step) : null;
+	};
+	const currentTouch = () => seqSteps()?.[(p().sequenceStep ?? 1) - 1] ?? null;
+
+	// manual Prospeo reveal — email 1 cr, mobile 10 cr, never automatic
+	const [revealNote, setRevealNote] = createSignal("");
+	const [revealing, setRevealing] = createSignal<"" | "email" | "phone">("");
+	async function reveal(kind: "email" | "phone") {
+		setRevealNote("");
+		setRevealing(kind);
+		try {
+			const r = await fetch("/api/outreach/reveal", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ prospectId: p().id, kind }),
+			});
+			const d = (await r.json()) as { error?: string; note?: string };
+			setRevealNote(r.ok ? (d.note ?? (kind === "email" ? "email revealed" : "phone revealed")) : (d.error ?? "reveal failed"));
+			await revalidate("admin-outreach");
+		} catch {
+			setRevealNote("reveal failed — check your connection");
+		} finally {
+			setRevealing("");
+		}
+	}
 	async function advance() {
+		const sa = seqAdvance();
+		if (sa) {
+			const done = seqSteps()?.[(p().sequenceStep ?? 1) - 1]; // the touch being completed
+			const r = await transact({
+				kind: "prospect",
+				rowId: p().id,
+				patch: {
+					sequenceStep: sa.step,
+					nextActionAt: new Date(Date.now() + sa.days * 86_400_000),
+					nextActionNote: sa.touch.subject ?? sa.touch.note ?? null,
+				},
+				label: "Sequence advance",
+			});
+			if (r === "synced" && done) {
+				// touch history — the audit record lives beside the row, not in notes
+				try {
+					const res = await fetch("/api/outreach/touch", {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({
+							prospectId: p().id,
+							step: p().sequenceStep,
+							channel: done.channel,
+							subject: done.subject ?? null,
+							note: done.note ?? null,
+						}),
+					});
+					// a 500 here means the log row never landed — say so, don't swallow it
+					if (!res.ok) throw new Error("log insert failed");
+				} catch {
+					setError("Touch advanced but not logged — check your connection");
+				}
+			}
+			return;
+		}
 		const a = ADVANCE[p().stage as OutreachStage];
 		if (!a) return;
 		const days = STAGE_NEXT_DAYS[a.next];
@@ -476,6 +593,21 @@ function BoardCard(props: {
 			label: "Stage change",
 		});
 	}
+	// one-click promote of the inline contact into the People system (idempotent)
+	async function makePerson() {
+		setError("");
+		const ok = await appConfirm({
+			title: `Make ${p().contactName ?? "this contact"} a person?`,
+			description: "Creates their profile and links/creates the company so the People tab can link them.",
+			confirmLabel: "Make person",
+		});
+		if (!ok) return;
+		const fd = new FormData();
+		fd.set("id", p().id);
+		const r = (await promote(fd)) as { error?: string } | undefined;
+		if (r?.error) setError(r.error);
+	}
+
 
 	// candidate review: the fit gate the connect automation checks
 	async function approveIcp() {
@@ -579,7 +711,7 @@ function BoardCard(props: {
 					{p().icpApproved ? "Un-approve" : "Approve fit"}
 				</Button>
 			</Show>
-			<Show when={p().contactName || p().email}>
+			<Show when={p().contactName || p().email || p().title || p().phone || p().linkedinUrl}>
 				<div class="muted" style={{ "font-size": "12px" }}>
 					<Show when={p().contactName}>{p().contactName}</Show>
 					<Show when={p().contactName && p().email}> · </Show>
@@ -587,12 +719,58 @@ function BoardCard(props: {
 						<a href={`mailto:${p().email}`} class="muted">{p().email}</a>
 					</Show>
 				</div>
+				{/* person-card fields — saved-search imports land here (title, phone, LinkedIn) */}
+				<div class="muted" style={{ "font-size": "12px" }}>
+					<Show when={p().title}>{p().title}</Show>
+					<Show when={p().title && (p().phone || p().linkedinUrl)}> · </Show>
+					<Show when={p().phone}><a href={`tel:${p().phone}`}>{p().phone}</a></Show>
+					<Show when={(p().title || p().phone) && p().linkedinUrl}> · </Show>
+					<Show when={p().linkedinUrl}><a href={p().linkedinUrl!} target="_blank" rel="noreferrer">LinkedIn</a></Show>
+				</div>
+			</Show>
+			<Show when={!p().email || !p().phone}>
+				<div style={{ display: "flex", gap: "6px", margin: "4px 0", "flex-wrap": "wrap" }}>
+					<Show when={!p().email}>
+						<Button variant="outline" size="sm" type="button" disabled={revealing() !== ""} onClick={() => void reveal("email")}>
+							{revealing() === "email" ? "Revealing…" : "Reveal email · 1 cr"}
+						</Button>
+					</Show>
+					<Show when={!p().phone}>
+						<Button variant="outline" size="sm" type="button" disabled={revealing() !== ""} onClick={() => void reveal("phone")}>
+							{revealing() === "phone" ? "Revealing…" : "Reveal phone · 10 cr"}
+						</Button>
+					</Show>
+				</div>
+			</Show>
+			<Show when={revealNote()}>
+				<div class="muted" style={{ "font-size": "11px" }}>{revealNote()}</div>
 			</Show>
 
 			<div class="muted" style={{ "font-size": "12px", margin: "5px 0", color: props.due ? "var(--foreground)" : undefined }}>
 				→ {fmtDate(p().nextActionAt)}
 				<Show when={p().nextActionNote}> — {p().nextActionNote}</Show>
 			</div>
+			<Show when={seqSteps() && p().sequenceStep}>
+				<div class="muted" style={{ "font-size": "11px" }}>
+					seq {p().sequenceStep}/{seqSteps()!.length} · {touchLabel(seqSteps()!, p().sequenceStep ?? 1)}
+				</div>
+			</Show>
+			{/* the touch's actual copy — what you work from when the card is due */}
+			<Show when={props.due && currentTouch()?.body}>
+				<div style={{ margin: "6px 0", padding: "8px", background: "var(--muted)", "border-radius": "6px", "font-size": "12px", "white-space": "pre-wrap" }}>
+					{currentTouch()!.body}
+				</div>
+			</Show>
+			{/* the daily queue is one-click: the advance button lives on the card face
+			    whenever the row is due, not only inside the detail dialog. On a
+			    sequence the button completes the current touch and re-stamps. */}
+			<Show when={props.due && (seqAdvance() || ADVANCE[p().stage as OutreachStage])}>
+				<Button size="sm" type="button" style={{ margin: "4px 0" }} onClick={() => void advance()}>
+					{seqAdvance()
+						? `Done → ${touchLabel(seqSteps()!, seqAdvance()!.step)}`
+						: ADVANCE[p().stage as OutreachStage]!.label}
+				</Button>
+			</Show>
 
 			{/* email status — matched by the prospect's address against the synced
 		    corpus; "view" opens the Email tab pre-filtered to that address */}
@@ -620,9 +798,11 @@ function BoardCard(props: {
 					<div style={{ display: "flex", "align-items": "center", gap: "8px" }}>
 						<h2 style={{ margin: "0", "font-size": "15px" }}>{p().company}</h2>
 						<div style={{ "margin-left": "auto", display: "flex", gap: "6px" }}>
-						<Show when={ADVANCE[p().stage as OutreachStage]}>
+						<Show when={seqAdvance() || ADVANCE[p().stage as OutreachStage]}>
 							<Button size="sm" type="button"  onClick={() => void advance()}>
-								{ADVANCE[p().stage as OutreachStage]!.label}
+								{seqAdvance()
+									? `Done → ${touchLabel(seqSteps()!, seqAdvance()!.step)}`
+									: ADVANCE[p().stage as OutreachStage]!.label}
 							</Button>
 						</Show>
 						<Button variant="outline" size="sm" type="button"
@@ -643,6 +823,13 @@ function BoardCard(props: {
 								<a href={`mailto:${p().email}`}>{p().email}</a>
 							</Show>
 						</p>
+					</Show>
+					<Show when={p().contactId} fallback={
+						<Show when={p().contactName && p().email}>
+							<Button variant="outline" size="sm" type="button" onClick={() => void makePerson()}>Make person</Button>
+						</Show>
+					}>
+						<span class="muted" style={{ "font-size": "12px" }}>person ✓</span>
 					</Show>
 					<Show when={p().email}>
 						<EmailSection prospect={p()} />
@@ -667,6 +854,7 @@ function BoardCard(props: {
 					<Show when={(() => { const v = p().video; return v ? videoSummary(v) : null; })()}>
 						{(s) => <div class="muted" style={{ "font-size": "12px", margin: "8px 0" }}>{s()}</div>}
 					</Show>
+					<TouchHistory prospectId={p().id} />
 					<Show when={p().notes}>
 						<p class="muted" style={{ "font-size": "12px", margin: "8px 0" }}>{p().notes}</p>
 					</Show>
@@ -734,48 +922,25 @@ function BoardCard(props: {
 	);
 }
 
-function Board() {
-	const outreach = createMemo(() => getOutreachQuery(), { deferStream: true });
-	const setStage = useAction(setOutreachStageAction);
+function Board(props: { all: ProspectCard[]; dueIds: Set<string>; campaigns: { id: string; name: string }[]; templates?: SeqTemplate[] }) {
 	const [hoverStage, setHoverStage] = createSignal<string | undefined>();
 	const [error, setError] = createSignal("");
-	// drag-to-stage is a transaction now — the pool applies it instantly and the
-	// engine reverts + toasts on failure; the old overrides signal is gone.
-	createEffect(
-		() => outreach()?.all,
-		(all) => {
-			if (!all) return;
-			ingestKind("prospect", all as unknown as PoolRow[], {
-				reconcile: true,
-				refetch: () => void revalidate("admin-outreach"),
-			});
-		},
-	);
-
-	const dueIds = createMemo(() => new Set((outreach()?.due ?? []).map((p) => p.id)));
 
 	const columns = createMemo(() => {
-		const all = poolSeeded("prospect") ? poolRows<OutreachProspect>("prospect") : outreach()?.all ?? [];
-		return OUTREACH_STAGES.map((stage) => {
-			const cards = all.filter((p) => p.stage === stage).sort((a, b) => sortCards(a, b, dueIds()));
-			return { stage, cards };
-		});
+		return OUTREACH_STAGES.map((stage) => ({
+			stage,
+			cards: props.all.filter((p) => p.stage === stage).sort((a, b) => sortCards(a, b, props.dueIds)),
+		}));
 	});
 
 	async function handleDrop(stage: OutreachStage, id: string) {
 		setHoverStage(undefined);
-		const p = poolRow<OutreachProspect>("prospect", id) ?? outreach()?.all.find((x) => x.id === id);
+		const p = props.all.find((x) => x.id === id);
 		if (!p || p.stage === stage) return;
 		await transact({ kind: "prospect", rowId: id, patch: { stage }, label: "Stage change" });
 		setError("");
 	}
 
-	// overdue = due before today started (red tint in the Today queue)
-	const overdueIds = createMemo(() => {
-		const start = new Date();
-		start.setHours(0, 0, 0, 0);
-		return new Set((outreach()?.due ?? []).filter((p) => p.nextActionAt && p.nextActionAt < start).map((p) => p.id));
-	});
 
 	return (
 		<div>
@@ -783,29 +948,7 @@ function Board() {
 				<p class="login-error">{error()}</p>
 			</Show>
 			<Loading fallback={<p class="muted">Loading…</p>}>
-				<Show when={outreach()?.all.length} fallback={<p class="muted">No prospects yet — add one above.</p>}>
-					{/* pinned Today queue — everything due now, overdue first */}
-					<Show when={outreach()?.due.length}>
-						<h2 style={{ "font-size": "15px", margin: "20px 0 10px" }}>
-							Today <span class="board-col-count">{outreach()?.due.length}</span>
-						</h2>
-						<div style={{ display: "flex", gap: "10px", "flex-wrap": "wrap", "margin-bottom": "20px" }}>
-							<For each={outreach()?.due}>
-								{(p) => (
-									<div style={{ width: "230px" }}>
-										<BoardCard
-											prospect={p}
-											due={true}
-											overdue={overdueIds().has(p.id)}
-											onHoverStage={setHoverStage}
-											onDrop={handleDrop}
-											campaigns={outreach()?.campaigns}
-										/>
-									</div>
-								)}
-							</For>
-						</div>
-					</Show>
+				<Show when={props.all.length} fallback={<p class="muted">No prospects yet — add one above.</p>}>
 					<div class="board">
 						<For each={columns()}>
 							{(col) => (
@@ -823,10 +966,11 @@ function Board() {
 											{(p) => (
 												<BoardCard
 													prospect={p}
-													due={dueIds().has(p.id)}
+													due={props.dueIds.has(p.id)}
 													onHoverStage={setHoverStage}
 													onDrop={handleDrop}
-												campaigns={outreach()?.campaigns}
+													campaigns={props.campaigns}
+													templates={props.templates}
 												/>
 											)}
 										</For>
@@ -844,18 +988,376 @@ function Board() {
 	);
 }
 
+/** Due today — the daily execution list: every row whose next action falls
+ *  before end of today and isn't won/shutdown, oldest first. Cards carry a
+ *  one-click advance button; click anywhere else for the detail dialog. */
+function DueTab(props: { rows: ProspectCard[]; overdueIds: Set<string>; campaigns: { id: string; name: string }[]; templates?: SeqTemplate[] }) {
+	return (
+		<Show when={props.rows.length} fallback={<p class="muted">Nothing due — the queue is clear.</p>}>
+			<div style={{ display: "grid", gap: "10px", "max-width": "640px" }}>
+				<For each={props.rows}>
+					{(p) => <BoardCard prospect={p} due={true} overdue={props.overdueIds.has(p.id)} campaigns={props.campaigns} templates={props.templates} />}
+				</For>
+			</div>
+		</Show>
+	);
+}
+
+/** Sequence cell — apply a template, complete the current touch, or stop.
+ *  Applying/completing stamps nextActionAt + note from the template (tx). */
+function SequenceCell(props: { p: ProspectCard; templates: SeqTemplate[] }) {
+	const save = (patch: Record<string, unknown>, label: string) =>
+		transact({ kind: "prospect", rowId: props.p.id, patch, label });
+	const tpl = () => props.templates.find((t) => t.id === props.p.sequenceTemplateId) ?? null;
+	const stamp = (t: SeqTemplate, step: number) => {
+		const a = advanceTouch(t.steps, step);
+		if (!a) return;
+		save(
+			{
+				sequenceTemplateId: t.id,
+				sequenceStep: a.step,
+				nextActionAt: new Date(Date.now() + a.days * 86_400_000),
+				nextActionNote: a.touch.subject ?? a.touch.note ?? null,
+			},
+			"Sequence",
+		);
+	};
+	return (
+		<Show
+			when={tpl() && props.p.sequenceStep}
+			fallback={
+				<select
+					value=""
+					style={{ "font-size": "12px" }}
+					onChange={(e) => {
+						const t = props.templates.find((x) => x.id === e.currentTarget.value);
+						// applyTouch (NOT advance) stamps step 1 with its own D-offset
+						// — advanceTouch(steps, 1) would skip the first touch
+						const a = t ? applyTouch(t.steps) : null;
+						if (t && a)
+							save(
+								{
+									sequenceTemplateId: t.id,
+									sequenceStep: a.step,
+									nextActionAt: new Date(Date.now() + a.days * 86_400_000),
+									nextActionNote: a.touch.subject ?? a.touch.note ?? null,
+								},
+								"Sequence applied",
+							);
+					}}
+				>
+					<option value="">Apply sequence…</option>
+					<For each={props.templates}>{(t) => <option value={t.id}>{t.name}</option>}</For>
+				</select>
+			}
+		>
+			<div style={{ display: "flex", gap: "4px", "align-items": "center" }}>
+				<span class="muted" style={{ "font-size": "12px", "white-space": "nowrap" }}>
+					{touchLabel(tpl()!.steps, props.p.sequenceStep ?? 1)}
+				</span>
+				<Button variant="outline" size="sm" type="button" title="Touch done → next step" onClick={() => stamp(tpl()!, props.p.sequenceStep!)}>
+					✓
+				</Button>
+				<Button
+					variant="outline"
+					size="sm"
+					type="button"
+					title="Stop sequence (manual scheduling)"
+					onClick={() => save({ sequenceTemplateId: null, sequenceStep: null }, "Sequence stopped")}
+				>
+					×
+				</Button>
+			</div>
+		</Show>
+	);
+}
+
+/** One editable table row — stage/next-action/notes/source commit per change
+ *  via transact(); contact name + email stay in the detail dialog (they live
+ *  in the notes column's company cell here, one row per company). */
+function ProspectRow(props: { p: ProspectCard; templates: SeqTemplate[] }) {
+	const p = () => props.p;
+	const save = (patch: Record<string, unknown>, label: string) =>
+		transact({ kind: "prospect", rowId: p().id, patch, label });
+	return (
+		<tr>
+			<td>
+				<div style={{ "font-weight": "600", "font-size": "13px" }}>{p().company}</div>
+				<Show when={p().contactName || p().email}>
+					<div class="muted" style={{ "font-size": "12px" }}>
+						<Show when={p().contactName}>{p().contactName}<Show when={p().email}> · </Show></Show>
+						<Show when={p().email}><a href={`mailto:${p().email}`}>{p().email}</a></Show>
+					</div>
+				</Show>
+			</td>
+			<td>
+				<select
+					value={p().stage}
+					style={{ "font-size": "12px" }}
+					onChange={(e) => void save({ stage: e.currentTarget.value }, "Stage change")}
+				>
+					<For each={OUTREACH_STAGES}>{(s) => <option value={s}>{stageLabel(s)}</option>}</For>
+				</select>
+			</td>
+			<td>
+				<input
+					type="datetime-local"
+					value={toInputValue(p().nextActionAt)}
+					style={{ "font-size": "12px" }}
+					onChange={(e) => {
+						const v = e.currentTarget.value;
+						void save({ nextActionAt: v ? new Date(v) : null }, "Next action");
+					}}
+				/>
+			</td>
+			<td>
+				<SequenceCell p={p()} templates={props.templates} />
+			</td>
+			<td>
+				<input
+					type="text"
+					value={p().notes ?? ""}
+					placeholder="notes — contact details, thread log"
+					style={{ width: "100%", "min-width": "200px", "font-size": "12px" }}
+					onChange={(e) => void save({ notes: e.currentTarget.value }, "Notes")}
+				/>
+			</td>
+			<td>
+				<input
+					type="text"
+					value={p().sourceNote ?? ""}
+					placeholder="source tag"
+					style={{ width: "100%", "min-width": "150px", "font-size": "12px" }}
+					onChange={(e) => void save({ sourceNote: e.currentTarget.value }, "Source")}
+				/>
+			</td>
+		</tr>
+	);
+}
+
+/** All people + companies as one editable table (one row per company,
+ *  contact lives in the company cell / notes). Native inputs keep it
+ *  keyboard-first; edits are optimistic txs. */
+function TableTab(props: { rows: ProspectCard[]; templates: SeqTemplate[] }) {
+	const [q, setQ] = createSignal("");
+	const rows = () => {
+		const t = q().trim().toLowerCase();
+		if (!t) return props.rows;
+		return props.rows.filter((p) =>
+			[p.company, p.contactName, p.email, p.notes, p.sourceNote, p.stage].some((v) => v?.toLowerCase().includes(t)),
+		);
+	};
+	return (
+		<div>
+			<div style={{ display: "flex", gap: "8px", "align-items": "baseline", "margin-bottom": "8px" }}>
+				<input
+					type="search"
+					placeholder="Filter company, contact, notes, source…"
+					value={q()}
+					onInput={(e) => setQ(e.currentTarget.value)}
+					style={{ "max-width": "340px", width: "100%" }}
+				/>
+				<span class="muted" style={{ "font-size": "12px" }}>{rows().length} of {props.rows.length}</span>
+			</div>
+			<Show when={rows().length} fallback={<p class="muted">No matches.</p>}>
+				<div style={{ "overflow-x": "auto" }}>
+				<table class="table">
+					<thead>
+						<tr><th>Company / contact</th><th>Stage</th><th>Next action</th><th>Sequence</th><th>Notes</th><th>Source</th></tr>
+					</thead>
+					<tbody>
+						<For each={rows()}>{(p) => <ProspectRow p={p} templates={props.templates} />}</For>
+					</tbody>
+				</table>
+				</div>
+			</Show>
+		</div>
+	);
+}
+
+
+/** All people, one row per person — a company can hold many. Company cell
+ *  links to the CRM org; Outreach cell shows the prospect stage(s) they're
+ *  the contact for. Add/link/unlink edits reuse the people actions; deep
+ *  editing lives on the dossier page. */
+
+function PeopleTab() {
+	const people = createMemo(() => getPeopleQuery(), { deferStream: true });
+	const companies = createMemo(() => getCompaniesQuery(), { deferStream: true });
+	const createPerson = useAction(createPersonAction);
+	const [q, setQ] = createSignal("");
+	const list = () => {
+		const all = people() ?? [];
+		const t = q().trim().toLowerCase();
+		if (!t) return all;
+		return all.filter((m) =>
+			[m.name, m.email, ...m.companies.map((c) => c.name), ...m.prospects.map((pr) => pr.company)].some((v) =>
+				v?.toLowerCase().includes(t),
+			),
+		);
+	};
+	return (
+		<div>
+			<div style={{ display: "flex", gap: "8px", "align-items": "baseline", "margin-bottom": "8px" }}>
+				<input
+					type="search"
+					placeholder="Filter person, company, stage…"
+					value={q()}
+					onInput={(e) => setQ(e.currentTarget.value)}
+					style={{ "max-width": "340px", width: "100%" }}
+				/>
+				<span class="muted" style={{ "font-size": "12px" }}>
+					{list().length} of {(people() ?? []).length}
+				</span>
+				<span style={{ "margin-left": "auto" }}>
+					<CreateDialog
+						label="New person"
+						title="Add a person"
+						submitLabel="Add"
+						onSubmit={(fd) => createPerson(fd) as Promise<{ error?: string } | undefined>}
+					>
+						<div class="form-group">
+							<label for="new_person_name">Name</label>
+							<input type="text" id="new_person_name" name="name" required placeholder="Eric Brownell" />
+						</div>
+						<div class="form-group">
+							<label for="new_person_email">Email</label>
+							<input type="email" id="new_person_email" name="email" required spellcheck={false} />
+						</div>
+						<div class="form-group">
+							<label for="new_person_company">Company (optional)</label>
+							<select id="new_person_company" name="company_id">
+								<option value="">None</option>
+								<For each={companies() ?? []}>{(c) => <option value={c.id}>{c.name}</option>}</For>
+							</select>
+						</div>
+						<p class="muted" style={{ "font-size": "12px" }}>
+							No portal invite is sent — invite from the company page when they need portal access.
+						</p>
+					</CreateDialog>
+				</span>
+			</div>
+			<Show when={list().length} fallback={<p class="muted">No people yet. Add one, or promote a contact from the board.</p>}>
+				<div style={{ "overflow-x": "auto" }}>
+				<table class="table">
+					<thead>
+						<tr>
+							<th>Person</th>
+							<th>Company</th>
+							<th>Email</th>
+							<th>Outreach</th>
+						</tr>
+					</thead>
+					<tbody>
+						<For each={list()}>
+							{(m) => (
+								<tr>
+									<td style={{ "font-size": "13px" }}>
+										<a href={`/admin/contacts/${m.id}`}>{m.name}</a>
+									</td>
+									<td style={{ "font-size": "12px" }}>
+										<Show when={m.companies.length} fallback={<span class="muted">—</span>}>
+											<For each={m.companies}>
+												{(c, i) => (
+													<>
+														<Show when={i() > 0}> · </Show>
+														<a href={`/admin/companies/${c.id}`}>{c.name}</a>
+													</>
+												)}
+											</For>
+										</Show>
+									</td>
+									<td class="muted" style={{ "font-size": "12px" }}>
+										<a href={`mailto:${m.email}`}>{m.email}</a>
+									</td>
+									<td style={{ "font-size": "12px" }}>
+										<Show when={m.prospects.length} fallback={<span class="muted">—</span>}>
+											<For each={m.prospects}>
+												{(pr) => (
+													<div>
+													<Show when={pr.companyId} fallback={<span>{pr.company}</span>}>
+														<a href={`/admin/companies/${pr.companyId}`}>{pr.companyName ?? pr.company}</a>
+													</Show>
+														<span class="badge" style={{ "margin-left": "6px", color: "var(--muted-foreground)" }}>{stageLabel(pr.stage)}</span>
+													</div>
+												)}
+											</For>
+										</Show>
+									</td>
+								</tr>
+							)}
+						</For>
+					</tbody>
+				</table>
+				</div>
+			</Show>
+		</div>
+	);
+}
+
+const TABS = [
+	{ key: "due", label: "Due today" },
+	{ key: "table", label: "All companies" },
+	{ key: "people", label: "People" },
+	{ key: "board", label: "Funnel board" },
+] as const;
+type TabKey = (typeof TABS)[number]["key"];
+
 export default function AdminOutreach() {
 	const user = createMemo(() => getUserQuery(), { deferStream: true });
 	const createProspect = useAction(createOutreachAction);
+	const outreach = createMemo(() => getOutreachQuery(), { deferStream: true });
+	const [tab, setTab] = createSignal<TabKey>("due");
+
+	// pool seed moved out of Board — every tab reads the same pool; drag-to-stage
+	// and table edits are txs (pool applies instantly, server syncs in background)
+	createEffect(
+		() => outreach()?.all,
+		(all) => {
+			if (!all) return;
+			ingestKind("prospect", all as unknown as PoolRow[], {
+				reconcile: true,
+				refetch: () => void revalidate("admin-outreach"),
+			});
+		},
+	);
+
+	const all = () => (poolSeeded("prospect") ? poolRows<ProspectCard>("prospect") : outreach()?.all ?? []);
+
+	// due = next action before end of local today, stage not won/shutdown.
+	// Computed from the pool so advancing a row pulls it off the queue instantly.
+	const dueIds = createMemo(
+		() => {
+			const end = endOfToday();
+			return new Set(
+				all()
+					.filter((p) => p.nextActionAt && new Date(p.nextActionAt) <= end && p.stage !== "won" && p.stage !== "shutdown")
+					.map((p) => p.id),
+			);
+		},
+	);
+	const overdueIds = createMemo(
+		() => {
+			const start = startOfToday();
+			return new Set(all().filter((p) => p.nextActionAt && new Date(p.nextActionAt) < start && dueIds().has(p.id)).map((p) => p.id));
+		},
+	);
+	// oldest first — the spec of the daily list
+	const dueRows = createMemo(() =>
+		all()
+			.filter((p) => dueIds().has(p.id))
+			.sort((a, b) => new Date(a.nextActionAt!).getTime() - new Date(b.nextActionAt!).getTime()),
+	);
 
 	return (
 		<Layout user={user()}>
 			<Title>Outreach — Basalt</Title>
-			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", "gap": "16px", "margin-bottom": "32px" }}>
+			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", "gap": "16px", "margin-bottom": "16px" }}>
 				<div>
 					<h1 class="page-title">Outreach Pipeline</h1>
 					<p class="page-subtitle" style={{ "margin-bottom": "0" }}>
-						Drag cards between stages. Manual follow-ups for company-brain outreach — no email is sent from here.
+						Work the queue, edit the table, or drag the board. Manual follow-ups — no email is sent from here. ·{" "}
+						<a href="/admin/saved-searches">Saved searches</a> · <a href="/admin/sequence-templates">Sequence scripts</a>
 					</p>
 				</div>
 				<CreateDialog
@@ -911,7 +1413,29 @@ export default function AdminOutreach() {
 				</CreateDialog>
 			</div>
 
-			<Board />
+			<div style={{ display: "flex", gap: "6px", "margin-bottom": "16px" }}>
+				<For each={TABS}>
+					{(t) => (
+						<Button variant={tab() === t.key ? "default" : "outline"} size="sm" type="button" onClick={() => setTab(t.key)}>
+							{t.label}
+							<Show when={t.key === "due" && dueRows().length}> · {dueRows().length}</Show>
+						</Button>
+					)}
+				</For>
+			</div>
+
+			<Show when={tab() === "due"}>
+				<DueTab rows={dueRows()} overdueIds={overdueIds()} campaigns={outreach()?.campaigns ?? []} templates={outreach()?.templates ?? []} />
+			</Show>
+			<Show when={tab() === "table"}>
+				<TableTab rows={all()} templates={outreach()?.templates ?? []} />
+			</Show>
+			<Show when={tab() === "people"}>
+				<PeopleTab />
+			</Show>
+			<Show when={tab() === "board"}>
+				<Board all={all()} dueIds={dueIds()} campaigns={outreach()?.campaigns ?? []} templates={outreach()?.templates ?? []} />
+			</Show>
 		</Layout>
 	);
 }

@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test";
 import { composeQuoteMarkdown, computeQuoteTotals, money, quoteRateLine } from "./quotes";
+import { SITE_URL } from "./site-url";
 
 const BCW_ITEMS = [
 	{ group: "required" as const, name: "Data foundation", detail: "Supabase tables + RLS", hours: 5, unitRate: 120 },
@@ -61,6 +62,26 @@ test("compose: BCW structure with required table, optional table, signature bloc
 	expect(md).toContain("## Signature");
 	expect(md).toContain("By signing below, both parties agree to the terms outlined in this quote.");
 	expect(md).toContain("Date: \\_\\_\\_");
+
+	// standard terms ride on every quote, ahead of the signature
+expect(md).toContain("## Results, feedback, and case studies");
+expect(md).toContain("optional and never a condition");
+expect(md).toContain("may use your company's name and logo");
+expect(md).toContain("agreed on in writing");
+expect(md).toContain("If you ask us to stop");
+	expect(md).toContain("## Tools, builds, and license");
+	expect(md).toContain("as long as this engagement is active");
+	expect(md).toContain("Your business data always stays yours.");
+expect(md.indexOf("## Results, feedback")).toBeLessThan(md.indexOf("## Signature"));
+expect(md.indexOf("## Tools, builds, and license")).toBeLessThan(md.indexOf("## Signature"));
+expect(md).toContain(`[Master Services Agreement](${SITE_URL}/msa)`);
+
+	// pre-metrics section: between the narrative and the line items
+	expect(md).toContain("## Outcomes we are buying");
+	expect(md).toContain("home run three months from now");
+	expect(md).toContain("30, 60, and 90 days");
+	expect(md.indexOf("## Outcomes we are buying")).toBeLessThan(md.indexOf("## Required line items"));
+	expect(md.indexOf("## Outcomes we are buying")).toBeGreaterThan(md.indexOf("One script tag, forms in the Hub."));
 });
 
 test("compose: no optionals → required table closes with Total; signed swaps the client block", () => {

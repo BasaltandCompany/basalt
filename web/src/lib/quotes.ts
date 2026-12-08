@@ -5,6 +5,8 @@
 // PURE module (no db imports): client components import it directly, so any
 // db-touching code belongs in lib/quote-actuals.ts instead.
 
+import { SITE_URL } from "./site-url";
+
 export type QuoteItemLike = {
 	group: "required" | "optional";
 	name: string;
@@ -78,6 +80,20 @@ export function composeQuoteMarkdown(opts: {
 	if (rate) lines.push(rate);
 	lines.push(`Quote valid: ${quote.validDays} days`, "", bodyMarkdown.trim(), "");
 
+	// Pre-metrics: agree on what success means, in the client's words, before
+	// signing — then prove against it at 30/60/90 days. Blanks are filled per
+	// engagement in the quote doc before it goes out.
+	lines.push(
+		"",
+		"## Outcomes we are buying",
+		"",
+		"The line items below are what ships; this section is what they are for. Before signing, we write down what success means in your words, and we measure against it after.",
+		"",
+		"- **The home-run answer.** Every key stakeholder is asked the same question: “What would make you call this engagement a home run three months from now?” Answers, recorded [date]: \\_\\_\\_\\_\\_\\_\\_\\_\\_\\_\\_\\_\\_",
+		"- **Outcome to improve:** \\_\\_\\_\\_\\_\\_\\_\\_\\_ — baseline today: \\_\\_\\_\\_\\_\\_\\_\\_\\_ → target: \\_\\_\\_\\_\\_\\_\\_\\_\\_ → how we verify it (source of truth): \\_\\_\\_\\_\\_\\_\\_\\_\\_",
+		"- **Reporting:** Basalt reports against these at 30, 60, and 90 days. If the baseline, target, or owner changes, both parties update this quote before continuing.",
+	);
+
 	const table = (rows: number[], header: string, totalLabel: string) => {
 		const out = [`## ${header}`, "", "| Part | Line item | Hours | Price |", "| --- | --- | --- | --- |"];
 		rows.forEach((n, i) => {
@@ -100,6 +116,22 @@ export function composeQuoteMarkdown(opts: {
 		lines.push("", table(optIdx, "Optional add-ons", "Everything-in total"), "", `Everything-in total: ${money(totals.total)} (${totals.optional.hours + totals.required.hours} hours).`);
 	}
 	if (quote.quotedCapHours) lines.push("", `Quoted cap: ${quote.quotedCapHours} hours.`);
+
+	// Standard terms on every quote: marketing rights (name/logo/project, agreed
+	// metrics only), Basalt's tooling stays Basalt's, and the MSA at /msa governs
+	// everything the quote doesn't. SITE_URL comes from lib/site-url (pure).
+	lines.push(
+		"",
+		"## Results, feedback, and case studies",
+		"",
+		"After the work ships, Basalt may use your company's name and logo, and describe the work we did together, in Basalt's posts, newsletters, website, and social media — no approval needed each time. We can also share performance numbers from the work, but only ones we agreed on in writing first (an email or a note in the client portal counts). We never publish your confidential information, your internal details, your customers' data, or any numbers we haven't agreed on. If you ask us to stop, we won't use your name or logo in anything new. Quoted words from a named person still need that person's OK. Honest feedback is always welcome and can stay private; it's optional and never a condition of this engagement.",
+		"",
+		"## Tools, builds, and license",
+		"",
+		"Custom deliverables built for you under this quote (your data, your forms, your reports, your integrations) are yours to use. Basalt keeps ownership of its own platform, frameworks, templates, agent tooling, and anything Basalt built before or beyond this engagement. You may use everything delivered under this quote for as long as this engagement is active; afterwards, continued use of Basalt's own tools is at Basalt's discretion and can be granted per tool. You may not resell, redistribute, or rebrand Basalt's tools. Your business data always stays yours.",
+		"",
+		`This engagement follows Basalt's [Master Services Agreement](${SITE_URL}/msa); if this quote and the MSA disagree about scope or price, this quote controls.`,
+	);
 
 	const clientBlock = signature
 		? `**Signed: ${signature.signerName}** — ${dateLine(signature.signedAt)} (Basalt client portal)`

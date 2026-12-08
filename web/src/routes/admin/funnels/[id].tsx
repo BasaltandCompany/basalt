@@ -50,10 +50,8 @@ export default function AdminFunnelRun(props: { params: { id: string } }) {
 	const [results, setResults] = createSignal<Result[]>([]);
 	const [summary, setSummary] = createSignal<Summary | null>(null);
 	const [busyStage, setBusyStage] = createSignal("");
-	const [pulling, setPulling] = createSignal(false);
 	const [page, setPage] = createSignal(0);
 	const PAGE = 25;
-	const [tab, setTab] = createSignal<"import" | "enrich" | "schedule">("enrich");
 	const [stageTab, setStageTab] = createSignal("");
 	const [verdictMethod, setVerdictMethod] = createSignal("human");
 	const [redoTarget, setRedoTarget] = createSignal<Result | null>(null);
@@ -190,22 +188,6 @@ export default function AdminFunnelRun(props: { params: { id: string } }) {
 		await refresh();
 	}
 
-	async function pullFmcsa(e: Event) {
-		e.preventDefault();
-		;
-		;
-		setPulling(true);
-		try {
-			const fd = new FormData(e.target as HTMLFormElement);
-			const body = await post(`/api/funnels/runs/${props.params.id}/pull-fmcsa`, { limit: Number(fd.get("limit") || 200) });
-			if (body.error) return errT(body.error);
-			okT(`FMCSA: fetched ${body.fetched ?? 0}, imported ${body.imported ?? 0}, ${body.duplicated ?? 0} duplicates, ${body.skippedPromoted ?? 0} already in Outreach`);
-			await refresh();
-		} finally {
-			setPulling(false);
-		}
-	}
-
 	async function record(e: SubmitEvent, stage: string, itemId: string, method: string) {
 		e.preventDefault();
 		;
@@ -281,18 +263,14 @@ export default function AdminFunnelRun(props: { params: { id: string } }) {
 				</div>
 			</Show>
 
-			<Show when={run()}>
-				<div class="form-row" style={{ "margin-bottom": "16px", gap: "8px" }}>
-					<button type="button" class={`btn btn-sm ${tab() === "import" ? "btn-primary" : ""}`} onClick={() => setTab("import")}>Import</button>
-					<button type="button" class={`btn btn-sm ${tab() === "enrich" ? "btn-primary" : ""}`} onClick={() => setTab("enrich")}>Enrichment</button>
-					<button type="button" class={`btn btn-sm ${tab() === "schedule" ? "btn-primary" : ""}`} onClick={() => setTab("schedule")}>Schedule</button>
-				</div>
-			</Show>
-
-			<Show when={tab() === "import" && run()?.status === "open"}>
-				<div class="card" style={{ "margin-bottom": "16px" }}>
-					<h2 style={{ "font-size": "15px", margin: "0 0 8px" }}>Import companies</h2>
-					<form onSubmit={import_}>
+			{/* one page, no tabs: import (collapsed once companies are in), the
+			    enrichment table + stages, and the schedule at the bottom */}
+			<Show when={run()?.status === "open"}>
+				<details class="card" style={{ "margin-bottom": "16px" }} open={items().length === 0}>
+					<summary style={{ cursor: "pointer", "font-size": "14px", "font-weight": "600" }}>
+						Import companies <span class="muted" style={{ "font-weight": "normal" }}>({items().length} in run)</span>
+					</summary>
+					<form onSubmit={import_} style={{ "margin-top": "10px" }}>
 						<div class="form-row">
 							<select name="sourceKind">
 								<option value="paste">paste</option>
@@ -309,19 +287,9 @@ export default function AdminFunnelRun(props: { params: { id: string } }) {
 						<button type="submit" class="btn btn-primary">Import</button>{" "}
 						<button type="button" class="btn" onClick={closeRun}>Close run</button>
 					</form>
-					<form onSubmit={pullFmcsa} style={{ "margin-top": "12px", "border-top": "1px solid var(--border, #ddd)", "padding-top": "12px" }}>
-						<button type="submit" class="btn" disabled={pulling()}>Pull from FMCSA</button>{" "}
-						<label class="muted" style={{ "font-size": "12px" }}>
-							top <input name="limit" type="number" class="num" min="1" max="1600" value="200" /> newest Indiana brokers/3PLs
-						</label>
-						<Show when={pulling()}>
-							<span class="muted" style={{ "font-size": "12px" }}> pulling… one census query, then inserts</span>
-						</Show>
-					</form>
-				</div>
+				</details>
 			</Show>
-
-			<Show when={tab() === "enrich"}>
+			<Show when={items().length}>
 				<table class="table" style={{ "margin-bottom": "16px" }}>
 					<thead>
 						<tr>
@@ -441,11 +409,11 @@ export default function AdminFunnelRun(props: { params: { id: string } }) {
 						</div>
 					)}
 				</Show>
-			</Show>
+							</Show>
 
-		<Show when={tab() === "schedule"}>
-			<div class="card" style={{ "margin-bottom": "16px" }}>
-				<h2 style={{ "font-size": "15px", margin: "0 0 8px" }}>Schedule</h2>
+			<details class="card" style={{ "margin-bottom": "16px" }}>
+				<summary style={{ cursor: "pointer", "font-size": "14px", "font-weight": "600" }}>Schedule</summary>
+				<div style={{ "margin-top": "10px" }}>
 				<p class="muted" style={{ "font-size": "13px", margin: "0 0 12px" }}>
 					Runs itself on the server scheduler (no agent needed): discovery pulls new companies, enrichment advances the gates once a day.
 					{" "}Last discovery: {schedule()?.lastDiscoveryAt ? new Date(schedule()!.lastDiscoveryAt!).toLocaleString() : "never"}
@@ -462,8 +430,9 @@ export default function AdminFunnelRun(props: { params: { id: string } }) {
 									<option value="" selected={!schedule()?.discoverySource}>none</option>
 									<option value="fmcsa" selected={schedule()?.discoverySource === "fmcsa"}>FMCSA census (new Indiana brokers)</option>
 									<option value="prospeo_ai" selected={schedule()?.discoverySource === "prospeo_ai"}>Prospeo AI people (Indiana AI self-labels)</option>
-									<option value="prospeo_company" selected={schedule()?.discoverySource === "prospeo_company"}>Prospeo company list (industry)</option>
-								</select>
+										<option value="prospeo_company" selected={schedule()?.discoverySource === "prospeo_company"}>Prospeo company list (industry)</option>
+										<option value="mep" selected={schedule()?.discoverySource === "mep"}>Purdue MEP Made-in-Indiana directory (manufacturers)</option>
+									</select>
 						</label>
 						<label class="muted" style={{ "font-size": "13px" }}>
 							every <input name="discoveryIntervalDays" type="number" class="num" min="1" value={schedule()?.discoveryIntervalDays ?? 7} /> days
@@ -477,8 +446,8 @@ export default function AdminFunnelRun(props: { params: { id: string } }) {
 						<button type="submit" class="btn btn-sm btn-primary">Save schedule</button>
 					</div>
 				</form>
-			</div>
-		</Show>
+				</div>
+			</details>
 
 		<Show when={detailItem()}>
 			{(it) => (

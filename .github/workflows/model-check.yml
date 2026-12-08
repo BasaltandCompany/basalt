@@ -1,0 +1,40 @@
+name: Model check
+
+# TLA+ models of the repo's implicit state machines (tlaplus/*.tla) are
+# checked with everystate (TLC-compatible, no Java). Every model header
+# cites the source file(s) it mirrors; a PR that touches either side
+# re-checks them, so a race fix that regresses fails CI with a trace.
+#
+# Run locally:  npx everystate@0.4.3 tlaplus/EmailOutbox.tla   (etc.)
+on:
+  pull_request:
+    paths:
+      - 'tlaplus/**'
+      - 'web/src/lib/email-outbox.ts'
+      - 'web/src/lib/scheduler.ts'
+      - 'web/src/lib/docs.ts'
+      - 'web/src/lib/brain/cycle-runner.ts'
+      - 'web/src/lib/client-queries.ts'
+  push:
+    branches: [main]
+    paths: ['tlaplus/**']
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check all models
+        run: |
+          fail=0
+          for f in tlaplus/*.tla; do
+            echo "== $f"
+            npx everystate@0.4.3 "$f" || fail=1
+          done
+          exit $fail

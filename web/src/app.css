@@ -68,6 +68,33 @@
    marketing footer can render the same mark at display size. */
 .sidebar-logo {
   padding: 4px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Back/forward (Linear-style). Drives the same history the mouse side
+   buttons use in the desktop shell. */
+.hist-nav {
+  display: flex;
+  gap: 2px;
+}
+.hist-btn {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.hist-btn:hover {
+  color: var(--foreground);
+  background: var(--accent);
 }
 
 .sidebar-logo-text {
@@ -212,6 +239,7 @@
   justify-content: center;
 }
 
+.layout.collapsed .hist-nav,
 .layout.collapsed .sidebar-logo-text,
 .layout.collapsed .nav-label,
 .layout.collapsed .sidebar-hints,
@@ -584,6 +612,16 @@ label {
 .form-group textarea::placeholder {
   color: rgba(250, 250, 250, 0.3);
 }
+
+
+
+/* Proof detail + client review: cards blend fully into the page (no fill, no outline); input boxes stay visible */
+.proof-detail .bg-card,
+.proof-review .bg-card {
+  background: transparent;
+  border: none;
+}
+
 
 .form-row {
   display: grid;

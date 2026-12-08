@@ -1,56 +1,28 @@
 import type { APIEvent } from "filesystem-routing/api";
-import { getCookie } from "~/lib/http";
-import { supabaseAdmin, supabaseService } from "~/lib/supabase";
+import { and, eq } from "drizzle-orm";
+import { db } from "~/db";
+import { clientCompanyMembers, projects } from "~/db/schema";
+import { getCurrentUser } from "~/lib/session";
+import { getClient } from "~/lib/client-session";
+import { supabaseService } from "~/lib/supabase";
 
-/** Generate a signed download URL for a file in portal-docs storage.
- *  Auth: admin (mc-access-token) or client (mc-client-session). */
+/** Signed storage URL, authorized against the current company membership. */
 export async function GET(event: APIEvent) {
 	const path = new URL(event.request.url).searchParams.get("path");
-	if (!path) return new Response("Missing path", { status: 400 });
-
-	// Check admin auth
-	const accessToken = getCookie("mc-access-token");
-	const refreshToken = getCookie("mc-refresh-token");
-	if (accessToken && refreshToken) {
-		const admin = supabaseAdmin();
-		const { data: session } = await admin.auth.setSession({
-			access_token: accessToken,
-			refresh_token: refreshToken,
-		});
-		if (session.session) {
-			return redirectToSignedUrl(path);
-		}
-	}
-
-	// Check client auth
-	const clientId = getCookie("mc-client-session");
-	if (clientId) {
-		const svc = supabaseService();
-		const { data: client } = await svc
-			.from("clients")
-			.select("project_id")
-			.eq("id", clientId)
-			.eq("is_active", true)
-			.single();
-		// Verify the file path starts with the client's project_id
-		if (client && path.startsWith(`${client.project_id}/`)) {
-			return redirectToSignedUrl(path);
-		}
-	}
-
-	return new Response("Unauthorized", { status: 401 });
+	if (!path || path.split("/").some((part) => part === "." || part === "..")) return new Response("Invalid path", { status: 400 });
+	if (await getCurrentUser()) return redirectToSignedUrl(path);
+	const member = await getClient();
+	const projectId = path.split("/")[0];
+	if (!member || !/^[0-9a-f-]{36}$/i.test(projectId)) return new Response("Unauthorized", { status: 401 });
+	const [project] = await db.select({ id: projects.id }).from(projects)
+		.innerJoin(clientCompanyMembers, and(eq(clientCompanyMembers.companyId, projects.companyId), eq(clientCompanyMembers.memberId, member.id)))
+		.where(eq(projects.id, projectId));
+	if (!project || !path.startsWith(`${project.id}/`)) return new Response("File not found", { status: 404 });
+	return redirectToSignedUrl(path);
 }
 
 async function redirectToSignedUrl(path: string) {
-	const svc = supabaseService();
-	const { data, error } = await svc.storage
-		.from("portal-docs")
-		.createSignedUrl(path, 3600); // 1 hour
-	if (error || !data?.signedUrl) {
-		return new Response("File not found", { status: 404 });
-	}
-	return new Response(null, {
-		status: 302,
-		headers: { Location: data.signedUrl },
-	});
+	const { data, error } = await supabaseService().storage.from("portal-docs").createSignedUrl(path, 3600);
+	if (error || !data?.signedUrl) return new Response("File not found", { status: 404 });
+	return new Response(null, { status: 302, headers: { Location: data.signedUrl, "Cache-Control": "no-store" } });
 }

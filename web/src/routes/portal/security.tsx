@@ -61,8 +61,8 @@ export default function PortalSecurity() {
 											</div>
 
 											<div style={{ display: "flex", gap: "16px", "margin-top": "14px", "font-size": "14px" }}>
-												<a href={`/api/security-report?path=${encodeURIComponent(r.htmlPath)}`}>View report ↗</a>
-												<a href={`/api/security-report?path=${encodeURIComponent(r.pdfPath)}&download=1`}>Download PDF</a>
+												<a target="_blank" rel="noreferrer" href={`/api/security-report?path=${encodeURIComponent(r.htmlPath)}`}>View report ↗</a>
+												<a target="_blank" rel="noreferrer" href={`/api/security-report?path=${encodeURIComponent(r.pdfPath)}&download=1`}>Download PDF</a>
 											</div>
 										</Card>
 									);
