@@ -114,6 +114,10 @@ export const POST = async (event: APIEvent) => {
 				});
 			} catch (err) {
 				console.error("[mirror]", err);
+				// Release the dedupe claim so GitHub's retry (within the TTL)
+				// isn't swallowed as a duplicate — otherwise the mirror update
+				// (and the lanes) would be missed forever.
+				if (dedupeKey) dedupeStore.delete(dedupeKey);
 				return json({ ok: false, error: "mirror failed" }, 500);
 			}
 		}

@@ -21,14 +21,16 @@ export function headChangedOnEdit(payload: unknown): boolean {
 export function claimEvent(store: Map<string, number>, key: string, now: number, ttlMs = 60_000): boolean {
 	const prev = store.get(key);
 	if (prev !== undefined && now - prev < ttlMs) return false;
-	// Capacity guard: a >500-key burst inside the TTL must not grow unbounded —
-	// evict the oldest claim (insertion order) before recording a new one.
+	// Sweep expired claims first, so the capacity guard never evicts a LIVE
+	// claim under a burst. Only if the store is still at capacity after the
+	// sweep does the oldest claim go (memory wins; a re-executed event in a
+	// >1000-key burst is a hazard we accept).
+	if (store.size > 500) for (const [k, t] of store) if (now - t >= ttlMs) store.delete(k);
 	if (store.size >= 1000) {
 		const oldest = store.keys().next().value;
 		if (oldest !== undefined) store.delete(oldest);
 	}
 	store.set(key, now);
-	if (store.size > 500) for (const [k, t] of store) if (now - t >= ttlMs) store.delete(k);
 	return true;
 }
 
