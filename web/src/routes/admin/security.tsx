@@ -71,6 +71,7 @@ export default function AdminSecurity() {
 		} catch (err) {
 			console.error("fix-all failed", err);
 			toast("Could not start fixes — check the server logs.", "error");
+		} finally {
 			setFixAllBusy(false);
 		}
 	}
