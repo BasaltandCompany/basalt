@@ -60,6 +60,22 @@ export async function listInstallations() {
 	return db.select().from(reviewerInstallations).orderBy(reviewerInstallations.createdAt);
 }
 
+/** Sandbox callbacks survive service restarts: the in-memory pending map is
+ *  wiped whenever the auto-stop machine wakes a fresh process, so a job
+ *  spawned by the previous process reports to one that never knew it.
+ *  The 'spawned' ledger row is the durable record — atomically claim it
+ *  (spawned → processing) so a retry and a live process can't both win.
+ *  Returns the spawn context, or null when the row is missing/claimed.
+ *  (sandboxTaskId doubles as the jobId for deep/fix/audit rows.) */
+export async function claimSpawnedJob(jobId: string): Promise<ReviewRow | null> {
+	const [claimed] = await db
+		.update(reviewerReviews)
+		.set({ status: "processing" })
+		.where(and(eq(reviewerReviews.sandboxTaskId, jobId), eq(reviewerReviews.status, "spawned")))
+		.returning();
+	return claimed ?? null;
+}
+
 export async function listCompanies() {
 	return db.select({ id: companies.id, name: companies.name }).from(companies).orderBy(companies.name);
 }

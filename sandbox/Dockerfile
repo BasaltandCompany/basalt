@@ -29,6 +29,7 @@ RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent
 RUN mkdir -p /sandbox/pi-config
 COPY pi-config/models.json /sandbox/pi-config/models.json
 COPY runner.ts /sandbox/runner.ts
+COPY loopback.ts /sandbox/loopback.ts
 COPY entrypoint.sh /sandbox/entrypoint.sh
 RUN chmod +x /sandbox/entrypoint.sh && apt-get update \
 	&& apt-get install -y --no-install-recommends iptables \

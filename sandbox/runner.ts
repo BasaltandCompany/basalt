@@ -133,7 +133,11 @@ async function report(payload: Record<string, unknown>): Promise<void> {
 			...payload,
 		}),
 	});
-	console.log(`[runner] callback status ${res.status}`);
+	console.log(`[runner] callback status ${res.status} jobId=${job.jobId} kind=${job.kind ?? "review"}`);
+	if (!res.ok) {
+		const detail = (await res.text().catch(() => "")).slice(0, 200);
+		console.log(`[runner] callback rejected: ${detail}`);
+	}
 }
 
 // ── finding_fix mode (one-click fix PRs from the basalt dashboard) ────
