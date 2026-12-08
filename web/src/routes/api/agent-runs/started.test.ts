@@ -66,3 +66,9 @@ describe("POST /api/agent-runs/started", () => {
 		expect(state.updatedTable).toBeUndefined();
 	});
 });
+
+test("array body → 400 (positional destructuring must not pass validation)", async () => {
+	state.movedRows = [{ id: UUID }]; state.updatedTable = undefined;
+	expect((await post(["issue", UUID])).status).toBe(400);
+	expect(state.updatedTable).toBeUndefined();
+});

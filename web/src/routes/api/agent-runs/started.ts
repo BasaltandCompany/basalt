@@ -12,7 +12,8 @@ export const POST = async (event: APIEvent) => {
 	if (!(await isAdminApiKey(event.request))) return json({ error: "Unauthorized" }, 401);
 	let body: unknown;
 	try { body = await event.request.json(); } catch { return json({ error: "Invalid JSON" }, 400); }
-	const { kind, id } = (body ?? {}) as { kind?: unknown; id?: unknown };
+	if (typeof body !== "object" || body === null || Array.isArray(body)) return json({ error: "Invalid JSON" }, 400);
+	const { kind, id } = body as { kind?: unknown; id?: unknown };
 	if ((kind !== "issue" && kind !== "deliverable") || typeof id !== "string" || !UUID_RE.test(id)) return json({ error: "Invalid target" }, 400);
 	// Guarded update first; only when nothing moved, decide 404 (row gone) vs
 	// moved: 0 (exists but already past the pre-work states). One query on the
