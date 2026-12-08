@@ -121,7 +121,6 @@ const Layout: ParentComponent<{ user?: { id?: string; email?: string } | null }>
 				</button>
 				<div class="sidebar-logo-text"><Brand suffix="Portal" /></div>
 			</div>
-			<div class="sidebar-backdrop" aria-hidden="true" onClick={() => setMobile(false)} />
 			<aside class="sidebar">
 				<button
 					type="button"
@@ -138,43 +137,47 @@ const Layout: ParentComponent<{ user?: { id?: string; email?: string } | null }>
 					</div>
 					<HistoryNav />
 				</div>
-				<nav class="sidebar-nav">
-					<For each={links}>
-						{(link) => (
-							<a
-							href={link.href}
-							class={["nav-link", { active: link.href === "/admin" ? loc.pathname === "/admin" : loc.pathname.startsWith(link.href) }]}
-							title={link.label}
-							onClick={() => setMobile(false)} // drawer closes on navigation
-							>
-								<NavIcon d={link.icon} />
-								<span class="nav-label">{link.label}</span>
-								<Show when={link.href === "/admin/outreach"}>
-									<span class="nav-count">{dueOutreach() ?? ""}</span>
-								</Show>
-							</a>
-						)}
-					</For>
-				</nav>
-				<Timer />
-				<div class="sidebar-hints">
-					<div><kbd>⌘K</kbd><span>commands</span></div>
-					<div><kbd>g</kbd><kbd>e</kbd><span>email</span><kbd>g</kbd><kbd>d</kbd><span>docs</span></div>
-				</div>
-				<div class="sidebar-footer">
-					<Show when={props.user?.email}>
-						<div class="sidebar-email" title={props.user!.email}>{props.user!.email}</div>
-					</Show>
-					<div class="sidebar-footer-actions">
-						<form method="post" action="/admin/logout" style={{ display: "inline" }} onSubmit={handleLogoutForm}>
-							<button type="submit" title="Sign out">
-								<NavIcon d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
-								<span class="nav-label">Sign out</span>
-							</button>
-						</form>
-						<Show when={mounted()}>
-							<FeedbackWidget source="madcactus-dashboard" server="https://aspectrr-feedback.fly.dev" />
+				{/* nav + footer scroll here; the logo row (and the collapse handle
+				    anchored beside it) stay pinned */}
+				<div class="sidebar-scroll">
+					<nav class="sidebar-nav">
+						<For each={links}>
+							{(link) => (
+								<a
+								href={link.href}
+								class={["nav-link", { active: link.href === "/admin" ? loc.pathname === "/admin" : loc.pathname.startsWith(link.href) }]}
+								title={link.label}
+								onClick={() => setMobile(false)} // drawer closes on navigation
+								>
+									<NavIcon d={link.icon} />
+									<span class="nav-label">{link.label}</span>
+									<Show when={link.href === "/admin/outreach"}>
+										<span class="nav-count">{dueOutreach() ?? ""}</span>
+									</Show>
+								</a>
+							)}
+						</For>
+					</nav>
+					<Timer />
+					<div class="sidebar-hints">
+						<div><kbd>⌘K</kbd><span>commands</span></div>
+						<div><kbd>g</kbd><kbd>e</kbd><span>email</span><kbd>g</kbd><kbd>d</kbd><span>docs</span></div>
+					</div>
+					<div class="sidebar-footer">
+						<Show when={props.user?.email}>
+							<div class="sidebar-email" title={props.user!.email}>{props.user!.email}</div>
 						</Show>
+						<div class="sidebar-footer-actions">
+							<form method="post" action="/admin/logout" style={{ display: "inline" }} onSubmit={handleLogoutForm}>
+								<button type="submit" title="Sign out">
+									<NavIcon d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
+									<span class="nav-label">Sign out</span>
+								</button>
+							</form>
+							<Show when={mounted()}>
+								<FeedbackWidget source="madcactus-dashboard" server="https://aspectrr-feedback.fly.dev" />
+							</Show>
+						</div>
 					</div>
 				</div>
 			</aside>

@@ -5,9 +5,18 @@ import { useAction, revalidate } from "@solidjs/router";
 import CreateDialog from "~/components/CreateDialog";
 import Layout from "~/components/Layout";
 import ConfirmButton from "~/components/ConfirmButton";
-import { createIssueAction, deleteIssueAction, getIssuesQuery, getProjectsForSelectQuery, getUsersQuery } from "~/lib/admin-queries";
+import {
+	createIssueAction,
+	createProjectForIssueAction,
+	deleteIssueAction,
+	getIssuesQuery,
+	getProjectsForSelectQuery,
+	getUsersQuery,
+	getCompaniesForSelectQuery,
+} from "~/lib/admin-queries";
 import { getUserQuery } from "~/lib/queries";
-import { Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@basaltac/ui";
+import { Card } from "@basaltac/ui";
+import { Avatar, PriorityIcon, STATUS_LABEL, StatusDot } from "~/components/issue-visuals";
 import SelectField from "~/components/select-field";
 import { ingestKind } from "~/lib/sync/sync-client";
 import { transact } from "~/lib/sync/transactions";
@@ -25,26 +34,31 @@ const PRIORITY_OPTIONS = [
 	{ value: "4", label: "Low" },
 ];
 
-const statusBadge: Record<string, string> = {
-	backlog: "badge-paused",
-	todo: "badge-paused",
-	in_progress: "badge-active",
-	in_review: "badge-active",
-	done: "badge-completed",
-	canceled: "badge-paused",
-};
+;
 
-const PRIORITY_LABEL: Record<number, string> = { 1: "Urgent", 2: "High", 3: "Medium", 4: "Low" };
+const COMMENT_ICON = "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z";
+
+// "Nov 27", with the year when it isn't the current one ("May 2026")
+function createdLabel(v: Date | string): string {
+	const d = new Date(v);
+	const opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
+	if (d.getFullYear() !== new Date().getFullYear()) return d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+	return d.toLocaleDateString("en-US", opts);
+}
 
 export default function Issues() {
 	const user = createMemo(() => getUserQuery(), { deferStream: true });
 	const issues = createMemo(() => getIssuesQuery(), { deferStream: true });
 	const projects = createMemo(() => getProjectsForSelectQuery(), { deferStream: true });
 	const users = createMemo(() => getUsersQuery(), { deferStream: true });
+	const companies = createMemo(() => getCompaniesForSelectQuery(), { deferStream: true });
 	const createIssue = useAction(createIssueAction);
+	const createProjectForIssue = useAction(createProjectForIssueAction);
 	const deleteIssue = useAction(deleteIssueAction);
 	const [filter, setFilter] = createSignal<string>("all");
 	const [projectFilter, setProjectFilter] = createSignal<string>("");
+	const [sort, setSort] = createSignal<string>("priority");
+	const [newProject, setNewProject] = createSignal(false);
 
 	// sync pool: the list renders from the pool once seeded, so status moves and
 	// agent edits appear here instantly
@@ -60,6 +74,7 @@ export default function Issues() {
 	);
 	type IssueRow = Issue & { projectName: string | null; commentCount: number; prCount: number };
 	const list = () => (poolSeeded("issue") ? poolRows<IssueRow>("issue") : issues() ?? []);
+	const [view, setView] = createSignal<string>("all");
 	const filtered = () => {
 		const all = list();
 		let rows = all;
@@ -68,8 +83,40 @@ export default function Issues() {
 		const pf = projectFilter();
 		if (pf === "none") rows = rows.filter((i) => !i.projectId);
 		else if (pf) rows = rows.filter((i) => i.projectId === pf);
+		// Linear-style views. The signed-in human is the users row with kind=human
+		// (issues.assignee stores that name); "created" matches the auth email we
+		// stamp into issues.createdBy.
+		if (view() === "assigned") {
+			const me = (users() ?? []).find((u) => u.kind === "human")?.name;
+			if (me) rows = rows.filter((i) => i.assignee === me);
+		} else if (view() === "created") {
+			const email = user()?.email;
+			if (email) rows = rows.filter((i) => i.createdBy === email);
+		}
+		if (sort() === "priority") {
+			const rank = (p: number) => (p >= 1 && p <= 4 ? p : 99); // urgent → low, none last
+			rows = [...rows].sort(
+				(a, b) => rank(a.priority) - rank(b.priority) || new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+			);
+		}
 		return rows;
 	};
+	// Linear board grouping: urgent actives on top, everything else active, then
+	// finished work. A specific status chip filters to one flat group.
+	const groups = createMemo(() => {
+		const rows = filtered();
+		const isDone = (i: IssueRow) => i.status === "done" || i.status === "canceled";
+		if (filter() !== "all" && filter() !== "open") {
+			return [{ label: filter() === "all" ? "All issues" : STATUS_LABEL[filter()] ?? filter(), rows }];
+		}
+		const out: { label: string; rows: IssueRow[] }[] = [
+			{ label: "Urgent issues", rows: rows.filter((i) => i.priority === 1 && !isDone(i)) },
+			{ label: "Other active", rows: rows.filter((i) => i.priority !== 1 && !isDone(i)) },
+		];
+		const finished = rows.filter(isDone);
+		if (finished.length) out.push({ label: "Done & canceled", rows: finished });
+		return out;
+	});
 
 	async function handleStatus(issue: IssueRow, status: string) {
 		if (status === issue.status) return;
@@ -80,22 +127,35 @@ export default function Issues() {
 		await transact({ kind: "issue", rowId: issue.id, patch: { priority: Number(priority) }, label: "Issue priority" });
 	}
 
+	async function handleProject(issue: IssueRow, projectId: string) {
+		const v = projectId || null;
+		if ((issue.projectId ?? null) === v) return;
+		await transact({ kind: "issue", rowId: issue.id, patch: { projectId: v }, label: "Issue project" });
+	}
+
 	return (
 		<Layout user={user()}>
 			<Title>Issues — Basalt</Title>
 			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", "margin-bottom": "24px" }}>
-				<div>
-					<h1 class="page-title">Issues</h1>
-					<p class="page-subtitle" style={{ "margin-bottom": "0" }}>
-						Internal tracker — agents and you. Not client-visible.
-					</p>
-				</div>
+				<h1 class="page-title" style={{ "margin-bottom": "0" }}>
+					Issues
+				</h1>
 				<CreateDialog
 					label="New Issue"
 					title="New Issue"
 					submitLabel="Create Issue"
 					successMessage="Issue created."
-					onSubmit={(fd) => createIssue(fd) as Promise<{ error?: string } | undefined>}
+					onSubmit={async (fd) => {
+						if (fd.get("project_id") === "__new__") {
+							const created = await createProjectForIssue(fd);
+							if (created?.error) return created;
+							if (created?.projectId) {
+								fd.set("project_id", String(created.projectId));
+								setNewProject(false);
+							}
+						}
+						return createIssue(fd) as Promise<{ error?: string } | undefined>;
+					}}
 				>
 					<div class="form-group">
 						<label for="issue_title">Title</label>
@@ -131,118 +191,183 @@ export default function Issues() {
 								id="issue_project"
 								name="project_id"
 								placeholder="No project…"
-								options={() => (projects() ?? []).map((p) => ({ value: p.id, label: p.name }))}
+								options={() => [{ value: "__new__", label: "＋ New project…" }, ...(projects() ?? []).map((p) => ({ value: p.id, label: p.name }))]}
+								onChange={(v) => setNewProject(v === "__new__")}
 							/>
 						</div>
 					</div>
+					<Show when={newProject()}>
+						<div class="form-row">
+							<div class="form-group">
+								<label for="issue_new_project_name">New project name</label>
+								<input type="text" id="issue_new_project_name" name="new_project_name" placeholder="Website revamp" />
+							</div>
+							<div class="form-group">
+								<label for="issue_new_project_company">Company</label>
+								<SelectField
+									id="issue_new_project_company"
+									name="new_project_company"
+									placeholder="Client…"
+									options={() => (companies() ?? []).map((c) => ({ value: c.id, label: c.name }))}
+								/>
+							</div>
+						</div>
+					</Show>
 				</CreateDialog>
 			</div>
 
-			<div style={{ display: "flex", gap: "6px", "margin-bottom": "16px", "flex-wrap": "wrap" }}>
-			<For each={["all", "open", ...ISSUE_STATUSES]}>
-				{(f) => (
-					<button
-						class={`badge ${filter() === f ? "badge-active" : "badge-paused"}`}
-						style={{ cursor: "pointer", border: "none", "text-transform": "capitalize" }}
-						onClick={() => setFilter(f)}
-					>
-						{f.replace("_", " ")}
-					</button>
-				)}
-			</For>
-			<SelectField
-				aria-label="Filter by project"
-				value={projectFilter() || null}
-				options={() => [
-					{ value: "", label: "All projects" },
-					{ value: "none", label: "No project" },
-					...(projects() ?? []).map((p) => ({ value: p.id, label: p.name })),
-				]}
-				onChange={(v) => setProjectFilter(v)}
-				style={{ "max-width": "200px" }}
-			/>
-		</div>
+			<div style={{ display: "flex", gap: "6px", "margin-bottom": "12px" }}>
+				<For each={["all", "assigned", "created"]}>
+					{(v) => (
+						<button
+							class={`badge ${view() === v ? "badge-active" : "badge-paused"}`}
+							style={{ cursor: "pointer", border: "none" }}
+							onClick={() => setView(v)}
+						>
+							{v === "all" ? "All issues" : v === "assigned" ? "Assigned to me" : "Created by me"}
+						</button>
+					)}
+				</For>
+			</div>
+
+			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", gap: "12px", "margin-bottom": "16px", "flex-wrap": "wrap" }}>
+				<div style={{ display: "flex", gap: "6px", "flex-wrap": "wrap" }}>
+					<For each={["all", "open", ...ISSUE_STATUSES]}>
+						{(f) => (
+							<button
+								class={`badge ${filter() === f ? "badge-active" : "badge-paused"}`}
+								style={{ cursor: "pointer", border: "none", "text-transform": "capitalize" }}
+								onClick={() => setFilter(f)}
+							>
+								{f.replace("_", " ")}
+							</button>
+						)}
+					</For>
+				</div>
+				<div style={{ display: "flex", gap: "6px", "align-items": "center", "margin-left": "auto" }}>
+					<SelectField
+						aria-label="Sort"
+						value={sort()}
+						options={[
+							{ value: "priority", label: "Priority first" },
+							{ value: "recent", label: "Recently updated" },
+						]}
+						onChange={(v) => setSort(v)}
+						style={{ "max-width": "180px" }}
+					/>
+					<SelectField
+						aria-label="Filter by project"
+						value={projectFilter() || null}
+						options={() => [
+							{ value: "", label: "All projects" },
+							{ value: "none", label: "No project" },
+							...(projects() ?? []).map((p) => ({ value: p.id, label: p.name })),
+						]}
+						onChange={(v) => setProjectFilter(v)}
+						style={{ "max-width": "200px" }}
+					/>
+				</div>
+			</div>
 
 			<Loading fallback={<p class="muted">Loading…</p>}>
 				<Show when={issues()} fallback={<p class="muted">Loading…</p>}>
 					{(_loaded) => (
-						<Show when={filtered().length > 0} fallback={<Card class="empty">No issues here.</Card>}>
-							<Table class="table">
-								<TableHeader>
-									<TableRow>
-										<TableHead>Issue</TableHead>
-										<TableHead>Project</TableHead>
-										<TableHead>Assignee</TableHead>
-										<TableHead>Priority</TableHead>
-										<TableHead>Status</TableHead>
-										<TableHead> </TableHead>
-									</TableRow>
-								</TableHeader>
-								<TableBody>
-									<For each={filtered()}>
-										{(issue) => (
-											<TableRow>
-												<TableCell>
-																			<a href={`/admin/issues/${issue.id}`} style={{ "font-weight": "500" }}>
-														{issue.title}
-																			</a>
-													<span class="mono muted" style={{ "font-size": "12px", "margin-left": "8px" }}>
+						<>
+						<For each={groups()}>
+							{(group) => (
+								<Show when={group.rows.length > 0} fallback={null}>
+									<div class="section-heading" style={{ "margin-top": "20px", display: "flex", gap: "8px", "align-items": "baseline" }}>
+										{group.label}
+										<span class="muted" style={{ "font-size": "12px", "text-transform": "none", "letter-spacing": "0" }}>{group.rows.length}</span>
+									</div>
+									<div>
+										<For each={group.rows}>
+											{(issue) => (
+												<div
+													style={{
+														display: "flex",
+														"align-items": "center",
+														gap: "10px",
+														padding: "8px 12px",
+														"border-bottom": "1px solid var(--border)",
+													}}
+												>
+													<span class="mono muted" style={{ "font-size": "12px", flex: "none" }}>
 														ISS-{issue.number}
 													</span>
-													<Show when={issue.commentCount > 0 || issue.prCount > 0}>
-														<span class="muted" style={{ "font-size": "12px", "margin-left": "8px" }}>
-															{[
-																issue.commentCount > 0 ? `${issue.commentCount}💬` : null,
-																issue.prCount > 0 ? `${issue.prCount} PR` : null,
-															]
-																.filter(Boolean)
-																.join(" · ")}
+																<a href={`/admin/issues/${issue.id}`} style={{ "font-weight": "500", flex: "1 1 120px", "min-width": "120px" }}>
+																	{issue.title}
+																</a>
+													<Show when={issue.commentCount > 0}>
+														<span class="muted" style={{ display: "inline-flex", "align-items": "center", gap: "3px", "font-size": "12px", flex: "none" }}>
+															<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+																<path d={COMMENT_ICON} />
+															</svg>
+															{issue.commentCount}
 														</span>
 													</Show>
-												</TableCell>
-												<TableCell class="muted">{issue.projectName ?? "—"}</TableCell>
-												<TableCell class="muted">{issue.assignee ?? "—"}</TableCell>
-												<TableCell>
-													<SelectField
-														aria-label="Priority"
-														value={String(issue.priority)}
-														options={PRIORITY_OPTIONS}
-														onChange={(v) => handlePriority(issue, v)}
-														style={{ padding: "4px 8px", "font-size": "12px" }}
-													/>
-												</TableCell>
-												<TableCell>
-													<span class={`badge ${statusBadge[issue.status]}`} style={{ "margin-right": "8px", "text-transform": "capitalize" }}>
-														{issue.status.replace("_", " ")}
-													</span>
-													<SelectField
-														aria-label="Status"
-														value={issue.status}
-														options={STATUS_OPTIONS}
-														onChange={(v) => handleStatus(issue, v)}
-														style={{ padding: "4px 8px", "font-size": "12px" }}
-													/>
-												</TableCell>
-												<TableCell>
-													<ConfirmButton
-														label="Delete"
-														danger
-														onConfirm={async () => {
-															const fd = new FormData();
-															fd.set("id", issue.id);
-															return deleteIssue(fd);
-														}}
-													/>
-												</TableCell>
-											</TableRow>
-										)}
-									</For>
-								</TableBody>
-							</Table>
-						</Show>
-					)}
-				</Show>
-			</Loading>
-		</Layout>
+													<Show when={issue.prCount > 0}>
+														<span class="mono muted" style={{ "font-size": "12px", flex: "none" }}>
+															{issue.prCount} PR
+														</span>
+													</Show>
+													<div style={{ "margin-left": "auto", display: "flex", "align-items": "center", gap: "10px", flex: "none" }}>
+																<SelectField
+																	aria-label="Project"
+																								value={issue.projectId ?? "none"}
+																								options={() => [{ value: "none", label: "—" }, ...(projects() ?? []).map((p) => ({ value: p.id, label: p.name }))]}
+																								placeholder="—"
+																								onChange={(v) => handleProject(issue, v === "none" ? "" : v)}
+																	style={{ padding: "2px 6px", "font-size": "12px", height: "24px", width: "130px", background: "transparent", "border-color": "transparent" }}
+																/>
+														<Avatar name={() => issue.assignee} />
+														<div style={{ display: "flex", "align-items": "center", gap: "6px" }}>
+															<PriorityIcon priority={() => issue.priority} />
+															<SelectField
+																aria-label="Priority"
+																value={String(issue.priority)}
+																options={PRIORITY_OPTIONS}
+																onChange={(v) => handlePriority(issue, v)}
+																style={{ padding: "3px 6px", "font-size": "12px", width: "92px" }}
+															/>
+														</div>
+														<div style={{ display: "flex", "align-items": "center", gap: "6px" }}>
+															<StatusDot status={() => issue.status} />
+															<SelectField
+																aria-label="Status"
+																value={issue.status}
+																options={STATUS_OPTIONS}
+																onChange={(v) => handleStatus(issue, v)}
+																style={{ padding: "3px 6px", "font-size": "12px", width: "104px" }}
+															/>
+														</div>
+														<span class="muted" style={{ "font-size": "12px", "white-space": "nowrap", width: "52px", "text-align": "right" }}>
+															{createdLabel(issue.createdAt)}
+														</span>
+														<ConfirmButton
+															label="Delete"
+															danger
+															onConfirm={async () => {
+																const fd = new FormData();
+																fd.set("id", issue.id);
+																return deleteIssue(fd);
+															}}
+														/>
+													</div>
+												</div>
+											)}
+										</For>
+									</div>
+										</Show>
+									)}
+								</For>
+								<Show when={filtered().length === 0}>
+									<Card class="empty">No issues here.</Card>
+								</Show>
+							</>
+						)}
+					</Show>
+				</Loading>
+			</Layout>
 	);
 }

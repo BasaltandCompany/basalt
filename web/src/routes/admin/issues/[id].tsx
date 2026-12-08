@@ -4,18 +4,62 @@ import { useAction, useParams, revalidate } from "@solidjs/router";
 
 import Layout from "~/components/Layout";
 import ConfirmButton from "~/components/ConfirmButton";
-import { createIssueCommentAction, deleteIssueAction, getIssueQuery, getUsersQuery } from "~/lib/admin-queries";
+import { createIssueCommentAction, deleteIssueAction, getIssueQuery, getProjectsForSelectQuery, getUsersQuery } from "~/lib/admin-queries";
 import { getUserQuery } from "~/lib/queries";
 import { Button, Card } from "@basaltac/ui";
 import SelectField from "~/components/select-field";
+import { Avatar, PriorityIcon, PRIORITY_LABEL, StatusDot, STATUS_LABEL } from "~/components/issue-visuals";
 import { ingestKind } from "~/lib/sync/sync-client";
 import { transact } from "~/lib/sync/transactions";
 import { poolRow } from "~/lib/sync/pool";
 import type { PoolRow } from "~/lib/sync/merge";
 import { ISSUE_STATUSES, type Issue } from "~/db/schema";
 
-type IssueRow = Issue & { projectName: string | null; comments: { author: string; body: string; createdAt: Date }[]; prs: { repo: string; number: number; title: string; state: string; merged: boolean; url: string }[] };
+type IssueRow = Issue & {
+	projectName: string | null;
+	comments: { author: string; body: string; createdAt: Date }[];
+	prs: { repo: string; number: number; title: string; state: string; merged: boolean; url: string }[];
+	events: { actor: string | null; type: string; fromValue: string | null; toValue: string | null; createdAt: Date }[];
+};
 
+
+// "2h ago" / "3d ago" / "Nov 27"
+function timeAgo(v: Date | string): string {
+	const s = Math.max(0, (Date.now() - new Date(v).getTime()) / 1000);
+	if (s < 60) return "just now";
+	if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+	if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+	if (s < 604800) return `${Math.floor(s / 86400)}d ago`;
+	return new Date(v).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+function eventText(e: { type: string; actor: string | null; fromValue: string | null; toValue: string | null }): string {
+	const who = e.actor ? `${e.actor} ` : "";
+	switch (e.type) {
+		case "created":
+			return `${who}created this issue`;
+		case "status": {
+			const to = STATUS_LABEL[e.toValue ?? ""] ?? e.toValue;
+			return e.fromValue
+				? `${who}moved from ${STATUS_LABEL[e.fromValue] ?? e.fromValue} to ${to}`
+				: `${who}set status to ${to}`;
+		}
+		case "priority": {
+			const label = (v: string | null) => PRIORITY_LABEL[Number(v)] ?? v ?? "none";
+			return e.fromValue && Number(e.fromValue) !== 0
+				? `${who}changed priority from ${label(e.fromValue)} to ${label(e.toValue)}`
+				: `${who}set priority to ${label(e.toValue)}`;
+		}
+		case "assignee": {
+			if (e.toValue == null) return `${who}unassigned this issue`;
+			return e.fromValue ? `${who}moved from ${e.fromValue} to ${e.toValue}` : `${who}assigned to ${e.toValue}`;
+		}
+		case "linked_pr":
+			return `${who}linked PR ${e.toValue ?? ""}`;
+		default:
+			return `${who}${e.type}`;
+	}
+}
 const STATUS_OPTIONS = ISSUE_STATUSES.map((s) => ({ value: s, label: s.replace("_", " ") }));
 
 const PRIORITY_OPTIONS = [
@@ -26,24 +70,19 @@ const PRIORITY_OPTIONS = [
 	{ value: "4", label: "Low" },
 ];
 
-const statusBadge: Record<string, string> = {
-	backlog: "badge-paused",
-	todo: "badge-paused",
-	in_progress: "badge-active",
-	in_review: "badge-active",
-	done: "badge-completed",
-	canceled: "badge-paused",
-};
-
 export default function IssueDetail() {
 	const params = useParams();
 	const user = createMemo(() => getUserQuery(), { deferStream: true });
 	const users = createMemo(() => getUsersQuery(), { deferStream: true });
+	const projects = createMemo(() => getProjectsForSelectQuery(), { deferStream: true });
 	const issue = createMemo(() => getIssueQuery(params.id!), { deferStream: true });
 	const postComment = useAction(createIssueCommentAction);
 	const deleteIssue = useAction(deleteIssueAction);
 	const [comment, setComment] = createSignal("");
 	const [posting, setPosting] = createSignal(false);
+	// inline edit modes for the title/description on the left (Linear-style)
+	const [editingTitle, setEditingTitle] = createSignal(false);
+	const [editingDesc, setEditingDesc] = createSignal(false);
 
 	// sync pool: field edits paint instantly and other clients (agents) see them
 	createEffect(
@@ -56,13 +95,28 @@ export default function IssueDetail() {
 		},
 	);
 	const current = () => poolRow<IssueRow>("issue", params.id!) ?? issue();
+	// activity feed: events + comments interleaved, newest first (Linear-style),
+	// flattened to one render shape
+	const activity = createMemo(() => {
+		const loaded = issue();
+		if (!loaded) return [];
+		const items: { at: Date; kind: "event" | "comment"; text: string; author?: string }[] = [
+			...loaded.events.map((e) => ({ at: e.createdAt, kind: "event" as const, text: eventText(e) })),
+			...loaded.comments.map((c) => ({ at: c.createdAt, kind: "comment" as const, text: c.body, author: c.author })),
+		];
+		return items.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+	});
 
 	async function handleEdit(fd: FormData, label: string) {
 		const row = current();
 		if (!row) return;
 	const patch: Record<string, unknown> = {};
 		for (const [k, v] of fd.entries()) {
-			if (k in row && k !== "id" && k !== "number") patch[k] = v === "" && k === "assignee" ? null : v;
+			if (k in row && k !== "id" && k !== "number") {
+				// FormData stringifies everything — the tx validator wants real
+				// numbers for numeric columns (priority would fail as "2")
+				patch[k] = k === "priority" ? Number(v) : v === "" && (k === "assignee" || k === "projectId") ? null : v;
+			}
 		}
 		if (!Object.keys(patch).length) return;
 		await transact({ kind: "issue", rowId: row.id, patch, label });
@@ -106,28 +160,103 @@ export default function IssueDetail() {
 									<div style={{ display: "flex", gap: "24px", "align-items": "flex-start" }}>
 										<div style={{ flex: "1", "min-width": "0" }}>
 											<div style={{ display: "flex", "align-items": "center", gap: "10px", "flex-wrap": "wrap" }}>
-												<h1 class="page-title" style={{ margin: "0" }}>{i().title}</h1>
-												<span class="mono muted" style={{ "font-size": "13px" }}>ISS-{i().number}</span>
-												<span class={`badge ${statusBadge[i().status]}`} style={{ "text-transform": "capitalize" }}>
-													{i().status.replace("_", " ")}
-												</span>
-												{i().priority > 0 && (
-													<span class="badge badge-paused">{["", "Urgent", "High", "Medium", "Low"][i().priority]}</span>
-												)}
-											</div>
-											<p class="page-subtitle">
-												{[
-													i().projectName ?? null,
-													i().assignee ? `assigned to ${i().assignee}` : "unassigned",
-												]
-													.filter(Boolean)
-													.join(" · ")}
-											</p>
+												<Show
+													when={editingTitle()}
+													fallback={(
+														<h1 class="page-title" style={{ margin: "0", cursor: "text" }} title="Click to edit" onClick={() => setEditingTitle(true)}>
+															{i().title}
+														</h1>
+													)}
+												>
+													<input
+														type="text"
+														autofocus
+														value={i().title}
+														onBlur={(e) => {
+															const v = e.currentTarget.value.trim();
+															if (v && v !== i().title) handleEdit(one("title", v), "Issue title");
+															setEditingTitle(false);
+														}}
+														onKeyDown={(e) => {
+															if (e.key === "Enter") e.currentTarget.blur();
+															if (e.key === "Escape") setEditingTitle(false);
+														}}
+														style={{ "font-size": "28px", "font-weight": "700", "line-height": "1.2", flex: "1", "min-width": "200px", background: "transparent", border: "1px solid var(--border)", "border-radius": "8px", padding: "4px 10px", color: "var(--foreground)" }}
+													/>
+</Show>
+										</div>
+										<div class="page-subtitle" style={{ display: "flex", "align-items": "center", gap: "10px", "flex-wrap": "wrap" }}>
+											<span class="mono muted" style={{ "font-size": "13px" }}>ISS-{i().number}</span>
+											<span style={{ display: "inline-flex", "align-items": "center", gap: "4px" }} title="Click to change status">
+												<StatusDot status={() => i().status} />
+												<SelectField
+													aria-label="Status"
+													class="chip-trigger"
+													value={i().status}
+													options={STATUS_OPTIONS}
+													onChange={(v) => handleEdit(one("status", v), "Issue status")}
+												/>
+											</span>
+											<span style={{ display: "inline-flex", "align-items": "center", gap: "4px" }} title="Click to change priority">
+												<PriorityIcon priority={() => i().priority} />
+												<SelectField
+													aria-label="Priority"
+													class="chip-trigger"
+													value={String(i().priority)}
+													options={PRIORITY_OPTIONS}
+													onChange={(v) => handleEdit(one("priority", Number(v)), "Issue priority")}
+												/>
+											</span>
+											<span style={{ display: "inline-flex", "align-items": "center", gap: "4px" }} title="Click to change project">
+												<SelectField
+													aria-label="Project"
+													class="chip-trigger"
+													value={i().projectId ?? "none"}
+													options={() => [{ value: "none", label: "No project" }, ...(projects() ?? []).map((p) => ({ value: p.id, label: p.name }))]}
+													onChange={(v) => handleEdit(one("projectId", v === "none" ? null : v), "Issue project")}
+												/>
+											</span>
+											<span style={{ display: "inline-flex", "align-items": "center", gap: "4px" }} title="Click to change assignee">
+												<Avatar name={() => i().assignee} />
+												<SelectField
+													aria-label="Assignee"
+													class="chip-trigger"
+													value={i().assignee ?? "unassigned"}
+													options={() => [
+														{ value: "unassigned", label: "Unassigned" },
+														...(users() ?? [])
+															.filter((u) => u.active || u.name === i().assignee)
+															.map((u) => ({ value: u.name, label: u.kind === "agent" ? `${u.name} (agent)` : u.name })),
+													]}
+													onChange={(v) => handleEdit(one("assignee", v === "unassigned" ? null : v), "Issue assignee")}
+												/>
+											</span>
+										</div>
 
-											<Show when={i().description}>
-												<Card style={{ "margin-bottom": "24px" }}>
-													<p style={{ "white-space": "pre-wrap", margin: 0 }}>{i().description}</p>
-												</Card>
+											<Show
+												when={editingDesc()}
+												fallback={(
+													<Card style={{ "margin-bottom": "24px", cursor: "text" }} title="Click to edit" onClick={() => setEditingDesc(true)}>
+														<Show when={i().description} fallback={<p class="muted" style={{ margin: 0 }}>Add a description…</p>}>
+															<p style={{ "white-space": "pre-wrap", margin: 0 }}>{i().description}</p>
+															</Show>
+														</Card>
+												)}
+											>
+												<textarea
+													autofocus
+													rows={6}
+													value={i().description ?? ""}
+													onBlur={(e) => {
+														const v = e.currentTarget.value;
+														if (v !== (i().description ?? "")) handleEdit(one("description", v), "Issue description");
+														setEditingDesc(false);
+													}}
+													onKeyDown={(e) => {
+														if (e.key === "Escape") setEditingDesc(false);
+													}}
+													style={{ width: "100%", "margin-bottom": "24px", background: "transparent", border: "1px solid var(--border)", "border-radius": "8px", padding: "10px 14px", "font-size": "14px", color: "var(--foreground)", resize: "vertical" }}
+												/>
 											</Show>
 
 											{/* Linked PRs (GitHub App webhook matches ISS-<n>) */}
@@ -159,21 +288,31 @@ export default function IssueDetail() {
 												</div>
 											</Show>
 
-											<div class="section-heading">Comments</div>
+											<div class="section-heading">Activity</div>
 											<Show
-												when={loaded().comments.length > 0}
-												fallback={<p class="muted" style={{ "margin-bottom": "16px" }}>No comments yet.</p>}
+												when={activity().length > 0}
+												fallback={<p class="muted" style={{ "margin-bottom": "16px" }}>No activity yet.</p>}
 											>
 												<div style={{ "margin-bottom": "24px" }}>
-													<For each={loaded().comments}>
-														{(c) => (
-															<div style={{ "margin-bottom": "12px", "padding-left": "12px", "border-left": "2px solid rgba(188,156,92,0.3)" }}>
-																<div class="muted" style={{ "font-size": "11px" }}>
-																	{c.author} · {new Date(c.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
-																</div>
-																<div style={{ "font-size": "13px", "line-height": "1.5", "white-space": "pre-wrap" }}>{c.body}</div>
-															</div>
-														)}
+													<For each={activity()}>
+										{(item) => (
+											<Show
+												when={item.kind === "comment"}
+												fallback={(
+													<div style={{ "margin-bottom": "12px", "font-size": "13px", color: "var(--muted-foreground)" }}>
+														{item.text}
+														<span class="muted"> · {timeAgo(item.at)}</span>
+													</div>
+												)}
+											>
+												<div style={{ "margin-bottom": "12px", "padding-left": "12px", "border-left": "2px solid rgba(188,156,92,0.3)" }}>
+													<div class="muted" style={{ "font-size": "11px" }}>
+														{item.author} · {timeAgo(item.at)}
+													</div>
+													<div style={{ "font-size": "13px", "line-height": "1.5", "white-space": "pre-wrap" }}>{item.text}</div>
+												</div>
+											</Show>
+										)}
 													</For>
 												</div>
 											</Show>
@@ -182,7 +321,7 @@ export default function IssueDetail() {
 												<input
 													type="text"
 													name="body"
-													placeholder="Add a comment…"
+													placeholder="Leave a comment…"
 													required
 													value={comment()}
 													onInput={(e) => setComment(e.currentTarget.value)}
@@ -190,81 +329,21 @@ export default function IssueDetail() {
 												/>
 												<Button size="sm" type="submit" disabled={posting()}>Post</Button>
 											</form>
+<ConfirmButton
+										label="Delete issue"
+										danger
+										style={{ "margin-bottom": "40px" }}
+										onConfirm={async () => {
+										const fd = new FormData();
+										fd.set("id", i().id);
+										const res = await deleteIssue(fd);
+										if (!res?.error) window.location.href = "/admin/issues";
+										return res;
+										}}
+										/>
 										</div>
 
-										<div style={{ width: "260px", "flex-shrink": "0" }}>
-											<Card style={{ padding: "16px" }}>
-									<div class="form-group">
-										<label for="d_status">Status</label>
-										<SelectField
-											id="d_status"
-											value={i().status}
-											options={STATUS_OPTIONS}
-											onChange={(v) => handleEdit(one("status", v), "Issue status")}
-										/>
-									</div>
-									<div class="form-group">
-										<label for="d_priority">Priority</label>
-										<SelectField
-											id="d_priority"
-											value={String(i().priority)}
-											options={PRIORITY_OPTIONS}
-											onChange={(v) => handleEdit(one("priority", Number(v)), "Issue priority")}
-										/>
-									</div>
-									<div class="form-group">
-										<label for="d_assignee">Assignee</label>
-										<SelectField
-											id="d_assignee"
-											aria-label="Assignee"
-											value={i().assignee ?? "unassigned"}
-											options={() => [
-												{ value: "unassigned", label: "Unassigned" },
-												...(users() ?? [])
-													.filter((u) => u.active || u.name === i().assignee)
-													.map((u) => ({ value: u.name, label: u.kind === "agent" ? `${u.name} (agent)` : u.name })),
-											]}
-											onChange={(v) => handleEdit(one("assignee", v === "unassigned" ? null : v), "Issue assignee")}
-										/>
-									</div>
-									<div class="form-group">
-										<label for="d_title">Title</label>
-										<input
-											type="text"
-											id="d_title"
-											value={i().title}
-											onBlur={(e) => {
-											const v = e.currentTarget.value.trim();
-											if (v && v !== i().title) handleEdit(one("title", v), "Issue title");
-											}}
-										/>
-									</div>
-									<div class="form-group">
-										<label for="d_desc">Description</label>
-										<textarea
-											id="d_desc"
-											rows={5}
-											value={i().description ?? ""}
-											onBlur={(e) => {
-											const v = e.currentTarget.value;
-											if (v !== (i().description ?? "")) handleEdit(one("description", v), "Issue description");
-											}}
-										/>
-									</div>
-											</Card>
-											<ConfirmButton
-												label="Delete issue"
-												danger
-												style={{ "margin-top": "12px", width: "100%" }}
-												onConfirm={async () => {
-													const fd = new FormData();
-													fd.set("id", i().id);
-													const res = await deleteIssue(fd);
-													if (!res?.error) window.location.href = "/admin/issues";
-													return res;
-												}}
-											/>
-										</div>
+										
 									</div>
 								)}
 							</Show>
