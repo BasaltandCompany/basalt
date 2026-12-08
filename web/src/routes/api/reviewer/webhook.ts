@@ -1,5 +1,6 @@
 import type { APIEvent } from "filesystem-routing/api";
 import { isBotAuthor, type CheckSuiteEvent, type InstallationEvent, type IssueCommentEvent, type PullRequestEvent, verifySignature } from "~/lib/reviewer/github";
+import { applyPullRequest, type PullRequestPayload } from "~/lib/github-prs";
 import { reviewerDeps } from "~/lib/reviewer/deps";
 import { deleteInstallation, findInstallationIdByOwner, upsertInstallation } from "~/lib/reviewer/ledger";
 import { runFastLane } from "~/lib/reviewer/review";
@@ -60,6 +61,9 @@ export const POST = async (event: APIEvent) => {
 
 	if (eventName === "pull_request") {
 		const p = payload as PullRequestEvent;
+		// Deliverable/company-page mirror for every action (closed→review, merged,
+		// reopened) — this app is the single webhook now; no separate tracker app.
+		void applyPullRequest(p as unknown as PullRequestPayload).catch((err) => console.error("[mirror]", err));
 		if (["opened", "reopened", "synchronize"].includes(p.action)) {
 			void runFastLane(d, p).catch((err) => console.error("[fast]", err));
 			if (p.action === "synchronize") void maybeFixConflict(d, p).catch((err) => console.error("[steward]", err));
