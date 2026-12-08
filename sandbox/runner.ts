@@ -353,7 +353,8 @@ async function runReviewJob(): Promise<void> {
 		timeoutMs: phase1Timeout,
 	});
 	piRuns++;
-	const phase1 = extractJson(p1.output) ?? { available: false, passed: 0, failed: 0, notes: p1.output.slice(0, 400) || "test phase failed" };
+	console.log(`[runner] phase1 ok=${p1.ok} len=${p1.output?.length ?? 0}`);
+	const phase1 = extractJson(p1.output ?? "") ?? { available: false, passed: 0, failed: 0, notes: (p1.output ?? "").slice(0, 400) || "test phase failed" };
 
 	// 3. phase 2 — review model, with tools, over the working tree
 	const diff = await sh("git log -1 --format=%H && git diff HEAD~1 2>/dev/null || true", repoDir);
@@ -374,6 +375,7 @@ Respond with ONLY JSON: {"summary": "2-4 sentences", "findings": [{"path": "repo
 			timeoutMs: phase2Timeout,
 		});
 		piRuns++;
+		console.log(`[runner] phase2(${model}) ok=${p2.ok} len=${p2.output?.length ?? 0}`);
 		if (p2.ok) {
 			const parsed = extractJson(p2.output);
 			if (parsed) {
