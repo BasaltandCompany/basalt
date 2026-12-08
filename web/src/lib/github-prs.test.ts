@@ -63,16 +63,17 @@ describe("nextDeliverableStatus", () => {
 		expect(nextDeliverableStatus("blocked", "opened", false)).toBeNull();
 	});
 
-	test("merged: planned/in_progress/review → completed", () => {
-		expect(nextDeliverableStatus("planned", "closed", true)).toBe("completed");
-		expect(nextDeliverableStatus("in_progress", "closed", true)).toBe("completed");
-		expect(nextDeliverableStatus("review", "closed", true)).toBe("completed");
+	test("merged: planned/in_progress → review too, never completed", () => {
+		expect(nextDeliverableStatus("planned", "closed", true)).toBe("review");
+		expect(nextDeliverableStatus("in_progress", "closed", true)).toBe("review");
 	});
 
-	test("merged: completed/blocked never regressed", () => {
+	test("merged: review stays (manual check-off), completed/blocked never regressed", () => {
+		expect(nextDeliverableStatus("review", "closed", true)).toBeNull();
 		expect(nextDeliverableStatus("completed", "closed", true)).toBeNull();
 		expect(nextDeliverableStatus("blocked", "closed", true)).toBeNull();
 	});
+
 
 	test("closed without merge: no-op", () => {
 		expect(nextDeliverableStatus("planned", "closed", false)).toBeNull();
@@ -143,14 +144,14 @@ describe("nextIssueStatus", () => {
 		expect(nextIssueStatus("canceled", "opened", false)).toBeNull();
 	});
 
-	test("merged: backlog/todo/in_progress/in_review → done", () => {
-		expect(nextIssueStatus("backlog", "closed", true)).toBe("done");
-		expect(nextIssueStatus("todo", "closed", true)).toBe("done");
-		expect(nextIssueStatus("in_progress", "closed", true)).toBe("done");
-		expect(nextIssueStatus("in_review", "closed", true)).toBe("done");
+	test("merged: backlog/todo/in_progress → in_review too, never done", () => {
+		expect(nextIssueStatus("backlog", "closed", true)).toBe("in_review");
+		expect(nextIssueStatus("todo", "closed", true)).toBe("in_review");
+		expect(nextIssueStatus("in_progress", "closed", true)).toBe("in_review");
 	});
 
-	test("merged: done/canceled never regressed", () => {
+	test("merged: in_review stays (manual check-off), done/canceled never regressed", () => {
+		expect(nextIssueStatus("in_review", "closed", true)).toBeNull();
 		expect(nextIssueStatus("done", "closed", true)).toBeNull();
 		expect(nextIssueStatus("canceled", "closed", true)).toBeNull();
 	});

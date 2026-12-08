@@ -2,7 +2,7 @@
 // everything we store; no GitHub API calls, no credentials beyond the webhook
 // secret. Matching mirrors Linear's model: the DEL-<n> / ISS-<n> key in the
 // branch name, PR title, or body links the PR to that record, and PR events
-// move status forward: open → review / in_review, merge → completed / done.
+// (open or merge) park it at review / in_review — Collin completes manually.
 // (The Pi extension moves targets to in_progress when an agent starts.)
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { eq } from "drizzle-orm";
@@ -74,37 +74,32 @@ function parseKeyNumbers(
 }
 
 /** Deliverable status automation. Returns the new status or null = keep.
- *  The Pi extension owns planned → in_progress when an agent starts; here a
- *  PR open moves to review and a merge completes. blocked/completed never
+ *  The Pi extension owns planned → in_progress when an agent starts; PR open
+ *  and merge both park it at review — Collin completes manually (multi-PR
+ *  deliverables stay in review until checked off). blocked/completed never
  *  regressed; closed-without-merge is a no-op. */
 export function nextDeliverableStatus(
 	current: string,
 	action: string,
 	merged: boolean,
-): "review" | "completed" | null {
-	if (action === "opened" || action === "reopened") {
+): "review" | null {
+	if (action === "opened" || action === "reopened" || (action === "closed" && merged)) {
 		return current === "planned" || current === "in_progress" ? "review" : null;
-	}
-	if (action === "closed" && merged) {
-		return current === "planned" || current === "in_progress" || current === "review" ? "completed" : null;
 	}
 	return null;
 }
 
 /** Issue status automation — same no-regression rule as deliverables:
- *  the Pi extension owns backlog/todo → in_progress when an agent starts; here
- *  a PR open moves to in_review and a merge completes. in_review/done/canceled
- *  never regress on open; closed-without-merge is a no-op. */
+ *  the Pi extension owns backlog/todo → in_progress when an agent starts; PR
+ *  open and merge both park it at in_review — done is a manual check-off.
+ *  in_review/done/canceled never regress; closed-without-merge is a no-op. */
 export function nextIssueStatus(
 	current: string,
 	action: string,
 	merged: boolean,
-): "in_review" | "done" | null {
-	if (action === "opened" || action === "reopened") {
+): "in_review" | null {
+	if (action === "opened" || action === "reopened" || (action === "closed" && merged)) {
 		return current === "backlog" || current === "todo" || current === "in_progress" ? "in_review" : null;
-	}
-	if (action === "closed" && merged) {
-		return current === "backlog" || current === "todo" || current === "in_progress" || current === "in_review" ? "done" : null;
 	}
 	return null;
 }
