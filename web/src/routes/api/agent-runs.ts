@@ -8,7 +8,7 @@ import { parseRun } from "~/lib/agent-runs";
 export const GET = async (event: APIEvent) => {
 	if (!(await isAdminApiKey(event.request))) return json({ error: "Unauthorized" }, 401);
 	const [items, projectRows, issueRows] = await Promise.all([
-		db.select({ id: deliverables.id, number: deliverables.number, title: deliverables.title, projectId: deliverables.projectId, projectName: projects.name })
+		db.select({ id: deliverables.id, number: deliverables.number, title: deliverables.title, projectId: deliverables.projectId, projectName: projects.name, status: deliverables.status })
 			.from(deliverables).innerJoin(projects, eq(deliverables.projectId, projects.id)),
 		db.select({ id: projects.id, name: projects.name }).from(projects),
 		db.select({ id: issues.id, number: issues.number, title: issues.title, status: issues.status }).from(issues),

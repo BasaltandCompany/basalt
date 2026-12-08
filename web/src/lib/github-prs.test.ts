@@ -52,29 +52,26 @@ describe("parseDeliverableNumbers", () => {
 });
 
 describe("nextDeliverableStatus", () => {
-	test("PR opened: planned → in_progress", () => {
-		expect(nextDeliverableStatus("planned", "opened", false)).toBe("in_progress");
+	test("PR opened/reopened: planned and in_progress → review", () => {
+		expect(nextDeliverableStatus("planned", "opened", false)).toBe("review");
+		expect(nextDeliverableStatus("in_progress", "reopened", false)).toBe("review");
 	});
 
-	test("PR reopened: planned → in_progress", () => {
-		expect(nextDeliverableStatus("planned", "reopened", false)).toBe("in_progress");
-	});
-
-	test("opened: in_progress/review/completed/blocked untouched", () => {
-		expect(nextDeliverableStatus("in_progress", "opened", false)).toBeNull();
+	test("opened: review/completed/blocked untouched", () => {
 		expect(nextDeliverableStatus("review", "opened", false)).toBeNull();
 		expect(nextDeliverableStatus("completed", "opened", false)).toBeNull();
 		expect(nextDeliverableStatus("blocked", "opened", false)).toBeNull();
 	});
 
-	test("merged: planned and in_progress → review", () => {
-		expect(nextDeliverableStatus("planned", "closed", true)).toBe("review");
-		expect(nextDeliverableStatus("in_progress", "closed", true)).toBe("review");
+	test("merged: planned/in_progress/review → completed", () => {
+		expect(nextDeliverableStatus("planned", "closed", true)).toBe("completed");
+		expect(nextDeliverableStatus("in_progress", "closed", true)).toBe("completed");
+		expect(nextDeliverableStatus("review", "closed", true)).toBe("completed");
 	});
 
-	test("merged: review/completed never regressed", () => {
-		expect(nextDeliverableStatus("review", "closed", true)).toBeNull();
+	test("merged: completed/blocked never regressed", () => {
 		expect(nextDeliverableStatus("completed", "closed", true)).toBeNull();
+		expect(nextDeliverableStatus("blocked", "closed", true)).toBeNull();
 	});
 
 	test("closed without merge: no-op", () => {
@@ -134,26 +131,26 @@ describe("parseIssueNumbers", () => {
 });
 
 describe("nextIssueStatus", () => {
-	test("PR opened: backlog/todo → in_progress", () => {
-		expect(nextIssueStatus("backlog", "opened", false)).toBe("in_progress");
-		expect(nextIssueStatus("todo", "reopened", false)).toBe("in_progress");
+	test("PR opened/reopened: backlog/todo/in_progress → in_review", () => {
+		expect(nextIssueStatus("backlog", "opened", false)).toBe("in_review");
+		expect(nextIssueStatus("todo", "reopened", false)).toBe("in_review");
+		expect(nextIssueStatus("in_progress", "opened", false)).toBe("in_review");
 	});
 
-	test("opened: in_progress/in_review/done/canceled untouched", () => {
-		expect(nextIssueStatus("in_progress", "opened", false)).toBeNull();
+	test("opened: in_review/done/canceled never regressed", () => {
 		expect(nextIssueStatus("in_review", "opened", false)).toBeNull();
 		expect(nextIssueStatus("done", "opened", false)).toBeNull();
 		expect(nextIssueStatus("canceled", "opened", false)).toBeNull();
 	});
 
-	test("merged: backlog/todo/in_progress → in_review", () => {
-		expect(nextIssueStatus("backlog", "closed", true)).toBe("in_review");
-		expect(nextIssueStatus("todo", "closed", true)).toBe("in_review");
-		expect(nextIssueStatus("in_progress", "closed", true)).toBe("in_review");
+	test("merged: backlog/todo/in_progress/in_review → done", () => {
+		expect(nextIssueStatus("backlog", "closed", true)).toBe("done");
+		expect(nextIssueStatus("todo", "closed", true)).toBe("done");
+		expect(nextIssueStatus("in_progress", "closed", true)).toBe("done");
+		expect(nextIssueStatus("in_review", "closed", true)).toBe("done");
 	});
 
-	test("merged: in_review/done/canceled never regressed", () => {
-		expect(nextIssueStatus("in_review", "closed", true)).toBeNull();
+	test("merged: done/canceled never regressed", () => {
 		expect(nextIssueStatus("done", "closed", true)).toBeNull();
 		expect(nextIssueStatus("canceled", "closed", true)).toBeNull();
 	});

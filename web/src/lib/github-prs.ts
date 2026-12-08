@@ -1,8 +1,9 @@
-// GitHub PR webhook → deliverables. The webhook payload carries everything
-// we store; no GitHub API calls, no credentials beyond the webhook secret.
-// Matching mirrors Linear's model: the DEL-<n> key in the branch name, PR
-// title, or body links the PR to that deliverable, and PR events move
-// deliverable status forward (planned → in_progress → review).
+// GitHub PR webhook → deliverables and issues. The webhook payload carries
+// everything we store; no GitHub API calls, no credentials beyond the webhook
+// secret. Matching mirrors Linear's model: the DEL-<n> / ISS-<n> key in the
+// branch name, PR title, or body links the PR to that record, and PR events
+// move status forward: open → review / in_review, merge → completed / done.
+// (The Pi extension moves targets to in_progress when an agent starts.)
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db } from "~/db";
@@ -73,33 +74,37 @@ function parseKeyNumbers(
 }
 
 /** Deliverable status automation. Returns the new status or null = keep.
- *  completed/blocked/review are never regressed; closed-without-merge is a no-op. */
+ *  The Pi extension owns planned → in_progress when an agent starts; here a
+ *  PR open moves to review and a merge completes. blocked/completed never
+ *  regressed; closed-without-merge is a no-op. */
 export function nextDeliverableStatus(
 	current: string,
 	action: string,
 	merged: boolean,
-): "in_progress" | "review" | null {
+): "review" | "completed" | null {
 	if (action === "opened" || action === "reopened") {
-		return current === "planned" ? "in_progress" : null;
+		return current === "planned" || current === "in_progress" ? "review" : null;
 	}
 	if (action === "closed" && merged) {
-		return current === "planned" || current === "in_progress" ? "review" : null;
+		return current === "planned" || current === "in_progress" || current === "review" ? "completed" : null;
 	}
 	return null;
 }
 
 /** Issue status automation — same no-regression rule as deliverables:
- *  done/canceled/in_review never move; closed-without-merge is a no-op. */
+ *  the Pi extension owns backlog/todo → in_progress when an agent starts; here
+ *  a PR open moves to in_review and a merge completes. in_review/done/canceled
+ *  never regress on open; closed-without-merge is a no-op. */
 export function nextIssueStatus(
 	current: string,
 	action: string,
 	merged: boolean,
-): "in_progress" | "in_review" | null {
+): "in_review" | "done" | null {
 	if (action === "opened" || action === "reopened") {
-		return current === "backlog" || current === "todo" ? "in_progress" : null;
+		return current === "backlog" || current === "todo" || current === "in_progress" ? "in_review" : null;
 	}
 	if (action === "closed" && merged) {
-		return current === "backlog" || current === "todo" || current === "in_progress" ? "in_review" : null;
+		return current === "backlog" || current === "todo" || current === "in_progress" || current === "in_review" ? "done" : null;
 	}
 	return null;
 }
