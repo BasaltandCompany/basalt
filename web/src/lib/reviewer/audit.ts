@@ -455,6 +455,14 @@ async function spawnAuditJob(deps: ReviewerDeps, opts: SpawnOpts): Promise<void>
 			sizing,
 		);
 		await row("spawned");
+		// Only PR-scoped audits get a handshake; repo audits are silent by design.
+		if (base.prNumber > 0) {
+			try {
+				await deps.gh.comment(repo, base.prNumber, "🔒 Starting a security audit of this PR — findings post as a review when it finishes.", token);
+			} catch {
+				// best effort; the audit review is the deliverable
+			}
+		}
 	} catch (err) {
 		clearTimeout(timer);
 		dropPending(job.jobId);

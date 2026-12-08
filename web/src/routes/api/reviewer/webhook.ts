@@ -5,6 +5,7 @@ import { deleteInstallation, findInstallationIdByOwner, upsertInstallation } fro
 import { runFastLane } from "~/lib/reviewer/review";
 import { isBotMention, runAskLane } from "~/lib/reviewer/ask";
 import { runAuditLane } from "~/lib/reviewer/audit";
+import { prLanesRun, headChangedOnEdit } from "~/lib/reviewer/pr-events";
 import { markStopped1h, maybeFixConflict, runFixLane } from "~/lib/reviewer/steward";
 import { runDeepLane, stopFixFor } from "~/lib/reviewer/sandbox";
 import { getAuthedClient } from "~/lib/session";
@@ -58,16 +59,15 @@ export const POST = async (event: APIEvent) => {
 		if (id) (payload as { installation: { id: number } }).installation = { id };
 	}
 
-
 	if (eventName === "pull_request") {
 		const p = payload as PullRequestEvent;
-		if (["opened", "reopened", "synchronize"].includes(p.action)) {
+		if (prLanesRun(p.action, headChangedOnEdit(payload))) {
 			void runFastLane(d, p).catch((err) => console.error("[fast]", err));
 			// Audit lane (OpenSec-style): silently degrades — the fast review is the contract
 			void runAuditLane(d, p).catch((err) => console.error("[audit]", err));
 			if (p.action === "synchronize") void maybeFixConflict(d, p).catch((err) => console.error("[steward]", err));
 		}
-		return json({ ok: true, queued: ["opened", "reopened", "synchronize"].includes(p.action) });
+		return json({ ok: true, queued: prLanesRun(p.action, headChangedOnEdit(payload)) });
 	}
 
 	if (eventName === "check_suite") {

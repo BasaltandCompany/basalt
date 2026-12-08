@@ -164,6 +164,13 @@ export async function runDeepLane(deps: ReviewerDeps, payload: IssueCommentEvent
 		})();
 	}, env.sandboxTimeoutMs);
 
+	// "Starting a deep review" — the sandbox takes a minute to spin up; don't
+	// leave the command author wondering whether the command was seen.
+	try {
+		await gh.comment(repo, prNumber, "🪨 Starting a deep review — results post here in a few minutes.", token);
+	} catch {
+		// best effort; the review will still post when the sandbox reports back
+	}
 	trackPending(jobId, { ...base, token, timer, chainFix: opts?.chainFix, meta });
 
 	try {
