@@ -4,6 +4,9 @@
 // token, the model key, and the job token. No basalt data, no app key.
 // Ported from BasaltandCompany/reviewer src/sandbox.ts (basalt db singleton).
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { and, eq, sql } from "drizzle-orm";
+import { db } from "~/db";
+import { reviewerReviews } from "~/db/schema";
 import { parseReviewJson } from "./parse";
 import { renderInlineBody, renderReview } from "./render";
 import type { IssueCommentEvent, PrMeta } from "./github";
@@ -137,7 +140,37 @@ export async function runDeepLane(deps: ReviewerDeps, payload: IssueCommentEvent
 		return;
 	}
 
+	// Redelivery dedupe, ATOMIC: one /review often arrives twice seconds apart;
+	// naive check-then-spawn (TOCTOU) double-spawns machines whose ledger rows
+	// upsert-collapse into one row — the second machine's callback 401s
+	// forever. Instead, claim the (prGithubId, commitSha, lane) slot with the
+	// spawn row itself: onConflictDoUpdate takes over ONLY when the existing
+	// row is terminal or stale (>30 min — a stuck sentinel), so a concurrent
+	// second delivery loses the returning() check and skips. Lane-specific
+	// (deep rows can't collide with audit rows) and sha-specific (a new push
+	// after a review is a fresh slot).
 	const jobId = `${repo.replace("/", "-")}-${prNumber}-${Date.now()}`;
+	const [claim] = await db
+		.insert(reviewerReviews)
+		.values({
+			...base,
+			prGithubId: meta.id,
+			commitSha: meta.headSha,
+			status: "spawned",
+			sandboxTaskId: jobId,
+			requests: 0,
+		})
+		.onConflictDoUpdate({
+			target: [reviewerReviews.prGithubId, reviewerReviews.commitSha, reviewerReviews.lane],
+			// created_at from the DB clock: the staleness WHERE uses now(), so an
+			// app/DB clock skew could make a just-claimed row look stale (or block
+			// a live one) if the app set it from its own clock.
+			set: { status: "spawned", sandboxTaskId: jobId, error: null, body: null, requests: 0, createdAt: sql`now()` },
+			where: sql`reviewer_reviews.status not in ('spawned', 'processing') or reviewer_reviews.created_at < now() - interval '30 minutes'`,
+			})
+		.returning({ sandboxTaskId: reviewerReviews.sandboxTaskId });
+	if (claim?.sandboxTaskId !== jobId) return; // in-flight elsewhere — skip quietly
+
 	const job = {
 		jobId,
 		repo,
@@ -174,10 +207,9 @@ export async function runDeepLane(deps: ReviewerDeps, payload: IssueCommentEvent
 	trackPending(jobId, { ...base, token, timer, chainFix: opts?.chainFix, meta });
 
 	try {
-		// Durable spawn record: the in-memory pending map dies with the
-		// auto-stop process, so the callback claims THIS row if it wakes a
-		// fresh process (claimSpawnedJob).
-		await recordReview({ ...base, prGithubId: meta.id, commitSha: meta.headSha, status: "spawned", sandboxTaskId: jobId, requests: 0 });
+		// The claim row above IS the durable spawn record (status "spawned",
+		// sandboxTaskId = jobId) — claimSpawnedJob finds it even after a
+		// restart of this auto-stop process.
 		await flySpawn(env, job, {
 			GITHUB_TOKEN: token, // short-lived installation token, this repo only
 			OPENCODE_API_KEY: env.opencodeApiKey,
@@ -194,6 +226,8 @@ export async function runDeepLane(deps: ReviewerDeps, payload: IssueCommentEvent
 		} catch {
 			// ledger below still records
 		}
+		// failed is TERMINAL for the claim: a dead spawn must not block
+		// subsequent /review commands for the staleness window.
 		await recordReview({ ...base, status: "failed", error: `spawn: ${String(err)}`.slice(0, 500), requests: 0 });
 	}
 }
