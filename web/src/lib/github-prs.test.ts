@@ -75,6 +75,13 @@ describe("nextDeliverableStatus", () => {
 		expect(nextDeliverableStatus("blocked", "closed", true)).toBeNull();
 	});
 
+	test("draft PRs move nothing on open/reopen/ready — but a merged draft still parks at review", () => {
+		expect(nextDeliverableStatus("planned", "opened", false, true)).toBeNull();
+		expect(nextDeliverableStatus("in_progress", "ready_for_review", false, true)).toBeNull();
+		expect(nextDeliverableStatus("planned", "closed", false, true)).toBeNull();
+		expect(nextDeliverableStatus("planned", "closed", true, true)).toBe("review"); // merged draft: no ready_for_review ever fires
+		expect(nextDeliverableStatus("review", "closed", true, true)).toBeNull();
+	});
 
 	test("closed without merge: no-op", () => {
 		expect(nextDeliverableStatus("planned", "closed", false)).toBeNull();
@@ -149,6 +156,14 @@ describe("nextIssueStatus", () => {
 		expect(nextIssueStatus("backlog", "closed", true)).toBe("in_review");
 		expect(nextIssueStatus("todo", "closed", true)).toBe("in_review");
 		expect(nextIssueStatus("in_progress", "closed", true)).toBe("in_review");
+	});
+
+	test("draft PRs move nothing on open/reopen/ready — but a merged draft still parks at in_review", () => {
+		expect(nextIssueStatus("todo", "opened", false, true)).toBeNull();
+		expect(nextIssueStatus("in_progress", "ready_for_review", false, true)).toBeNull();
+		expect(nextIssueStatus("todo", "closed", false, true)).toBeNull();
+		expect(nextIssueStatus("todo", "closed", true, true)).toBe("in_review"); // merged draft
+		expect(nextIssueStatus("in_review", "closed", true, true)).toBeNull();
 	});
 
 	test("merged: in_review stays (manual check-off), done/canceled never regressed", () => {

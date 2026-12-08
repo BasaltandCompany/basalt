@@ -83,7 +83,11 @@ export function nextDeliverableStatus(
 	current: string,
 	action: string,
 	merged: boolean,
+	draft = false,
 ): "review" | null {
+	// Draft PRs aren't "in review" — but GitHub allows merging a draft directly,
+	// and a merged draft never emits ready_for_review, so the merge must still move it.
+	if (draft && !(action === "closed" && merged)) return null;
 	if (action === "opened" || action === "reopened" || action === "ready_for_review" || (action === "closed" && merged)) {
 		return current === "planned" || current === "in_progress" ? "review" : null;
 	}
@@ -98,7 +102,9 @@ export function nextIssueStatus(
 	current: string,
 	action: string,
 	merged: boolean,
+	draft = false,
 ): "in_review" | null {
+	if (draft && !(action === "closed" && merged)) return null;
 	if (action === "opened" || action === "reopened" || action === "ready_for_review" || (action === "closed" && merged)) {
 		return current === "backlog" || current === "todo" || current === "in_progress" ? "in_review" : null;
 	}
@@ -158,8 +164,7 @@ export async function applyPullRequest(
 			{ linkType: "pr", createdBy: "agent" },
 		);
 		linked++;
-		// Draft PRs are not "in review" yet — no status moves until ready_for_review.
-		const to = pr.draft ? null : nextDeliverableStatus(d.status, payload.action, pr.merged);
+		const to = nextDeliverableStatus(d.status, payload.action, pr.merged, pr.draft === true);
 		if (to && to !== d.status) {
 			await db.update(deliverables).set({ status: to }).where(eq(deliverables.id, d.id));
 			statusChanged++;
@@ -177,7 +182,7 @@ export async function applyPullRequest(
 			{ linkType: "pr", createdBy: "agent" },
 		);
 		linked++;
-		const to = pr.draft ? null : nextIssueStatus(i.status, payload.action, pr.merged);
+		const to = nextIssueStatus(i.status, payload.action, pr.merged, pr.draft === true);
 		if (to && to !== i.status) {
 			await db.update(issues).set({ status: to }).where(eq(issues.id, i.id));
 			statusChanged++;
