@@ -8,6 +8,7 @@ import { docs, emailOutbox } from "~/db/schema";
 import { alertEmail, alertPublishFailure, publishDoc } from "~/lib/publish";
 import { sendOutboxInner } from "~/lib/email-outbox";
 import { runSavedSearches } from "~/lib/saved-searches";
+import { runWeeklyDigests } from "~/lib/weekly-digest";
 import { runScheduledFunnels } from "~/lib/funnel-scheduler";
 
 const TICK_MS = 60_000;
@@ -27,6 +28,9 @@ export async function tick(): Promise<{ docs: number; emails: number }> {
 	});
 	void runSavedSearches().catch((e) => {
 		console.error("[scheduler] saved-search automation failed:", e);
+	});
+	void runWeeklyDigests().catch((e) => {
+		console.error("[scheduler] weekly digest failed:", e);
 	});
 	// reclaim crashed dispatches; clearing the token invalidates any in-flight
 	// completion write, so a dead dispatch can never publish after the fact
