@@ -162,7 +162,10 @@ export async function runDeepLane(deps: ReviewerDeps, payload: IssueCommentEvent
 		})
 		.onConflictDoUpdate({
 			target: [reviewerReviews.prGithubId, reviewerReviews.commitSha, reviewerReviews.lane],
-			set: { status: "spawned", sandboxTaskId: jobId, error: null, body: null, requests: 0, createdAt: new Date() },
+			// created_at from the DB clock: the staleness WHERE uses now(), so an
+			// app/DB clock skew could make a just-claimed row look stale (or block
+			// a live one) if the app set it from its own clock.
+			set: { status: "spawned", sandboxTaskId: jobId, error: null, body: null, requests: 0, createdAt: sql`now()` },
 			where: sql`reviewer_reviews.status not in ('spawned', 'processing') or reviewer_reviews.created_at < now() - interval '30 minutes'`,
 			})
 		.returning({ sandboxTaskId: reviewerReviews.sandboxTaskId });
@@ -223,6 +226,8 @@ export async function runDeepLane(deps: ReviewerDeps, payload: IssueCommentEvent
 		} catch {
 			// ledger below still records
 		}
+		// failed is TERMINAL for the claim: a dead spawn must not block
+		// subsequent /review commands for the staleness window.
 		await recordReview({ ...base, status: "failed", error: `spawn: ${String(err)}`.slice(0, 500), requests: 0 });
 	}
 }
