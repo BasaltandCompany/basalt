@@ -283,8 +283,17 @@ export async function handleSandboxResult(deps: ReviewerDeps, body: SandboxResul
 		});
 
 	try {
+		// TEMP DEBUG (deep-lane 401/no-review hunt): log the report shape
+		console.error(
+			`[sandbox-result] jobId=${body.jobId} kind=review reviewJson=${body.reviewJson ? `len=${body.reviewJson.length}` : "null"} reviewMarkdown=${body.reviewMarkdown ? `len=${body.reviewMarkdown.length}` : "null"}`,
+		);
 		const review = body.reviewJson ? parseReviewJson(body.reviewJson) : null;
-		if (review && body.repo && body.prNumber && body.commitSha) {
+		console.error(`[sandbox-result] parseReviewJson → ${review ? `summary=${JSON.stringify(review.summary.slice(0, 80))} findings=${review.findings.length}` : "null"}`);
+		// commitSha: the runner's review report doesn't carry it — fall back to
+		// the spawn context (pending entry or claimed ledger row). This missing
+		// fallback silently killed every deep review ("no review" + 401).
+		const commitSha = body.commitSha ?? p.commitSha;
+		if (review && body.repo && body.prNumber && commitSha) {
 			const bodyText = renderReview(review, {
 				folded: [], // the sandbox validates positions against its own checkout; a 422 retry folds them server-side
 				skippedFiles: [],
@@ -294,7 +303,7 @@ export async function handleSandboxResult(deps: ReviewerDeps, body: SandboxResul
 			await gh.postReview(
 				body.repo,
 				body.prNumber,
-				body.commitSha,
+				commitSha,
 				bodyText,
 				review.findings.map((f) => ({ path: f.path, line: f.line, body: renderInlineBody(f) })),
 				p.token,
@@ -304,7 +313,7 @@ export async function handleSandboxResult(deps: ReviewerDeps, body: SandboxResul
 				repo: body.repo,
 				prNumber: body.prNumber,
 				prGithubId: body.prGithubId ?? p.prGithubId,
-				commitSha: body.commitSha,
+				commitSha,
 				lane: "deep",
 				status: "posted",
 				model,
@@ -326,7 +335,7 @@ export async function handleSandboxResult(deps: ReviewerDeps, body: SandboxResul
 					repo: body.repo,
 					prNumber: body.prNumber,
 					prGithubId: body.prGithubId ?? p.prGithubId,
-					headSha: body.commitSha,
+					headSha: commitSha,
 					meta: p.meta,
 					review,
 					lane: "deep",
@@ -338,14 +347,14 @@ export async function handleSandboxResult(deps: ReviewerDeps, body: SandboxResul
 			}
 			return { ok: true };
 		}
-		if (body.reviewMarkdown && body.repo && body.prNumber && body.commitSha) {
-			await gh.postReview(body.repo, body.prNumber, body.commitSha, body.reviewMarkdown, [], p.token);
+		if (body.reviewMarkdown && body.repo && body.prNumber) {
+			await gh.postReview(body.repo, body.prNumber, commitSha, body.reviewMarkdown, [], p.token);
 			await recordReview({
 				installationId: p.installationId,
 				repo: body.repo,
 				prNumber: body.prNumber,
 				prGithubId: body.prGithubId ?? p.prGithubId,
-				commitSha: body.commitSha,
+				commitSha,
 				lane: "deep",
 				status: "posted",
 				model,
@@ -359,7 +368,12 @@ export async function handleSandboxResult(deps: ReviewerDeps, body: SandboxResul
 		}
 		throw new Error(body.error ?? "sandbox produced no review");
 	} catch (err) {
-		await finish("failed", { error: String(err).slice(0, 500) });
+		console.error(`[sandbox-result] handler threw: ${String(err).slice(0, 300)}`);
+		try {
+			await finish("failed", { error: String(err).slice(0, 500) });
+		} catch (finishErr) {
+			console.error(`[sandbox-result] finish also threw: ${String(finishErr).slice(0, 300)}`);
+		}
 		return { ok: false };
 	}
 }
