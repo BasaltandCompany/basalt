@@ -46,6 +46,7 @@ export const issueStatus = pgEnum("issue_status", [
 	"todo",
 	"in_progress",
 	"in_review",
+	"blocked",
 	"done",
 	"canceled",
 ]);
@@ -931,6 +932,9 @@ export const issues = pgTable(
 		priority: integer("priority").notNull().default(0),
 		// free text: "collin" | "agent:<name>" — no auth wiring (solo shop)
 		assignee: text("assignee"),
+		// marker for the "Created by me" view — auth email for UI-created issues,
+		// "agent" for MCP-created ones (the MCP key is memberless)
+		createdBy: text("created_by"),
 		projectId: uuid("project_id").references(() => projects.id, {
 			onDelete: "set null",
 		}),
@@ -960,6 +964,38 @@ export const issueComments = pgTable(
 	(t) => [index("idx_issue_comments_issue").on(t.issueId)],
 );
 
+// Activity timeline for an issue (Linear-style feed): created / status /
+// priority / assignee moves + PR links. Comments stay in issue_comments and
+// get interleaved at render time.
+export const issueEventType = pgEnum("issue_event_type", [
+	"created",
+	"status",
+	"priority",
+	"assignee",
+	"linked_pr",
+]);
+
+export const issueEvents = pgTable(
+	"issue_events",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		issueId: uuid("issue_id")
+			.notNull()
+			.references(() => issues.id, { onDelete: "cascade" }),
+		// who did it — null = the signed-in admin (solo shop, implied),
+		// "agent" = MCP write, "github" = PR webhook
+		actor: text("actor"),
+		type: issueEventType("type").notNull(),
+		// for status/priority/assignee: the transition; for linked_pr: the PR
+		// label "repo#123"; unused for created
+		fromValue: text("from_value"),
+		toValue: text("to_value"),
+		createdAt: timestamp("created_at").notNull().defaultNow(),
+	},
+	(t) => [index("idx_issue_events_issue").on(t.issueId)],
+);
+
+// Internal users (registry kind "user") — who issues get assigned to.
 // Internal users (registry kind "user") — who issues get assigned to.
 export const users = pgTable(
 	"users",

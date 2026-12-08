@@ -7,6 +7,7 @@ import { apiKeys, companies, outreachProspects, OUTREACH_STAGES, campaigns, camp
 import { brainQuery, entityFacts } from "~/lib/brain/search";
 import { brainJobs, docs, shortLinks, quotes, quoteItems, clientMembers, clientMemberEmails, emailMessages, emailThreads, emailAccounts } from "~/db/schema";
 import { issues, issueComments, ISSUE_STATUSES, projects } from "~/db/schema";
+import { logIssueEvents } from "~/lib/issue-events";
 import { getPersonDossier } from "~/lib/people";
 import { fetchAttachment } from "~/lib/gmail";
 import { computeQuoteTotals } from "~/lib/quotes";
@@ -2497,8 +2498,10 @@ export async function POST(event: APIEvent) {
 								priority,
 								assignee: toolArgs.assignee ? String(toolArgs.assignee) : null,
 								projectId,
+								createdBy: "agent",
 							})
 							.returning();
+						await logIssueEvents([{ issueId: row.id, actor: "agent", type: "created" }]);
 						noteRead(readSession, [`issue:${row.id}`, nameKey("issue", row.title)]);
 						result = {
 							id: row.id,
@@ -2565,6 +2568,19 @@ export async function POST(event: APIEvent) {
 							break;
 						}
 						const [updated] = await db.update(issues).set(patch).where(eq(issues.id, issueId)).returning();
+						await logIssueEvents(
+							(["status", "priority", "assignee"] as const).flatMap((field) => {
+								const to = patch[field];
+								if (to === undefined || String(to) === String(row[field as keyof typeof row] ?? "")) return [];
+								return [{
+									issueId,
+									actor: "agent",
+									type: field,
+									fromValue: row[field as keyof typeof row] == null ? null : String(row[field as keyof typeof row]),
+									toValue: to == null ? null : String(to),
+								}];
+							}),
+						);
 						result = { id: updated.id, key: `ISS-${updated.number}`, status: updated.status, priority: updated.priority, assignee: updated.assignee };
 						break;
 					}

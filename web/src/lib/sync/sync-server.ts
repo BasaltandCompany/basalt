@@ -13,6 +13,7 @@ import type { PgTable } from "drizzle-orm/pg-core";
 import { db } from "~/db";
 import { emailOutbox, emailThreads, ISSUE_STATUSES, issues, OUTREACH_STAGES, outreachProspects, projectStatus, projects, projectProofs, sequenceTemplates } from "~/db/schema";
 import { PROOF_FIELDS, proofFieldError } from "~/lib/proof";
+import { logIssueEvents } from "~/lib/issue-events";
 
 export type WireTx = {
 	id: string;
@@ -153,6 +154,24 @@ export async function applyTxs(
 			results.push({ id: tx.id, ok: true, ...(row ? { row: row as Record<string, unknown> } : {}) });
 		}
 	});
+	// Issue activity: field moves land as events after the tx commits. Actor is
+	// null — /api/tx is the signed-in admin (solo shop).
+	await logIssueEvents(
+		txs.flatMap((tx) => {
+			if (tx.kind !== "issue" || tx.op !== "update") return [];
+			return (["status", "priority", "assignee"] as const).flatMap((field) => {
+				const change = tx.changes?.[field];
+				if (!change) return [];
+				return [{
+					issueId: tx.rowId,
+					actor: null,
+					type: field as "status" | "priority" | "assignee",
+					fromValue: change.from == null ? null : String(change.from),
+					toValue: change.to == null ? null : String(change.to),
+				}];
+			});
+		}),
+	);
 	return { results };
 }
 
