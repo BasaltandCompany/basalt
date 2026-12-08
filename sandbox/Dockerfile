@@ -12,8 +12,8 @@ RUN apt-get update \
 # PIPX_HOME under /opt so the runner user (not root) can execute the venv.
 ENV PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin
 RUN pipx install semgrep \
-	&& curl -fsSL -o /tmp/osv.zip https://github.com/google/osv-scanner/releases/latest/download/osv-scanner_linux_amd64.zip \
-	&& unzip -q -o /tmp/osv.zip -d /tmp/osv && mv /tmp/osv/osv-scanner /usr/local/bin/osv-scanner && rm -rf /tmp/osv*
+	&& curl -fsSL -o /usr/local/bin/osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 \
+	&& chmod +x /usr/local/bin/osv-scanner
 
 # bun (runner + client repos increasingly expect it)
 RUN curl -fsSL https://bun.sh/install | bash -s "bun-v1.2.20" \
