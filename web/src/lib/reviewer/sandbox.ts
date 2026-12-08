@@ -7,7 +7,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { parseReviewJson } from "./parse";
 import { renderInlineBody, renderReview } from "./render";
 import type { IssueCommentEvent, PrMeta } from "./github";
-import { getInstallation, globalRequests, installCounts, linkToPullRequest, recordReview, type ReviewRow } from "./ledger";
+import { claimSpawnedJob, getInstallation, globalRequests, installCounts, linkToPullRequest, recordReview, type ReviewRow } from "./ledger";
 import type { ReviewerDeps } from "./review";
 import { ladderFor } from "./caps";
 import { evaluateApprovals } from "./approvals";
@@ -174,6 +174,10 @@ export async function runDeepLane(deps: ReviewerDeps, payload: IssueCommentEvent
 	trackPending(jobId, { ...base, token, timer, chainFix: opts?.chainFix, meta });
 
 	try {
+		// Durable spawn record: the in-memory pending map dies with the
+		// auto-stop process, so the callback claims THIS row if it wakes a
+		// fresh process (claimSpawnedJob).
+		await recordReview({ ...base, prGithubId: meta.id, commitSha: meta.headSha, status: "spawned", sandboxTaskId: jobId, requests: 0 });
 		await flySpawn(env, job, {
 			GITHUB_TOKEN: token, // short-lived installation token, this repo only
 			OPENCODE_API_KEY: env.opencodeApiKey,
@@ -217,10 +221,18 @@ export async function handleSandboxResult(deps: ReviewerDeps, body: SandboxResul
 	if (!body.jobId || !body.jobToken || !verifyJobToken(env.webhookSecret, body.jobId, body.jobToken)) {
 		return { ok: false };
 	}
-	const p = getPending(body.jobId);
-	if (!p) return { ok: false }; // unknown, already handled, or timed out
-	dropPending(body.jobId);
-	clearTimeout(p.timer);
+	let p = getPending(body.jobId);
+	if (p) {
+		dropPending(body.jobId);
+		clearTimeout(p.timer);
+	} else {
+		// Restart survivor: the auto-stop machine woke a fresh process that
+		// never saw this spawn. Claim the durable 'spawned' ledger row instead —
+		// atomic so a concurrent retry or live process can't double-process.
+		const row = await claimSpawnedJob(body.jobId);
+		if (!row) return { ok: false }; // unknown, already handled, or timed out
+		p = { ...row, token: (await gh.installToken(row.installationId)) } as unknown as Pending;
+	}
 
 	const model = body.model ?? env.reviewModel;
 	const finish = (status: string, extra: Partial<ReviewRow>) =>

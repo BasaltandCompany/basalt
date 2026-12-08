@@ -19,8 +19,8 @@ import { reviewerFindings, reviewerReviews, type ReviewerFindingStatus } from "~
 import { ladderFor } from "./caps";
 import { parseDiff, splitFindings } from "./diff";
 import { renderAuditInline, renderAuditReview } from "./render";
-import { getInstallation, globalRequests, installCounts, linkToPullRequest, recordReview, type ReviewRow } from "./ledger";
-import { flySpawn, makeJobToken, SIZING, trackPending, dropPending, getPending, verifyJobToken, pendingRepos } from "./sandbox";
+import { claimSpawnedJob, getInstallation, globalRequests, installCounts, linkToPullRequest, recordReview, type ReviewRow } from "./ledger";
+import { flySpawn, makeJobToken, SIZING, trackPending, dropPending, getPending, verifyJobToken, pendingRepos, type Pending } from "./sandbox";
 import { defaultBranch } from "~/lib/security/finding-fix";
 import type { PullRequestEvent } from "./github";
 import type { ReviewerDeps } from "./review";
@@ -454,7 +454,7 @@ async function spawnAuditJob(deps: ReviewerDeps, opts: SpawnOpts): Promise<void>
 			},
 			sizing,
 		);
-		await row("spawned");
+		await row("spawned", { sandboxTaskId: job.jobId });
 		// Only PR-scoped audits get a handshake; repo audits are silent by design.
 		if (base.prNumber > 0) {
 			try {
@@ -475,10 +475,16 @@ async function spawnAuditJob(deps: ReviewerDeps, opts: SpawnOpts): Promise<void>
 export async function handleAuditResult(deps: ReviewerDeps, body: AuditResultBody): Promise<{ ok: boolean }> {
 	const { env, gh } = deps;
 	if (!body.jobId || !body.jobToken || !verifyJobToken(env.webhookSecret, body.jobId, body.jobToken)) return { ok: false };
-	const p = getPending(body.jobId);
-	if (!p) return { ok: false }; // unknown, stopped, or timed out
-	dropPending(body.jobId);
-	clearTimeout(p.timer);
+	let p = getPending(body.jobId);
+	if (p) {
+		dropPending(body.jobId);
+		clearTimeout(p.timer);
+	} else {
+		// Restart survivor: claim the durable 'spawned' row (atomic).
+		const row = await claimSpawnedJob(body.jobId);
+		if (!row) return { ok: false }; // unknown, stopped, or timed out
+		p = { ...row, token: await gh.installToken(row.installationId) } as unknown as Pending;
+	}
 	const repoScope = p.prNumber === 0; // repo-scoped deep audit
 	const repo = body.repo ?? p.repo;
 	const prNumber = body.prNumber ?? p.prNumber;

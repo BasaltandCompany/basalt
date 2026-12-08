@@ -1,0 +1,2 @@
+ALTER TABLE "reviewer_reviews" ADD COLUMN IF NOT EXISTS "sandbox_task_id" text;--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_reviewer_reviews_sandbox_task" ON "reviewer_reviews" USING btree ("sandbox_task_id");

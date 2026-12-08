@@ -1099,12 +1099,16 @@ export const reviewerReviews = pgTable(
 		error: text("error"),
 		// posted review markdown — the dashboard shows findings without a GitHub trip
 		body: text("body"),
+		// the sandbox jobId this row spawned (durable callback claim key —
+		// the in-memory pending map dies with the auto-stop process)
+		sandboxTaskId: text("sandbox_task_id"),
 		createdAt: timestamp("created_at").notNull().defaultNow(),
 	},
 	(t) => [
 		uniqueIndex("reviewer_reviews_uq").on(t.prGithubId, t.commitSha, t.lane),
 		index("idx_reviewer_reviews_installation").on(t.installationId, t.createdAt),
 		index("idx_reviewer_reviews_repo_number").on(t.repo, t.prNumber),
+		index("idx_reviewer_reviews_sandbox_task").on(t.sandboxTaskId),
 	],
 );
 
