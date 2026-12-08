@@ -57,6 +57,12 @@ export async function answerQuestion(
 			}
 		}
 		const token = await deps.gh.installToken(ctx.installationId);
+		// handshake so the asker knows the bot saw the mention (answers take ~30-60s)
+		try {
+			await deps.gh.comment(ctx.repo, ctx.prNumber, `🤖 Working on ${ctx.asker}'s question — answer coming in a minute.`, token);
+		} catch {
+			// best effort; the real answer posts either way
+		}
 		if (!answer) {
 			await deps.gh.comment(
 				ctx.repo,

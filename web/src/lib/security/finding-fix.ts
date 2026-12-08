@@ -3,9 +3,9 @@
 // a fix_requests row, spawns the shared sandbox (kind "finding_fix"), and
 // the callback lands the PR URL back on this row + the finding/review card.
 // Guardrails mirror the steward: max 3 attempts per target per day.
-import { and, eq, gte } from "drizzle-orm";
+import { and, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { db } from "~/db";
-import { fixRequests, reviewerInstallations, reviewerReviews, securityFindings } from "~/db/schema";
+import { fixRequests, reviewerFindings, reviewerInstallations, reviewerReviews, securityFindings } from "~/db/schema";
 import { flySpawn, makeJobToken, verifyJobToken } from "~/lib/reviewer/sandbox";
 import { ladderFor } from "~/lib/reviewer/caps";
 import { getInstallation, installCounts, globalRequests, linkEntity } from "~/lib/reviewer/ledger";
@@ -14,7 +14,8 @@ import { revalidate } from "@solidjs/router";
 
 export type FixRequestSource =
 	| { kind: "security_finding"; findingId: string }
-	| { kind: "pr_review"; reviewId: string };
+	| { kind: "pr_review"; reviewId: string }
+	| { kind: "reviewer_finding"; reviewerFindingId: string };
 
 const MAX_ATTEMPTS_PER_DAY = 3;
 
@@ -33,7 +34,7 @@ export type FindingFixJob = {
 	instruction: string; // the fix text + context the agent applies
 };
 
-async function defaultBranch(repo: string, token: string): Promise<string> {
+export async function defaultBranch(repo: string, token: string): Promise<string> {
 	const res = await fetch(`https://api.github.com/repos/${repo}`, {
 		headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
 	});
@@ -65,6 +66,35 @@ export async function resolveFindingTarget(deps: ReviewerDeps, findingId: string
 	};
 }
 
+/** Resolve an audit-lane finding to (repo, installation, instruction). */
+export async function resolveReviewerFindingTarget(reviewerFindingId: string): Promise<{
+	repo: string;
+	installationId: number;
+	title: string;
+	instruction: string;
+}> {
+	const [f] = await db.select().from(reviewerFindings).where(eq(reviewerFindings.id, reviewerFindingId)).limit(1);
+	if (!f) throw new Error("finding not found");
+	if (f.status === "rejected") throw new Error("finding was rejected by the owner — fix not available");
+	return {
+		repo: f.repo,
+		installationId: f.installationId,
+		title: `Fix: ${f.title}`,
+		instruction: `Security finding from the Basalt audit of ${f.repo}${f.prNumber ? `#${f.prNumber}` : ""}:
+
+Title: ${f.title}
+Severity: ${f.severity}${f.cwe ? ` · ${f.cwe}` : ""}
+
+Trace:
+${f.traceMd}
+
+Evidence:
+${f.evidenceMd}
+
+Required fix: ${f.suggestionMd ? `apply exactly this change:\n${f.suggestionMd}` : "patch the flagged behavior minimally so the PoC no longer reproduces."}`,
+	};
+}
+
 /** Resolve a PR review to (repo, installation, instruction) from the stored
  *  review body. */
 export async function resolveReviewTarget(reviewId: string): Promise<{ repo: string; installationId: number; title: string; instruction: string }> {
@@ -87,20 +117,43 @@ export async function createFixRequest(deps: ReviewerDeps, source: FixRequestSou
 	const target =
 		source.kind === "security_finding"
 			? await resolveFindingTarget(deps, source.findingId)
-			: await resolveReviewTarget(source.reviewId);
+			: source.kind === "reviewer_finding"
+				? await resolveReviewerFindingTarget(source.reviewerFindingId)
+				: await resolveReviewTarget(source.reviewId);
 
 	// Guardrail: attempts per target per day.
 	const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+	const perTarget =
+		source.kind === "security_finding"
+			? eq(fixRequests.findingId, source.findingId)
+			: source.kind === "reviewer_finding"
+				? eq(fixRequests.reviewerFindingId, source.reviewerFindingId)
+				: eq(fixRequests.reviewId, source.reviewId);
 	const attempts = await db
 		.select({ id: fixRequests.id })
 		.from(fixRequests)
-		.where(
-			and(
-				source.kind === "security_finding" ? eq(fixRequests.findingId, source.findingId) : eq(fixRequests.reviewId, source.reviewId),
-				gte(fixRequests.createdAt, dayAgo),
-			),
-		);
+		.where(and(perTarget, gte(fixRequests.createdAt, dayAgo)));
 	if (attempts.length >= MAX_ATTEMPTS_PER_DAY) throw new Error("daily attempt limit reached for this target (3) — needs a human");
+
+	// Result-page fix button: honest monthly cap per installation.
+	if (source.kind === "reviewer_finding") {
+		const monthStart = new Date();
+		monthStart.setUTCDate(1);
+		monthStart.setUTCHours(0, 0, 0, 0);
+		const [used] = await db
+			.select({ n: sql<number>`count(*)::int` })
+			.from(fixRequests)
+			.where(
+				and(
+					eq(fixRequests.installationId, target.installationId),
+					isNotNull(fixRequests.reviewerFindingId),
+					gte(fixRequests.createdAt, monthStart),
+				),
+			);
+		if ((used?.n ?? 0) >= deps.env.installMonthlyFixRequests) {
+			throw new Error(`monthly fix cap reached for this installation (${deps.env.installMonthlyFixRequests}) — ask Basalt to raise it`);
+		}
+	}
 
 	const install = await getInstallation(target.installationId);
 	if (!install) throw new Error("installation not found");
@@ -111,7 +164,12 @@ export async function createFixRequest(deps: ReviewerDeps, source: FixRequestSou
 	const token = await deps.gh.installToken(target.installationId);
 	const base = await defaultBranch(target.repo, token);
 	const jobId = `${target.repo.replace("/", "-")}-finding-fix-${Date.now()}`;
-	const slug = source.kind === "security_finding" ? `finding-${source.findingId.slice(0, 8)}` : `review-${source.reviewId.slice(0, 8)}`;
+	const slug =
+		source.kind === "security_finding"
+			? `finding-${source.findingId.slice(0, 8)}`
+			: source.kind === "reviewer_finding"
+				? `security-fix-${source.reviewerFindingId.slice(0, 8)}`
+				: `review-${source.reviewId.slice(0, 8)}`;
 	const job: FindingFixJob = {
 		jobId,
 		kind: "finding_fix",
@@ -130,7 +188,11 @@ export async function createFixRequest(deps: ReviewerDeps, source: FixRequestSou
 	const [row] = await db
 		.insert(fixRequests)
 		.values({
-			...(source.kind === "security_finding" ? { findingId: source.findingId } : { reviewId: source.reviewId }),
+			...(source.kind === "security_finding"
+				? { findingId: source.findingId }
+				: source.kind === "reviewer_finding"
+					? { reviewerFindingId: source.reviewerFindingId }
+					: { reviewId: source.reviewId }),
 			installationId: target.installationId,
 			repo: target.repo,
 			status: "running",
@@ -148,6 +210,14 @@ export async function createFixRequest(deps: ReviewerDeps, source: FixRequestSou
 	}).catch(async (err) => {
 		await db.update(fixRequests).set({ status: "failed", error: `spawn: ${String(err)}`.slice(0, 500) }).where(eq(fixRequests.id, row!.id));
 	});
+	// Request-fix lifecycle: a line-local suggestion means the fix is already
+	// on the table (fix_suggested); otherwise a job is now actively fixing.
+	if (source.kind === "reviewer_finding") {
+		const [f] = await db.select().from(reviewerFindings).where(eq(reviewerFindings.id, source.reviewerFindingId)).limit(1);
+		if (f && (f.status === "open" || f.status === "proven")) {
+			await db.update(reviewerFindings).set({ status: f.suggestionMd ? "fix_suggested" : "fixing" }).where(eq(reviewerFindings.id, f.id));
+		}
+	}
 
 	return { id: row!.id };
 }
@@ -185,6 +255,10 @@ export async function handleFindingFixResult(secret: string, body: FindingFixRes
 			await db.update(securityFindings).set({ prUrl: body.prUrl }).where(eq(securityFindings.id, row.findingId));
 			await linkEntity("security_finding", row.findingId, "pull_request", `pr:${row.repo}#${body.prNumber ?? "?"}`, body.prUrl);
 		}
+		if (row.reviewerFindingId) {
+			await db.update(reviewerFindings).set({ fixRef: body.prUrl, status: "fix_suggested" }).where(eq(reviewerFindings.id, row.reviewerFindingId));
+			await linkEntity("reviewer_finding", row.reviewerFindingId, "pull_request", `pr:${row.repo}#${body.prNumber ?? "?"}`, body.prUrl);
+		}
 		if (row.reviewId) {
 			await linkEntity("pr_review", row.reviewId, "pull_request", `pr:${row.repo}#${body.prNumber ?? "?"}`, body.prUrl);
 		}
@@ -196,6 +270,13 @@ export async function handleFindingFixResult(secret: string, body: FindingFixRes
 		.update(fixRequests)
 		.set({ status, error: (body.summary ?? body.error ?? "no fix produced").slice(0, 500) })
 		.where(eq(fixRequests.id, row.id));
+	// A failed fix attempt puts the finding back where the audit left it.
+	if (row.reviewerFindingId) {
+		const [f] = await db.select().from(reviewerFindings).where(eq(reviewerFindings.id, row.reviewerFindingId)).limit(1);
+		if (f && (f.status === "fixing" || f.status === "fix_suggested")) {
+			await db.update(reviewerFindings).set({ status: f.staticOnly ? "open" : "proven" }).where(eq(reviewerFindings.id, f.id));
+		}
+	}
 	nudgeOpenTabs();
 	return { ok: true };
 }

@@ -137,6 +137,12 @@ declare module "virtual:file-routes" {
       $$route?: undefined;
     },
     {
+      path: "/admin/github/findings";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/github/findings"), Extract<"default", keyof typeof import("./src/routes/admin/github/findings")>>>;
+      $$route?: undefined;
+    },
+    {
       path: "/admin/github/";
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/github/index"), Extract<"default", keyof typeof import("./src/routes/admin/github/index")>>>;
@@ -501,6 +507,12 @@ declare module "virtual:file-routes" {
       $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/email/threads/[id]/unsubscribe"), Extract<"GET", keyof typeof import("./src/routes/api/email/threads/[id]/unsubscribe")>>>;
       $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/email/threads/[id]/unsubscribe"), Extract<"POST", keyof typeof import("./src/routes/api/email/threads/[id]/unsubscribe")>>>;
       $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/email/threads/[id]/unsubscribe"), Extract<"GET", keyof typeof import("./src/routes/api/email/threads/[id]/unsubscribe")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/api/f/:findingId/request-fix";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/f/[findingId]/request-fix"), Extract<"POST", keyof typeof import("./src/routes/api/f/[findingId]/request-fix")>>>;
       $$route?: undefined;
     },
     {
@@ -890,6 +902,12 @@ declare module "virtual:file-routes" {
       path: "/drop/:token";
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/drop/[token]"), Extract<"default", keyof typeof import("./src/routes/drop/[token]")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/f/:findingId";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/f/[findingId]"), Extract<"default", keyof typeof import("./src/routes/f/[findingId]")>>>;
       $$route?: undefined;
     },
     {
@@ -1353,6 +1371,14 @@ declare module "virtual:file-routes" {
       children?: undefined;
     },
     {
+      path: "/f/:findingId";
+      id: "/f/:findingId";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/f/[findingId]"), Extract<"default", keyof typeof import("./src/routes/f/[findingId]")>>>;
+      $$route?: undefined;
+      children?: undefined;
+    },
+    {
       path: "/portal/login";
       id: "/portal/login";
       page: true;
@@ -1693,6 +1719,14 @@ declare module "virtual:file-routes" {
       id: "/admin/brain-requests/";
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/brain-requests/index"), Extract<"default", keyof typeof import("./src/routes/admin/brain-requests/index")>>>;
+      $$route?: undefined;
+      children?: undefined;
+    },
+    {
+      path: "/admin/github/findings";
+      id: "/admin/github/findings";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/github/findings"), Extract<"default", keyof typeof import("./src/routes/admin/github/findings")>>>;
       $$route?: undefined;
       children?: undefined;
     },

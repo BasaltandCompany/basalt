@@ -136,19 +136,22 @@ describe("parseReviewJson", () => {
 });
 
 describe("budget gates", () => {
-	const caps: Caps = { fast: 200, deep: 10, fix: 20 };
+	const caps: Caps = { fast: 200, deep: 10, fix: 20, audit: 30 };
+	const counts = (fast = 0, deep = 0, fix = 0, approvals = 0, audit = 0) => ({ fast, deep, fix, approvals, audit });
 	test("primary while under caps", () => {
-		expect(decideInstall("fast", { fast: 0, deep: 0, fix: 0, approvals: 0 }, caps)).toBe("primary");
-		expect(decideInstall("deep", { fast: 500, deep: 9, fix: 0, approvals: 0 }, caps)).toBe("primary");
-		expect(decideInstall("fix", { fast: 0, deep: 0, fix: 19, approvals: 0 }, caps)).toBe("primary");
+		expect(decideInstall("fast", counts(), caps)).toBe("primary");
+		expect(decideInstall("deep", counts(500, 9), caps)).toBe("primary");
+		expect(decideInstall("fix", counts(0, 0, 19), caps)).toBe("primary");
+		expect(decideInstall("audit", counts(), caps)).toBe("primary");
 	});
 	test("fallback-only past the per-installation cap", () => {
-		expect(decideInstall("fast", { fast: 200, deep: 0, fix: 0, approvals: 0 }, caps)).toBe("fallback-only");
-		expect(decideInstall("deep", { fast: 0, deep: 10, fix: 0, approvals: 0 }, caps)).toBe("fallback-only");
-		expect(decideInstall("fix", { fast: 0, deep: 0, fix: 20, approvals: 0 }, caps)).toBe("fallback-only");
+		expect(decideInstall("fast", counts(200), caps)).toBe("fallback-only");
+		expect(decideInstall("deep", counts(0, 10), caps)).toBe("fallback-only");
+		expect(decideInstall("fix", counts(0, 0, 20), caps)).toBe("fallback-only");
+		expect(decideInstall("audit", counts(0, 0, 0, 0, 30), caps)).toBe("fallback-only");
 	});
 	test("approvals lane has no cap of its own (bounded by review volume)", () => {
-		expect(decideInstall("approvals", { fast: 999, deep: 999, fix: 999, approvals: 999 }, caps)).toBe("primary");
+		expect(decideInstall("approvals", counts(999, 999, 999, 999), caps)).toBe("primary");
 	});
 	test("global request cap downgrades everything", () => {
 		expect(decideGlobal({ requests: 14_999 }, 15_000)).toBe("primary");
@@ -315,5 +318,155 @@ describe("limit notice pure parts", () => {
 		expect(withReset).toContain("reached its model limit");
 		expect(withReset).toContain("/review");
 		expect(limitMessage(undefined)).toContain("billing window");
+	});
+});
+
+// ── Audit lane (OpenSec-style) ────────────────────────────────────────
+import {
+	coerceAuditFinding,
+	makeFindingToken,
+	nextStatus,
+	normalizeFindingKey,
+	verifyFindingToken,
+} from "./audit";
+import { renderAuditInline, renderAuditReview } from "./render";
+import { stripExternalHosts } from "../../../../sandbox/loopback";
+
+describe("normalizeFindingKey", () => {
+	test("cwe:path:symbol, stable across line drift and case", () => {
+		expect(normalizeFindingKey("cwe-918", "src/routes/export.ts", "createExport")).toBe("CWE-918:src/routes/export:createexport");
+		expect(normalizeFindingKey("CWE-918", "./src/routes/export.ts", "createExport")).toBe("CWE-918:src/routes/export:createexport");
+	});
+	test("bad cwe falls back to CWE-?, empty parts become dashes", () => {
+		expect(normalizeFindingKey("nope", "", "")).toBe("CWE-?:-:-");
+	});
+});
+
+describe("nextStatus (forward-only lifecycle)", () => {
+	test("moves forward, never backward", () => {
+		expect(nextStatus("open", "proven")).toBe("proven");
+		expect(nextStatus("proven", "open")).toBe("proven");
+		expect(nextStatus("fixing", "proven")).toBe("fixing");
+	});
+	test("resolved regresses only when a re-audit still exploits it", () => {
+		expect(nextStatus("resolved", "open")).toBe("open");
+		expect(nextStatus("resolved", "resolved")).toBe("resolved");
+	});
+	test("rejected is terminal — nothing re-opens it", () => {
+		expect(nextStatus("rejected", "proven")).toBe("rejected");
+		expect(nextStatus("rejected", "open")).toBe("rejected");
+	});
+});
+
+describe("finding result-page tokens", () => {
+	const secret = "webhook-secret";
+	test("token is stable HMAC prefix and verifies", () => {
+		expect(makeFindingToken(secret, "id-1")).toBe(makeFindingToken(secret, "id-1"));
+		expect(makeFindingToken(secret, "id-1")).not.toBe(makeFindingToken(secret, "id-2"));
+		expect(verifyFindingToken(secret, "id-1", makeFindingToken(secret, "id-1"))).toBe(true);
+	});
+	test("wrong token / wrong secret / missing token rejected", () => {
+		expect(verifyFindingToken(secret, "id-1", makeFindingToken(secret, "id-2"))).toBe(false);
+		expect(verifyFindingToken("other", "id-1", makeFindingToken(secret, "id-1"))).toBe(false);
+		expect(verifyFindingToken(secret, "id-1", undefined as unknown as string)).toBe(false);
+	});
+});
+
+describe("audit callback coercion (fixture payload)", () => {
+	const payload = [
+		{
+			finding_key: "createExport",
+			title: "Cross-account export",
+			severity: "critical",
+			cwe: "CWE-862",
+			path: "api/exports/create.ts",
+			line: 16,
+			trace_md: "Source req.body → Sink reports.queue",
+			poc_md: "1. POST with someone else's accountId\n2. GET the export",
+			evidence_md: "Any signed-in user exports another account.",
+			suggestion_md: "  const accountId = session.accountId;  ",
+			introduced_by_pr: true,
+			proven: true,
+		},
+		{ title: "Unproven medium", severity: "weird-severity", line: "not-a-number", path: "/deep/nested/file.ts" },
+		"not-an-object",
+	];
+	test("coerces valid findings, drops junk, defaults the rest", () => {
+		const out = payload.map(coerceAuditFinding).filter((f): f is NonNullable<typeof f> => f !== null);
+		expect(out).toHaveLength(2);
+		expect(out[0]!.severity).toBe("critical");
+		expect(out[0]!.finding_key).toBe("CWE-862:api/exports/create:createexport");
+		expect(out[0]!.suggestion_md).toBe("const accountId = session.accountId;");
+		expect(out[0]!.proven).toBe(true);
+		expect(out[1]!.severity).toBe("medium"); // unknown severity → medium
+		expect(out[1]!.line).toBe(0); // garbage line → 0 (folds into summary)
+		expect(out[1]!.finding_key).toContain("CWE-?:");
+	});
+});
+
+describe("audit review rendering", () => {
+	const finding = {
+		title: "Cross-account export",
+		severity: "critical",
+		cwe: "CWE-862",
+		trace_md: "Source req.body:14 → Sink queue:16",
+		poc_md: "1. POST {accountId: other}",
+		evidence_md: "",
+		suggestion_md: "const accountId = session.accountId;",
+	};
+	test("inline body: severity + CWE, evidence fence, suggestion block, result link", () => {
+		const body = renderAuditInline(finding, "https://basalt.ac/f/x?t=y", "proven");
+		expect(body).toContain("[🔒 critical · CWE-862]");
+		expect(body).toContain("```suggestion\nconst accountId = session.accountId;\n```");
+		expect(body).toContain("https://basalt.ac/f/x?t=y");
+		expect(body).toContain("proven");
+	});
+	test("no suggestion when the agent gave none", () => {
+		expect(renderAuditInline({ ...finding, suggestion_md: null }, "u", "open")).not.toContain("```suggestion");
+	});
+	test("review body: findings with links, pre-existing count, runtime note, footer", () => {
+		const md = renderAuditReview({
+			summary: "PR introduces one critical issue.",
+			inline: [{ finding, url: "https://basalt.ac/f/1?t=a", status: "proven" }],
+			folded: [],
+			preexistingCount: 3,
+			bringupNote: "vite dev server on 127.0.0.1:3000; Stripe mocked",
+			staticEvidence: false,
+			total: 1,
+		});
+		expect(md).toContain("## 🔒 Audited");
+		expect(md).toContain("https://basalt.ac/f/1?t=a");
+		expect(md).toContain("**Pre-existing:** 3 security findings");
+		expect(md).toContain("**Runtime:** vite dev server");
+		expect(md.trimEnd().endsWith("for live findings & fixes.")).toBe(true);
+	});
+	test("static-evidence mode warns instead of claiming a runtime", () => {
+		const md = renderAuditReview({
+			summary: "",
+			inline: [],
+			folded: [],
+			preexistingCount: 0,
+			bringupNote: "never ran",
+			staticEvidence: true,
+			total: 0,
+		});
+		expect(md).toContain("Static-evidence mode");
+		expect(md).not.toContain("**Runtime:**");
+	});
+});
+
+describe("stripExternalHosts (runner-side evidence hygiene)", () => {
+	test("keeps loopback URLs intact", () => {
+		expect(stripExternalHosts("curl http://127.0.0.1:3000/api/export")).toBe("curl http://127.0.0.1:3000/api/export");
+		expect(stripExternalHosts("curl http://localhost:8080/x https://[::1]:9/y")).toContain("https://[::1]:9/y");
+	});
+	test("redacts non-loopback hosts, keeps the path shape", () => {
+		const out = stripExternalHosts("GET https://169.254.169.254/latest/meta-data from inside the VPC");
+		expect(out).toContain("[redacted-non-loopback-host]");
+		expect(out).not.toContain("169.254.169.254");
+	});
+	test("bare scheme is not evidence and stays untouched; unparseable URLs are redacted", () => {
+		expect(stripExternalHosts("see http:// in the log")).toBe("see http:// in the log");
+		expect(stripExternalHosts("fetch http://[bad then stop")).toContain("[redacted-invalid-url]");
 	});
 });
