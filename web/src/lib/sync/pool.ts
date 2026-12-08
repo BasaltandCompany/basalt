@@ -28,6 +28,15 @@ import {
 const [pool, setPool] = createStore<Record<string, Record<string, PoolRow>>>({});
 const overlay: Overlay = new Map();
 
+/** Every pool write goes through this. Solid 2 drops (or throws on) store
+ *  setters that run inside a computed context — Kobalte's portal event
+ *  handlers wrap into one, so a click-path write would silently no-op while
+ *  the server applied it (stale icons until reload). Microtask = ownerless,
+ *  the same context the /api/changes poller writes from, which always
+ *  commits. FIFO keeps optimistic/revert/echo ordering intact. */
+function writePool(mutate: (draft: Record<string, Record<string, PoolRow>>) => void): void {
+	setTimeout(() => setPool(mutate), 0);
+}
 export function poolSeeded(kind: string): boolean {
 	return !!pool[kind];
 }
@@ -50,7 +59,7 @@ export function poolRow<T = PoolRow>(kind: string, id: string): T | undefined {
 export function ingestKind(kind: string, rows: PoolRow[] | undefined | null, opts: { reconcile?: boolean } = {}): void {
 	if (!rows) return;
 	if (!poolSeeded(kind)) {
-		setPool((draft) => {
+		writePool((draft) => {
 			const map: Record<string, PoolRow> = {};
 			for (const row of rows) map[String(row.id)] = row;
 			draft[kind] = map;
@@ -78,7 +87,7 @@ export function mergeIntoPool(kind: string, rows: PoolRow[], resync: boolean): v
 		for (const field of decision.fields) writes.push({ id, field, value: row[field] });
 	}
 	const drop = resync ? removedIds(Object.keys(pool[kind] ?? {}), rows.map((r) => String(r.id)), guardedRowIds(overlay, kind, now)) : [];
-	setPool((draft) => {
+	writePool((draft) => {
 		const map = draft[kind];
 		if (!map) return;
 		for (const w of writes) {
@@ -94,7 +103,7 @@ export function mergeIntoPool(kind: string, rows: PoolRow[], resync: boolean): v
 /** Optimistic half of a tx: write the change into the pool so the UI shows it
  *  now. update = set fields; create = insert row; delete = remove row. */
 export function applyTxToPool(tx: { kind: string; rowId: string; op: string; changes?: TxChanges; row?: PoolRow }): void {
-	setPool((draft) => {
+	writePool((draft) => {
 		const map = (draft[tx.kind] ??= {});
 		if (tx.op === "update") {
 			const row = (map[tx.rowId] ??= { id: tx.rowId });
@@ -110,7 +119,7 @@ export function applyTxToPool(tx: { kind: string; rowId: string; op: string; cha
 /** Roll the pool back when the server rejects a tx — `from` values restore
  *  updates, snapshots restore creates/deletes. */
 export function revertTxInPool(tx: { kind: string; rowId: string; op: string; changes?: TxChanges; row?: PoolRow }): void {
-	setPool((draft) => {
+	writePool((draft) => {
 		const map = (draft[tx.kind] ??= {});
 		if (tx.op === "update") {
 			const row = (map[tx.rowId] ??= { id: tx.rowId });

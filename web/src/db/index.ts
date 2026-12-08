@@ -10,7 +10,12 @@ if (!url) throw new Error("DATABASE_URL is not set — check dashboard/.env");
 // Supabase's pooler runs transaction-mode pgbouncer (named prepared statements
 // break there), same reason the old postgres-js client had it. Flip to true
 // only on a direct or session-pooler connection.
-const client = new SQL(url, { prepare: false });
+// Cached on globalThis so HMR re-evals of this module (they happen constantly
+// while editing) reuse one pool instead of leaking a new one per reload —
+// a fresh pool per eval exhausts Postgres max_connections in minutes.
+const globalStore = globalThis as { __basaltSqlClient?: SQL };
+const client = globalStore.__basaltSqlClient ?? new SQL(url, { prepare: false });
+globalStore.__basaltSqlClient = client;
 
 export const db = drizzle(client, { schema });
 
