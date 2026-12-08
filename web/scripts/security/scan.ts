@@ -552,12 +552,15 @@ type CachedToken = { token: string; exp: number };
 const appTokenCache = new Map<string, CachedToken>();
 const ghApiHeaders = (token: string) => ({ Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" });
 
-function preMintedTokens(): { login: string; token: string }[] {
+type PreMinted = { login: string; token: string; expires_at?: string };
+function preMintedTokens(): PreMinted[] {
 	if (!process.env.GH_APP_TOKENS_FILE) return [];
 	try {
 		const rows = JSON.parse(require("node:fs").readFileSync(process.env.GH_APP_TOKENS_FILE, "utf8"));
 		return Array.isArray(rows) ? rows : [];
-	} catch {
+	} catch (e) {
+		// Loud, not silent: a missing/malformed file must not look like "no app installed".
+		console.error(`GH_APP_TOKENS_FILE unreadable (${e instanceof Error ? e.message : e}) — falling back to SECURITY_GH_TOKEN`);
 		return [];
 	}
 }
@@ -565,7 +568,13 @@ function preMintedTokens(): { login: string; token: string }[] {
 async function ghTokenFor(owner: string): Promise<string> {
 	const lower = owner.toLowerCase();
 	const pre = preMintedTokens().find((r) => r.login.toLowerCase() === lower);
-	if (pre) return pre.token;
+	if (pre) {
+		// Pre-minted tokens die ~60 min after job start; skip stale ones so we
+		// fall back to SECURITY_GH_TOKEN instead of 401-ing mid-scan.
+		const exp = Date.parse(pre.expires_at ?? "");
+		if (!Number.isFinite(exp) || exp - 60_000 > Date.now()) return pre.token;
+		console.error(`pre-minted GitHub App token for ${owner} expired — falling back to SECURITY_GH_TOKEN`);
+	}
 
 	const cached = appTokenCache.get(lower);
 	if (cached && Date.now() < cached.exp) return cached.token;

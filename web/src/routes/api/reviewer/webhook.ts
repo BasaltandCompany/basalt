@@ -1,6 +1,6 @@
 import type { APIEvent } from "filesystem-routing/api";
 import { isBotAuthor, type CheckSuiteEvent, type InstallationEvent, type IssueCommentEvent, type PullRequestEvent, verifySignature } from "~/lib/reviewer/github";
-import { applyPullRequest, type PullRequestPayload } from "~/lib/github-prs";
+import { applyPullRequest } from "~/lib/github-prs";
 import { reviewerDeps } from "~/lib/reviewer/deps";
 import { deleteInstallation, findInstallationIdByOwner, upsertInstallation } from "~/lib/reviewer/ledger";
 import { runFastLane } from "~/lib/reviewer/review";
@@ -63,7 +63,23 @@ export const POST = async (event: APIEvent) => {
 		const p = payload as PullRequestEvent;
 		// Deliverable/company-page mirror for every action (closed→review, merged,
 		// reopened) — this app is the single webhook now; no separate tracker app.
-		void applyPullRequest(p as unknown as PullRequestPayload).catch((err) => console.error("[mirror]", err));
+		// Explicit shape adaptation (no casts) so the compiler guards the handoff.
+		void applyPullRequest({
+			action: p.action,
+			pull_request: {
+				id: p.pull_request.id,
+				number: p.pull_request.number,
+				title: p.pull_request.title,
+				state: p.pull_request.state === "closed" ? "closed" : "open",
+				merged: p.pull_request.merged === true,
+				html_url: p.pull_request.html_url,
+				body: p.pull_request.body,
+				user: p.pull_request.user,
+				head: { ref: p.pull_request.head.ref },
+			},
+			repository: { full_name: p.repository.full_name, owner: p.repository.owner },
+			installation: p.installation,
+		}).catch((err) => console.error("[mirror]", err));
 		if (["opened", "reopened", "synchronize"].includes(p.action)) {
 			void runFastLane(d, p).catch((err) => console.error("[fast]", err));
 			if (p.action === "synchronize") void maybeFixConflict(d, p).catch((err) => console.error("[steward]", err));

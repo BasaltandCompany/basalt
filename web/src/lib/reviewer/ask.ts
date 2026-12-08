@@ -102,8 +102,12 @@ export async function runAskLane(deps: ReviewerDeps, payload: IssueCommentEvent)
 		const prNumber = payload.issue.number;
 		const asker = payload.comment.user?.login ?? "unknown";
 		const question = payload.comment.body
+			// Longest-first + boundary so a prefix login can't leave residue like "-pr-reviewer".
 			.replace(
-				new RegExp(`@(${deps.env.botLogin.split(",").map((s) => s.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).filter(Boolean).join("|")})`, "gi"),
+				new RegExp(
+					`@(${deps.env.botLogin.split(",").map((s) => s.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).filter(Boolean).sort((a, b) => b.length - a.length).join("|")})(?![\\w-])(\\[bot\\])?`,
+					"gi",
+				),
 				"",
 			)
 			.replace(/^\/ask\b/, "")

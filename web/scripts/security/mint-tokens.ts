@@ -39,7 +39,7 @@ for (let page = 1; ; page++) {
 	// Request only the read-only subset of permissions each installation has
 	// actually been granted — GitHub 422s if you ask for permissions that are
 	// still pending installation approval (e.g. security_events before approval).
-	const rows: { login: string; token: string }[] = [];
+	const rows: { login: string; token: string; expires_at?: string }[] = [];
 	for (const inst of insts) {
 		const login = inst.account?.login ?? `installation-${inst.id}`;
 		const granted = (inst.permissions ?? {}) as Record<string, string>;
@@ -56,8 +56,8 @@ for (let page = 1; ; page++) {
 			console.error(`token for ${login} failed (HTTP ${res.status}) — skipping`);
 			continue;
 		}
-		const tk = (await res.json()) as { token?: string };
-		if (tk.token) rows.push({ login, token: tk.token });
+		const tk = (await res.json()) as { token?: string; expires_at?: string };
+		if (tk.token) rows.push({ login, token: tk.token, expires_at: tk.expires_at });
 }
 
 await fs.writeFile(outArg, JSON.stringify(rows), { mode: 0o600 });
