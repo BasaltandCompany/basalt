@@ -1,6 +1,6 @@
 // pull_request routing decisions — pure, no DB, no network.
 import { describe, expect, test } from "bun:test";
-import { claimEvent, headChangedOnEdit, prLanesRun } from "./pr-events";
+import { claimEvent, headChangedOnEdit, mirrorEligibleFor, prLanesRun } from "./pr-events";
 
 describe("prLanesRun (PR #266 force-push lesson)", () => {
 	test("regular triggers unchanged", () => {
@@ -36,6 +36,19 @@ describe("headChangedOnEdit", () => {
 		expect(headChangedOnEdit("junk")).toBe(false);
 	});
 });
+
+describe("mirrorEligibleFor (external authors can't move deliverables)", () => {
+	test("bot authors eligible; unknown authors rejected", () => {
+		expect(mirrorEligibleFor("basalt-company[bot]", "aspectrr")).toBe(true);
+		expect(mirrorEligibleFor("github-actions[bot]", "aspectrr")).toBe(true);
+		expect(mirrorEligibleFor("aspectrr", "aspectrr")).toBe(true);
+		expect(mirrorEligibleFor("some-client-dev", "aspectrr")).toBe(false);
+		expect(mirrorEligibleFor("ASPECTRR", "aspectrr")).toBe(true); // case-insensitive
+		expect(mirrorEligibleFor(undefined, "aspectrr")).toBe(false);
+		expect(mirrorEligibleFor("collin", "")).toBe(false); // empty allowlist = bots only
+	});
+});
+
 
 describe("claimEvent (double-delivery idempotency)", () => {
 	test("claims a fresh event, rejects an immediate repeat, re-claims after TTL", () => {

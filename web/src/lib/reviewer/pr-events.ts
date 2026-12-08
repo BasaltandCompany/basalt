@@ -25,3 +25,14 @@ export function claimEvent(store: Map<string, number>, key: string, now: number,
 	if (store.size > 500) for (const [k, t] of store) if (now - t >= ttlMs) store.delete(k);
 	return true;
 }
+
+/** Only bot-authored PRs and a small human allowlist may move deliverable/issue
+ *  state. DEL-n/ISS-n keys are guessable and branch/body text is
+ *  attacker-controllable, so an external PR author on a client repo must never
+ *  be able to flip another tenant's deliverable. */
+export function mirrorEligibleFor(authorLogin: string | undefined, allowlist: string): boolean {
+	if (!authorLogin) return false;
+	if (authorLogin.endsWith("[bot]")) return true;
+	const allowed = allowlist.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+	return allowed.includes(authorLogin.toLowerCase());
+}

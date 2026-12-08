@@ -6,7 +6,7 @@ import { deleteInstallation, findInstallationIdByOwner, upsertInstallation } fro
 import { runFastLane } from "~/lib/reviewer/review";
 import { isBotMention, runAskLane } from "~/lib/reviewer/ask";
 import { runAuditLane } from "~/lib/reviewer/audit";
-import { claimEvent, prLanesRun, headChangedOnEdit } from "~/lib/reviewer/pr-events";
+import { claimEvent, headChangedOnEdit, mirrorEligibleFor, prLanesRun } from "~/lib/reviewer/pr-events";
 import { markStopped1h, maybeFixConflict, runFixLane } from "~/lib/reviewer/steward";
 import { runDeepLane, stopFixFor } from "~/lib/reviewer/sandbox";
 import { getAuthedClient } from "~/lib/session";
@@ -49,10 +49,12 @@ export const POST = async (event: APIEvent) => {
 	// hit this endpoint, so the same logical event can arrive twice within
 	// seconds and would run the lanes (sandbox spawns, comments) twice.
 	const dedupeKey = (() => {
-		const p = payload as { comment?: { id?: number }; pull_request?: { id?: number }; check_suite?: { head_sha?: string }; installation?: { id?: number }; action?: string };
+		const p = payload as { comment?: { id?: number }; pull_request?: { id?: number; head?: { sha?: string } }; check_suite?: { head_sha?: string }; installation?: { id?: number }; action?: string };
 		if (eventName === "issue_comment") return `ic:${p.comment?.id}`;
-		if (eventName === "pull_request") return `pr:${p.pull_request?.id}:${p.action}`;
-		if (eventName === "check_suite") return `cs:${p.check_suite?.head_sha}`;
+		// Head SHA (pull_request) and action (check_suite) in the key so a NEW
+		// force-push or a fast run's `completed` event is never swallowed as a dup.
+		if (eventName === "pull_request") return `pr:${p.pull_request?.id}:${p.action}:${p.pull_request?.head?.sha ?? ""}`;
+		if (eventName === "check_suite") return `cs:${p.check_suite?.head_sha}:${p.action}`;
 		if (eventName === "installation") return `in:${p.installation?.id}:${p.action}`;
 		return null;
 	})();
@@ -79,27 +81,37 @@ export const POST = async (event: APIEvent) => {
 
 	if (eventName === "pull_request") {
 		const p = payload as PullRequestEvent;
-		// Deliverable/company-page mirror — only state-changing actions, so
-		// label/assign/edit events don't churn the company page. (This app is
-		// the single webhook now; no separate tracker app.)
+		// Deliverable/company-page mirror — only state-changing actions (plus
+		// edited so title/body updates stay in sync), and only for bot authors
+		// or the human allowlist: DEL-n/ISS-n keys are guessable and branch/body
+		// text is attacker-controllable, so external PR authors must never move
+		// deliverable state (cross-tenant). (This app is the single webhook now.)
 		// Explicit shape adaptation (no casts) so the compiler guards the handoff.
-		if (["opened", "reopened", "synchronize", "closed"].includes(p.action)) {
-			void applyPullRequest({
-				action: p.action,
-				pull_request: {
-					id: p.pull_request.id,
-					number: p.pull_request.number,
-					title: p.pull_request.title,
-					state: p.pull_request.state === "closed" ? "closed" : "open",
-					merged: p.pull_request.merged === true,
-					html_url: p.pull_request.html_url,
-					body: p.pull_request.body,
-					user: p.pull_request.user,
-					head: { ref: p.pull_request.head.ref },
-				},
-				repository: { full_name: p.repository.full_name, owner: p.repository.owner },
-				installation: p.installation,
-			}).catch((err) => console.error("[mirror]", err));
+		const MIRROR_ACTIONS = ["opened", "reopened", "synchronize", "closed", "edited"];
+		if (MIRROR_ACTIONS.includes(p.action) && mirrorEligibleFor(p.pull_request.user?.login, process.env.REVIEWER_MIRROR_LOGINS ?? "aspectrr")) {
+			// Awaited so a failure surfaces as a non-2xx and GitHub retries —
+			// otherwise the mirror silently misses an update forever.
+			try {
+				await applyPullRequest({
+					action: p.action,
+					pull_request: {
+						id: p.pull_request.id,
+						number: p.pull_request.number,
+						title: p.pull_request.title,
+						state: p.pull_request.state === "closed" ? "closed" : "open",
+						merged: p.pull_request.merged === true,
+						html_url: p.pull_request.html_url,
+						body: p.pull_request.body,
+						user: p.pull_request.user,
+						head: { ref: p.pull_request.head.ref },
+					},
+					repository: { full_name: p.repository.full_name, owner: p.repository.owner },
+					installation: p.installation,
+				});
+			} catch (err) {
+				console.error("[mirror]", err);
+				return json({ ok: false, error: "mirror failed" }, 500);
+			}
 		}
 		if (prLanesRun(p.action, headChangedOnEdit(payload))) {
 			void runFastLane(d, p).catch((err) => console.error("[fast]", err));
