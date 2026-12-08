@@ -1,6 +1,6 @@
 # LinkedIn Connections — KnowledgeNet Companies
 
-**Counter: 33 total sent, 27 Good under bar v3 — 12/3: 19 invites; 12/4: 14 invites (all Sent-list verified)**
+**Counter: 33 total sent, 26 Good under bar v3 — 12/3: 19 invites; 12/4: 14 invites (all Sent-list verified)**
 
 Rule: one invite per person, default no-note. TARGET BAR v3 (Collin correction 12/3): Owner/CEO/President/COO/GM/CTO/VP Ops/VP Sales/VP Estimating ONLY. NO CXO-as-class: no CFO, no VP Finance, no Controller, no Supply Chain, no HR, no Engineering/QA/IT/Client Services (technical is inbound-only). If a company's list is thin, invite fewer people — never pad with finance titles.
 
@@ -17,16 +17,16 @@ Rule: one invite per person, default no-note. TARGET BAR v3 (Collin correction 1
 | 5 | Gail Gruener | Director of Supply Chain | Moeller Aerospace | Moeller people search | 12/3 | pending ✓ | Bad — out of ICP, sent-and-ignore |
 | 6 | Elizabeth Ward | Director of Sales & BD | Moeller Aerospace | Moeller people search | 12/3 | pending ✓ | Good — sales-side quoting pain |
 | 7 | Chris Enos | Director of Operations & Facilities | TuscoMFG | KnowledgeNet named case | 12/3 | pending ✓ | Good — ops de facto #2 |
-| 8 | Gene Reiser | President & COO | Tusco Display | Tusco people search | 12/3 | pending ✓ |
+| 8 | Gene Reiser | President & COO | Tusco Display | Tusco people search | 12/3 | pending ✓ | Good |
 | 9 | Courtney Bick | VP Finance & Analytics | TuscoMFG | Tusco people search | 12/3 | pending ✓ | Bad — out of ICP, sent-and-ignore |
 | 10 | Brad Parrish | Director of Engineering & Design | Tusco Display | Tusco people search | 12/3 | pending ✓ | Bad — engineering, inbound-only |
 | 11 | Roger Mathews | Director of Client Services | Tusco Display | Tusco people search | 12/3 | pending ✓ | Bad — client services, not buyer |
-| 12 | Mike Lauber | Chairman | TuscoMFG | named in research doc | 12/3 | pending ✓ |
-| 13 | Christopher Ludwig | CEO | Air Flo Spray Equipment | KnowledgeNet named case | 12/3 | pending ✓ |
-| 14 | LaShawn Buckley | EVP & COO | Redwire | KnowledgeNet logo rail | 12/3 | pending ✓ |
-| 15 | Al Tadros | CTO | Redwire | KnowledgeNet logo rail | 12/3 | pending ✓ |
-| 16 | Allen Gardner | CTO | Redwire | KnowledgeNet logo rail | 12/3 | pending ✓ |
-| 17 | Tom Westrich | VP Technology | Redwire | KnowledgeNet logo rail | 12/3 | pending ✓ |
+| 12 | Mike Lauber | Chairman | TuscoMFG | named in research doc | 12/3 | pending ✓ | Good |
+| 13 | Christopher Ludwig | CEO | Air Flo Spray Equipment | KnowledgeNet named case | 12/3 | pending ✓ | Good |
+| 14 | LaShawn Buckley | EVP & COO | Redwire | KnowledgeNet logo rail | 12/3 | pending ✓ | Good |
+| 15 | Al Tadros | CTO | Redwire | KnowledgeNet logo rail | 12/3 | pending ✓ | Good |
+| 16 | Allen Gardner | CTO | Redwire | KnowledgeNet logo rail | 12/3 | pending ✓ | Good |
+| 17 | Tom Westrich | VP Technology | Redwire | KnowledgeNet logo rail | 12/3 | pending ✓ | Bad — technical, inbound-only |
 | 18 | Jim Jenson | VP Sales | American Surgical Inc. | AmSurg people search | 12/3 | pending ✓ (Sent list, 12/4) | Good — sales-side quoting pain |
 | 19 | Jordan Hope CPA | Corporate Controller | Moeller Aerospace | Moeller people search | 12/3 | pending ✓ (12/4) | Bad — finance, sent-and-ignore |
 | 20 | Michael Corcoran | VP Operations | Intek Plastics | MAPP 2026 winner people search | 12/4 | pending ✓ (Sent list) | Good |

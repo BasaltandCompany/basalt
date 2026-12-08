@@ -2,22 +2,22 @@ tracker_no,name,title,company,source,date_sent,status,verdict
 1,Billy Howland,Co-Owner,American Surgical Specialties,KnowledgeNet logo rail,12/3,pending ✓,Good
 2,Erik Piasio,President,American Surgical,KnowledgeNet logo rail,12/3,pending ✓,Good
 3,Ron Felix,CEO & President,Moeller Aerospace,KnowledgeNet logo rail,12/3,pending ✓,Good
-4,Linda Sayther,CFO,Moeller Aerospace,KnowledgeNet logo rail,12/3,pending ✓,"Bad — out of ICP, sent-and-ignore "
-5,Gail Gruener,Director of Supply Chain,Moeller Aerospace,Moeller people search,12/3,pending ✓,"Bad — out of ICP, sent-and-ignore "
+4,Linda Sayther,CFO,Moeller Aerospace,KnowledgeNet logo rail,12/3,pending ✓,"Bad — out of ICP, sent-and-ignore"
+5,Gail Gruener,Director of Supply Chain,Moeller Aerospace,Moeller people search,12/3,pending ✓,"Bad — out of ICP, sent-and-ignore"
 6,Elizabeth Ward,Director of Sales & BD,Moeller Aerospace,Moeller people search,12/3,pending ✓,Good — sales-side quoting pain
 7,Chris Enos,Director of Operations & Facilities,TuscoMFG,KnowledgeNet named case,12/3,pending ✓,Good — ops de facto #2
-8,Gene Reiser,President & COO,Tusco Display,Tusco people search,12/3,pending ✓,
-9,Courtney Bick,VP Finance & Analytics,TuscoMFG,Tusco people search,12/3,pending ✓,"Bad — out of ICP, sent-and-ignore "
-10,Brad Parrish,Director of Engineering & Design,Tusco Display,Tusco people search,12/3,pending ✓,"Bad — engineering, inbound-only "
-11,Roger Mathews,Director of Client Services,Tusco Display,Tusco people search,12/3,pending ✓,"Bad — client services, not buyer "
-12,Mike Lauber,Chairman,TuscoMFG,named in research doc,12/3,pending ✓,
-13,Christopher Ludwig,CEO,Air Flo Spray Equipment,KnowledgeNet named case,12/3,pending ✓,
-14,LaShawn Buckley,EVP & COO,Redwire,KnowledgeNet logo rail,12/3,pending ✓,
-15,Al Tadros,CTO,Redwire,KnowledgeNet logo rail,12/3,pending ✓,
-16,Allen Gardner,CTO,Redwire,KnowledgeNet logo rail,12/3,pending ✓,
-17,Tom Westrich,VP Technology,Redwire,KnowledgeNet logo rail,12/3,pending ✓,
+8,Gene Reiser,President & COO,Tusco Display,Tusco people search,12/3,pending ✓,Good
+9,Courtney Bick,VP Finance & Analytics,TuscoMFG,Tusco people search,12/3,pending ✓,"Bad — out of ICP, sent-and-ignore"
+10,Brad Parrish,Director of Engineering & Design,Tusco Display,Tusco people search,12/3,pending ✓,"Bad — engineering, inbound-only"
+11,Roger Mathews,Director of Client Services,Tusco Display,Tusco people search,12/3,pending ✓,"Bad — client services, not buyer"
+12,Mike Lauber,Chairman,TuscoMFG,named in research doc,12/3,pending ✓,Good
+13,Christopher Ludwig,CEO,Air Flo Spray Equipment,KnowledgeNet named case,12/3,pending ✓,Good
+14,LaShawn Buckley,EVP & COO,Redwire,KnowledgeNet logo rail,12/3,pending ✓,Good
+15,Al Tadros,CTO,Redwire,KnowledgeNet logo rail,12/3,pending ✓,Good
+16,Allen Gardner,CTO,Redwire,KnowledgeNet logo rail,12/3,pending ✓,Good
+17,Tom Westrich,VP Technology,Redwire,KnowledgeNet logo rail,12/3,pending ✓,"Bad — technical, inbound-only"
 18,Jim Jenson,VP Sales,American Surgical Inc.,AmSurg people search,12/3,"pending ✓ (Sent list, 12/4)",Good — sales-side quoting pain
-19,Jordan Hope CPA,Corporate Controller,Moeller Aerospace,Moeller people search,12/3,pending ✓ (12/4),"Bad — finance, sent-and-ignore "
+19,Jordan Hope CPA,Corporate Controller,Moeller Aerospace,Moeller people search,12/3,pending ✓ (12/4),"Bad — finance, sent-and-ignore"
 20,Michael Corcoran,VP Operations,Intek Plastics,MAPP 2026 winner people search,12/4,pending ✓ (Sent list),Good
 21,Kevin Hogan,CEO,Intek Plastics,MAPP 2026 winner people search,12/4,pending ✓ (Sent list),Good
 22,Paul Pedersen,VP Strategy & Market Dev,Intek Plastics,MAPP 2026 winner people search,12/4,pending ✓ (Sent list),Good

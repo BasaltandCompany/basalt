@@ -7,13 +7,15 @@ Started: 2026-12-04
 
 Work backwards from companies we know are good (MAPP winners/entrants, KnowledgeNet
 clients, accepted connections) to the signals that predict buyers, per group
-(injection molding / machine shops / aerospace suppliers / engineering services),
-then refine the four saved searches and the outreach angles.
+(injection molding / machine shops / aerospace suppliers — ICP scoped to 3
+manufacturing groups, see decision below), then refine the three saved searches
+and the outreach angles.
 
 ## Phases
 
-1. **Roster** (this commit): `companies.csv` (24 saved seeds, group+source tagged),
-   `people.csv` (33 invited from CONNECTIONS.md, auto-generated from the tracker).
+1. **Roster** (people.csv this commit; companies.csv next commit): `companies.csv`
+   (24 saved seeds, group+source tagged), `people.csv` (33 invited from
+   CONNECTIONS.md, auto-generated from the tracker).
 2. **Schema**: company 15 fields, person 10 fields - only fields a Sales Nav filter,
    an outreach hook, or a program decision can act on. Listed in `analyze.py` header.
 3. **Data pull**: Sales Nav browser pass per company (account page + seniority/function

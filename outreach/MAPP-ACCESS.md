@@ -153,10 +153,6 @@ MAPP releases 10–12 benchmarking reports/year (salary & wage surveys, machine 
 5. **Conference Library purchase** — recorded sessions sold to non-attendees; low-cost intel on what members care about. Legitimate.
 6. **Skip: processor membership.** You don't qualify (processors only), and it buys nothing for a solo consultant beyond contact-level directory data.
 7. **Skip: plant tours / EHS Summit** — member-only.
-2. **Best paid yield — sponsor/attend BenchCon** (Indianapolis = Midwest-weighted, ~650 processor execs). Requires the corporate partner program; price gated, contact lkeslar@mappinc.com. Even without attendee lists, the room itself is the list.
-3. **Conference Library purchase** — recorded sessions are sold to non-attendees (2026 recap); low cost intel on what members care about. Legitimate.
-4. **Skip: processor membership.** You don't qualify (processors only), and it buys nothing for a solo consultant beyond the gated directory.
-5. **Skip: plant tours / EHS Summit** — member-only.
 
 **Not legitimate / avoid:** using member credentials (borrowed logins) or scraping the login-gated contact layer of the directory. Everything above is public pages, Wayback, trade press, or paid membership/sponsorship/attendance.
 
@@ -166,13 +162,8 @@ MAPP releases 10–12 benchmarking reports/year (salary & wage surveys, machine 
 2. Corporate partner program tier pricing and whether sponsors get attendee lists — only via Letha Keslar (lkeslar@mappinc.com, 317-913-2440).
 3. ~~BenchCon registration price and non-member attendance~~ — ANSWERED (live): non-members $1,264; vendors asked to contact MAPP about attending/sponsoring.
 4. Whether "MAPP Executive Summit" exists as a distinct event (only EHS Summit + BenchCon + Annual Meeting found).
-5. MAPP YouTube channel not mined — likely has winner-project videos naming more entrants.
+5. MAPP YouTube channel not mined (plain fetch not attempted) — likely has winner-project videos naming more entrants.
 6. What the login layer of the member directory adds (emails? roles?) — member-gated; unknown.
-2. Corporate partner program tier pricing and whether sponsors get attendee lists — only via Letha Keslar (lkeslar@mappinc.com, 317-913-2440).
-3. BenchCon registration price and whether a non-member vendor can attend without sponsoring.
-4. Whether "MAPP Executive Summit" exists as a distinct event (only EHS Summit + BenchCon found).
-5. MAPP YouTube channel not mined — likely has winner-project videos naming more entrants (plain fetch of YouTube was not attempted).
-6. Does the member directory show contact emails/roles, or company-level info only? (Gated; unknown.)
 ## Basalt funnel (loaded 2026-11-30)
 
 All 200 harvested directory companies (18 award winners tagged) are in the **Plastics ICP** funnel, run `d9c7fb62-ed4b-4112-8c78-e82af479d817`, source `paste`. Stage status at load+first enrich pass:
