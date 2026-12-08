@@ -1,8 +1,9 @@
-// GitHub PR webhook → deliverables. The webhook payload carries everything
-// we store; no GitHub API calls, no credentials beyond the webhook secret.
-// Matching mirrors Linear's model: the DEL-<n> key in the branch name, PR
-// title, or body links the PR to that deliverable, and PR events move
-// deliverable status forward (planned → in_progress → review).
+// GitHub PR webhook → deliverables and issues. The webhook payload carries
+// everything we store; no GitHub API calls, no credentials beyond the webhook
+// secret. Matching mirrors Linear's model: the DEL-<n> / ISS-<n> key in the
+// branch name, PR title, or body links the PR to that record, and PR events
+// (open or merge) park it at review / in_review — Collin completes manually.
+// (The Pi extension moves targets to in_progress when an agent starts.)
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db } from "~/db";
@@ -21,6 +22,7 @@ export type PullRequestPayload = {
 		body: string | null;
 		user?: { login?: string };
 		head: { ref: string };
+		draft?: boolean;
 	};
 	repository?: { full_name?: string; owner?: { login?: string } };
 	installation?: { id?: number };
@@ -73,14 +75,23 @@ function parseKeyNumbers(
 }
 
 /** Deliverable status automation. Returns the new status or null = keep.
- *  completed/blocked/review are never regressed; closed-without-merge is a no-op. */
+ *  The Pi extension owns planned → in_progress when an agent starts; PR open
+ *  and merge both park it at review — Collin completes manually (multi-PR
+ *  deliverables stay in review until checked off). blocked/completed never
+ *  regressed; closed-without-merge is a no-op. */
 export function nextDeliverableStatus(
 	current: string,
 	action: string,
 	merged: boolean,
-): "in_progress" | "review" | null {
-	if (action === "opened" || action === "reopened") {
-		return current === "planned" ? "in_progress" : null;
+	draft = false,
+): "review" | null {
+	// Draft PRs aren't "in review" — but GitHub allows merging a draft directly,
+	// and a merged draft never emits ready_for_review, so the merge must still move it.
+	if (draft && !(action === "closed" && merged)) return null;
+	if (action === "opened" || action === "reopened" || action === "ready_for_review") {
+		// Only targets the agent already started advance to review — /started owns
+		// planned → in_progress, so the ladder never skips a state.
+		return current === "in_progress" ? "review" : null;
 	}
 	if (action === "closed" && merged) {
 		return current === "planned" || current === "in_progress" ? "review" : null;
@@ -89,14 +100,18 @@ export function nextDeliverableStatus(
 }
 
 /** Issue status automation — same no-regression rule as deliverables:
- *  done/canceled/in_review never move; closed-without-merge is a no-op. */
+ *  the Pi extension owns backlog/todo → in_progress when an agent starts; PR
+ *  open and merge both park it at in_review — done is a manual check-off.
+ *  in_review/done/canceled never regress; closed-without-merge is a no-op. */
 export function nextIssueStatus(
 	current: string,
 	action: string,
 	merged: boolean,
-): "in_progress" | "in_review" | null {
-	if (action === "opened" || action === "reopened") {
-		return current === "backlog" || current === "todo" ? "in_progress" : null;
+	draft = false,
+): "in_review" | null {
+	if (draft && !(action === "closed" && merged)) return null;
+	if (action === "opened" || action === "reopened" || action === "ready_for_review") {
+		return current === "in_progress" ? "in_review" : null;
 	}
 	if (action === "closed" && merged) {
 		return current === "backlog" || current === "todo" || current === "in_progress" ? "in_review" : null;
@@ -157,7 +172,7 @@ export async function applyPullRequest(
 			{ linkType: "pr", createdBy: "agent" },
 		);
 		linked++;
-		const to = nextDeliverableStatus(d.status, payload.action, pr.merged);
+		const to = nextDeliverableStatus(d.status, payload.action, pr.merged, pr.draft === true);
 		if (to && to !== d.status) {
 			await db.update(deliverables).set({ status: to }).where(eq(deliverables.id, d.id));
 			statusChanged++;
@@ -175,7 +190,7 @@ export async function applyPullRequest(
 			{ linkType: "pr", createdBy: "agent" },
 		);
 		linked++;
-		const to = nextIssueStatus(i.status, payload.action, pr.merged);
+		const to = nextIssueStatus(i.status, payload.action, pr.merged, pr.draft === true);
 		if (to && to !== i.status) {
 			await db.update(issues).set({ status: to }).where(eq(issues.id, i.id));
 			statusChanged++;
