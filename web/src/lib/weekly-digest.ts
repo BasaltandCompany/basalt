@@ -1,32 +1,41 @@
 // Monday-morning client digest — one review-first draft per company in the
-// Email tab. sendAt stays null, so the scheduler never auto-sends it; the
-// human reads it and hits Send. Content = deliverables completed / moved /
-// newly scoped over the trailing 7 days, outcome-only (no hours) per the
-// client-reporting convention (PR #236).
-//
-// Known ceiling: the draft is email-only — it does not create a
-// project_updates row, so the portal updates strip won't show it. Post
-// manually if you want it on the portal too.
-import { eq, gte } from "drizzle-orm";
+// Email tab plus a mirror row on each touched project's portal updates strip.
+// The draft's sendAt stays null, so the scheduler never auto-sends it; the
+// human reads it (bcc'd a copy for visual verification) and hits Send. The
+// portal rows go live at draft time — if a week needs a different story, edit
+// or delete the mirror rows from the admin project page before sending.
+// Content = deliverables completed / moved / newly scoped over the trailing
+// 7 days, outcome-only (no hours) per the client-reporting convention (PR #236).
+import { and, eq, gte } from "drizzle-orm";
 import { db } from "~/db";
-import { companies, deliverables, emailOutbox, projects } from "~/db/schema";
+import { companies, deliverables, emailOutbox, projectUpdates, projects } from "~/db/schema";
 import { getCompanyStakeholders } from "~/lib/notify";
 
-// Mondays 14:00 UTC onward (~9am Central, after the security scan lands).
-// The subject claim below keeps the 60s tick from drafting twice; the open
-// window (no upper bound) survives deploys/restarts later in the day.
-const DOW_UTC = 1;
-const HOUR_UTC = 14;
+// Mondays from 8:00 AM America/New_York — Intl resolves the UTC offset, so
+// this is 13:00 UTC in EST and 12:00 UTC in EDT. The subject/project-title
+// claims below keep the 60s tick from drafting twice; the open window (no
+// upper bound) survives deploys/restarts later in the day.
+const TZ = "America/New_York";
+const DIGEST_BCC_EMAIL = process.env.DIGEST_BCC_EMAIL || "collinpfeifer@icloud.com";
 
-export type DigestItem = { key: string; title: string; project: string; status: string; createdAt: Date };
+export type DigestItem = {
+	key: string;
+	title: string;
+	project: string;
+	projectId: string;
+	status: string;
+	createdAt: Date;
+};
 
 export function digestDue(now = new Date()): boolean {
-	return now.getUTCDay() === DOW_UTC && now.getUTCHours() >= HOUR_UTC;
+	const parts = new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short", hour: "numeric", hour12: false }).formatToParts(now);
+	const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+	return get("weekday") === "Mon" && Number(get("hour")) >= 8;
 }
 
 const fmt = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
-/** "Dec 1–Dec 8" — goes in the subject, which is also the run-once claim. */
+/** "Nov 30–Dec 7" — goes in the subject/title, which are also the run-once claims. */
 export function weekLabel(since: Date, now: Date): string {
 	return `${fmt(since)}–${fmt(now)}`;
 }
@@ -61,6 +70,24 @@ export function composeDigest(companyName: string, items: DigestItem[], since: D
 	return lines.join("\n");
 }
 
+/** Short body for the project's portal updates strip (it IS the portal — no link line). */
+export function projectUpdateBody(items: DigestItem[]): string {
+	const shipped = items.filter((i) => i.status === "completed");
+	const moved = items.filter((i) => i.status !== "completed");
+	const lines: string[] = [];
+	if (shipped.length) {
+		lines.push(`Shipped (${shipped.length})`);
+		for (const i of shipped) lines.push(`- ${[i.key, i.title].filter(Boolean).join(" ")}`);
+		lines.push("");
+	}
+	if (moved.length) {
+		lines.push(`Moved forward (${moved.length})`);
+		for (const i of moved) lines.push(`- ${[i.key, i.title].filter(Boolean).join(" ")} — ${i.status.replace("_", " ")}`);
+		lines.push("");
+	}
+	return lines.join("\n").trim();
+}
+
 /** Draft one digest per company with week-over-week deliverable movement. Returns drafts created. */
 export async function runWeeklyDigests(now = new Date()): Promise<number> {
 	if (!digestDue(now)) return 0;
@@ -73,6 +100,7 @@ export async function runWeeklyDigests(now = new Date()): Promise<number> {
 			number: deliverables.number,
 			status: deliverables.status,
 			createdAt: deliverables.createdAt,
+			projectId: deliverables.projectId,
 			projectName: projects.name,
 			companyId: projects.companyId,
 		})
@@ -83,7 +111,14 @@ export async function runWeeklyDigests(now = new Date()): Promise<number> {
 	const byCompany = new Map<string, DigestItem[]>();
 	for (const r of rows) {
 		const list = byCompany.get(r.companyId) ?? [];
-		list.push({ key: r.number ? `DEL-${r.number}` : "", title: r.title, project: r.projectName, status: r.status, createdAt: r.createdAt });
+		list.push({
+			key: r.number ? `DEL-${r.number}` : "",
+			title: r.title,
+			project: r.projectName,
+			projectId: r.projectId,
+			status: r.status,
+			createdAt: r.createdAt,
+		});
 		byCompany.set(r.companyId, list);
 	}
 
@@ -93,14 +128,37 @@ export async function runWeeklyDigests(now = new Date()): Promise<number> {
 		if (!stakeholders.length) continue;
 		const [company] = await db.select({ name: companies.name }).from(companies).where(eq(companies.id, companyId)).limit(1);
 		const name = company?.name ?? "your";
+
+		// portal mirror — one updates-strip row per touched project; the
+		// (projectId, title) pair is the run-once claim for the mirror
+		const byProject = new Map<string, DigestItem[]>();
+		for (const i of items) byProject.set(i.projectId, [...(byProject.get(i.projectId) ?? []), i]);
+		for (const [projectId, projectItems] of byProject) {
+			const mirrorTitle = `Weekly digest — ${label}`;
+			const claim = await db
+				.select({ id: projectUpdates.id })
+				.from(projectUpdates)
+				.where(and(eq(projectUpdates.projectId, projectId), eq(projectUpdates.title, mirrorTitle)))
+				.limit(1);
+			if (!claim.length) {
+				const body = projectUpdateBody(projectItems);
+				if (body) await db.insert(projectUpdates).values({ projectId, title: mirrorTitle, body });
+			}
+		}
+
+		// review-first email draft — exact subject is the run-once claim
 		const subject = `Weekly project update — ${name} (week of ${label})`;
-		// run-once claim: any prior outbox row with this exact subject (draft,
-		// sent, or failed) means this week already produced a digest — skip
 		const claim = await db.select({ id: emailOutbox.id }).from(emailOutbox).where(eq(emailOutbox.subject, subject)).limit(1);
 		if (claim.length) continue;
 		const body = composeDigest(name, items, since, now);
 		if (!body) continue;
-		await db.insert(emailOutbox).values({ toEmail: stakeholders.join(", "), subject, body, status: "draft" });
+		await db.insert(emailOutbox).values({
+			toEmail: stakeholders.join(", "),
+			bccEmail: DIGEST_BCC_EMAIL,
+			subject,
+			body,
+			status: "draft",
+		});
 		drafted++;
 	}
 	return drafted;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { composeDigest, digestDue, weekLabel, type DigestItem } from "./weekly-digest";
+import { composeDigest, digestDue, projectUpdateBody, weekLabel, type DigestItem } from "./weekly-digest";
 
 const NOW = new Date("2026-12-07T14:05:00Z"); // a Monday, 9:05am Central
 const SINCE = new Date(NOW.getTime() - 7 * 86_400_000);
@@ -7,16 +7,21 @@ const item = (over: Partial<DigestItem> = {}): DigestItem => ({
 	key: "DEL-12",
 	title: "Smart Docs double-send fix",
 	project: "Smart Docs",
+	projectId: "p-smart-docs",
 	status: "completed",
 	createdAt: SINCE,
 	...over,
 });
 
 describe("digestDue", () => {
-	test("fires Monday from 14:00 UTC onward", () => {
-		expect(digestDue(new Date("2026-12-07T13:59:00Z"))).toBe(false);
-		expect(digestDue(new Date("2026-12-07T14:00:00Z"))).toBe(true);
+	test("fires Mondays from 8:00 AM New York — 13:00 UTC in EST", () => {
+		expect(digestDue(new Date("2026-12-07T12:59:00Z"))).toBe(false); // 7:59 EST
+		expect(digestDue(new Date("2026-12-07T13:00:00Z"))).toBe(true); // 8:00 EST
 		expect(digestDue(new Date("2026-12-07T22:00:00Z"))).toBe(true);
+	});
+	test("DST-correct: 12:00 UTC is 8:00 AM in EDT", () => {
+		expect(digestDue(new Date("2026-10-26T11:59:00Z"))).toBe(false);
+		expect(digestDue(new Date("2026-10-26T12:00:00Z"))).toBe(true);
 	});
 	test("quiet outside Mondays", () => {
 		expect(digestDue(new Date("2026-12-08T15:00:00Z"))).toBe(false);
@@ -60,5 +65,18 @@ describe("composeDigest", () => {
 		const body = composeDigest("BCW", [item({ status: "blocked", createdAt: SINCE })], SINCE, NOW)!;
 		expect(body).toContain("1 in flight");
 		expect(body).toContain("https://basalt.ac/portal");
+	});
+});
+
+describe("projectUpdateBody", () => {
+	test("short strip body: sections, no count line, no portal link", () => {
+		const body = projectUpdateBody([
+			item(),
+			item({ key: "DEL-13", title: "Cutover runbook", status: "in_progress", createdAt: SINCE }),
+		]);
+		expect(body).toContain("Shipped (1)");
+		expect(body).toContain("- DEL-13 Cutover runbook — in progress");
+		expect(body).not.toContain("deliverable");
+		expect(body).not.toContain("basalt.ac/portal");
 	});
 });
