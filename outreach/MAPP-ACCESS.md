@@ -4,6 +4,33 @@ Researched via keyless fetches (websearch, web_fetch, Wayback Machine), then **l
 
 ---
 
+## (0) 2026 Innovation Award — full entrant list (12th annual, announced Sep/Oct 2026)
+
+Source: plasticsbusinessmag.com press release (fetched 2026-12-04). 17 submissions from 15 companies (MAPP + ARPM members) — all personally vetted for innovation by industry peers. **All 15 saved as Sales Nav accounts 12/4 (TASUS needed uppercase match; Tusco Display has no separate LinkedIn page — covered by TuscoMFG).**
+
+| Company | Location | Innovation shown | Saved |
+| --- | --- | --- | --- |
+| Falcon Plastics | Brookings, SD | 1st Automated Mfg: latch cell, 5,900→3,000 hrs, $255k/yr | ALREADY saved |
+| Intek Plastics | Hastings, MN | 1st HR: digital HR ecosystem, Copilot linked; 54.7%→16.7% turnover | SAVED 12/4 |
+| RD Industries | Omaha, NE | 2nd Automated: vision SCARA robotic assembly, ~2x output | SAVED 12/4 |
+| Deluxe Plastics | Medford, WI | 3rd Automated: part removal, degating, pad print cell | ALREADY saved |
+| ADMO, Inc. | Elgin, IL | 2nd HR: **Practical AI-enabled workforce (Copilot, ChatGPT, Power Automate)** | SAVED 12/4 |
+| Mergon Corp. | Anderson, SC | 3rd HR: BI dashboard on BambooHR | SAVED 12/4 |
+| Makuta Technics | Shelbyville, IN | Viewer's Choice: 2-shot micro molding | SAVED 12/4 |
+| Custom Rubber Corp. | (entrant) | innovation entrant | SAVED 12/4 |
+| Dorel Juvenile | (entrant) | innovation entrant (large public co) | SAVED 12/4 |
+| Eclipse Mold | (entrant) | innovation entrant | SAVED 12/4 |
+| Engineering Industries | (entrant) | innovation entrant | SAVED 12/4 |
+| Par 4 Plastics | (entrant) | innovation entrant | SAVED 12/4 |
+| PTA Plastics | (entrant) | innovation entrant | SAVED 12/4 |
+| Tasus Corporation | (entrant) | Tier-2 automotive plastics supplier, 308 on LinkedIn | SAVED 12/4 |
+| Viking Plastics | (entrant) | innovation entrant | SAVED 12/4 |
+| Zoeller Custom Molding | (entrant) | innovation entrant | SAVED 12/4 |
+
+Note: ADMO and Intek are the two strongest AI signals in the list (both run AI workforces already).
+
+---
+
 ## (a) Innovation Award winners — every named company found
 
 Official history (2015–2024) verified from MAPP's own award page via archive:
@@ -126,10 +153,6 @@ MAPP releases 10–12 benchmarking reports/year (salary & wage surveys, machine 
 5. **Conference Library purchase** — recorded sessions sold to non-attendees; low-cost intel on what members care about. Legitimate.
 6. **Skip: processor membership.** You don't qualify (processors only), and it buys nothing for a solo consultant beyond contact-level directory data.
 7. **Skip: plant tours / EHS Summit** — member-only.
-2. **Best paid yield — sponsor/attend BenchCon** (Indianapolis = Midwest-weighted, ~650 processor execs). Requires the corporate partner program; price gated, contact lkeslar@mappinc.com. Even without attendee lists, the room itself is the list.
-3. **Conference Library purchase** — recorded sessions are sold to non-attendees (2026 recap); low cost intel on what members care about. Legitimate.
-4. **Skip: processor membership.** You don't qualify (processors only), and it buys nothing for a solo consultant beyond the gated directory.
-5. **Skip: plant tours / EHS Summit** — member-only.
 
 **Not legitimate / avoid:** using member credentials (borrowed logins) or scraping the login-gated contact layer of the directory. Everything above is public pages, Wayback, trade press, or paid membership/sponsorship/attendance.
 
@@ -139,13 +162,8 @@ MAPP releases 10–12 benchmarking reports/year (salary & wage surveys, machine 
 2. Corporate partner program tier pricing and whether sponsors get attendee lists — only via Letha Keslar (lkeslar@mappinc.com, 317-913-2440).
 3. ~~BenchCon registration price and non-member attendance~~ — ANSWERED (live): non-members $1,264; vendors asked to contact MAPP about attending/sponsoring.
 4. Whether "MAPP Executive Summit" exists as a distinct event (only EHS Summit + BenchCon + Annual Meeting found).
-5. MAPP YouTube channel not mined — likely has winner-project videos naming more entrants.
+5. MAPP YouTube channel not mined (plain fetch not attempted) — likely has winner-project videos naming more entrants.
 6. What the login layer of the member directory adds (emails? roles?) — member-gated; unknown.
-2. Corporate partner program tier pricing and whether sponsors get attendee lists — only via Letha Keslar (lkeslar@mappinc.com, 317-913-2440).
-3. BenchCon registration price and whether a non-member vendor can attend without sponsoring.
-4. Whether "MAPP Executive Summit" exists as a distinct event (only EHS Summit + BenchCon found).
-5. MAPP YouTube channel not mined — likely has winner-project videos naming more entrants (plain fetch of YouTube was not attempted).
-6. Does the member directory show contact emails/roles, or company-level info only? (Gated; unknown.)
 ## Basalt funnel (loaded 2026-11-30)
 
 All 200 harvested directory companies (18 award winners tagged) are in the **Plastics ICP** funnel, run `d9c7fb62-ed4b-4112-8c78-e82af479d817`, source `paste`. Stage status at load+first enrich pass:
