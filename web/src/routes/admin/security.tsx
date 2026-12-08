@@ -68,9 +68,9 @@ export default function AdminSecurity() {
 			const result = await runFixAll(fd);
 			if (result?.error) toast(result.error, "error");
 			else if (result?.success) toast(result.success, "success");
-		} catch {
+		} catch (err) {
+			console.error("fix-all failed", err);
 			toast("Could not start fixes — check the server logs.", "error");
-		} finally {
 			setFixAllBusy(false);
 		}
 	}
