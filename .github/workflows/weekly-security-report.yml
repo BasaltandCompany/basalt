@@ -135,7 +135,7 @@ jobs:
           if [ -n "${CLIENTS:-}" ]; then
             wanted=",$(echo "$CLIENTS" | tr -d ' '),"
             jq --arg w "$wanted" '{clients: [.clients[] | select(.slug as $s | $w | contains("," + $s + ","))]}' /tmp/targets.json > /tmp/targets.scoped.json
-            clean_clients=$(printf '%s' "$CLIENTS" | tr -d '\n\r' | sed 's/:://g')
+            clean_clients=$(printf '%s' "$CLIENTS" | tr -d '\n\r' | sed 's/:://g; s/##\[//g')
             [ "$(jq '.clients | length' /tmp/targets.scoped.json)" -gt 0 ] || { echo "::error::CLIENTS '$clean_clients' matched nothing — available: $(jq -r '.clients[].slug' /tmp/targets.json | paste -sd,)"; exit 1; }
             mv /tmp/targets.scoped.json /tmp/targets.json
           fi

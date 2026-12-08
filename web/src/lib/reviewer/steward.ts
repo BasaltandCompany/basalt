@@ -336,7 +336,7 @@ export async function handleFixResult(deps: ReviewerDeps, body: FixResultBody): 
 	try {
 		if (body.status === "pushed" && body.pushedSha) {
 			const files = (body.changedFiles ?? []).join(", ");
-			const comment = `**Basalt steward pushed a fix** to this PR\n\n${body.summary?.trim() || "Changed the PR so its failing checks pass."}\n\n${files ? `Files: \`${files}\`\n` : ""}Revert with:\n\`\`\`\ngit revert ${body.pushedSha}\n\`\`\`\n\n---\nAutomated fix by **Basalt** — reply \`/fix <what>\` to iterate, \`@basalt stop\` to step back.`;
+			const comment = `**Basalt steward pushed a fix** to this PR\n\n${body.summary?.trim() || "Changed the PR so its failing checks pass."}\n\n${files ? `Files: \`${files}\`\n` : ""}Revert with:\n\`\`\`\ngit revert ${body.pushedSha}\n\`\`\`\n\n---\nAutomated fix by **Basalt** — reply \`/fix <what>\` to iterate, \`@${env.botLogin.split(",")[0].trim()} stop\` to step back.`;
 			await gh.comment(body.repo ?? p.repo, body.prNumber ?? p.prNumber, comment, p.token);
 			const posted = await record("pushed", { commitSha: attemptKey });
 			await linkToPullRequest(posted?.id ?? "", body.repo ?? p.repo, body.prNumber ?? p.prNumber);
