@@ -14,12 +14,9 @@ export const POST = async (event: APIEvent) => {
 	try { body = await event.request.json(); } catch { return json({ error: "Invalid JSON" }, 400); }
 	const { kind, id } = (body ?? {}) as { kind?: unknown; id?: unknown };
 	if ((kind !== "issue" && kind !== "deliverable") || typeof id !== "string" || !UUID_RE.test(id)) return json({ error: "Invalid target" }, 400);
-	// 404 when the row is gone (misconfigured branch key), moved: 0 when it exists
-	// but is already past the pre-work states — the extension can tell them apart.
-	const exists = kind === "issue"
-		? await db.select({ id: issues.id }).from(issues).where(eq(issues.id, id)).limit(1)
-		: await db.select({ id: deliverables.id }).from(deliverables).where(eq(deliverables.id, id)).limit(1);
-	if (!exists.length) return json({ error: "Target not found" }, 404);
+	// Guarded update first; only when nothing moved, decide 404 (row gone) vs
+	// moved: 0 (exists but already past the pre-work states). One query on the
+	// happy path, no exists-then-update race.
 	const moved = kind === "issue"
 		? await db.update(issues).set({ status: "in_progress" })
 			.where(and(eq(issues.id, id), inArray(issues.status, ["backlog", "todo"])))
@@ -27,5 +24,10 @@ export const POST = async (event: APIEvent) => {
 		: await db.update(deliverables).set({ status: "in_progress" })
 			.where(and(eq(deliverables.id, id), eq(deliverables.status, "planned")))
 			.returning({ id: deliverables.id });
-	return json({ ok: true, moved: moved.length });
+	if (moved.length) return json({ ok: true, moved: moved.length });
+	const exists = kind === "issue"
+		? await db.select({ id: issues.id }).from(issues).where(eq(issues.id, id)).limit(1)
+		: await db.select({ id: deliverables.id }).from(deliverables).where(eq(deliverables.id, id)).limit(1);
+	if (!exists.length) return json({ error: "Target not found" }, 404);
+	return json({ ok: true, moved: 0 });
 };
