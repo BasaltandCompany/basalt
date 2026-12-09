@@ -4,34 +4,14 @@
 // the client vite build cannot resolve bun's postgres driver.
 import { getAuthedClient } from "./session";
 
-/** Admin allowlist — explicit, never "not a portal member" (any Supabase
- *  account absent from clientMembers would otherwise pass). ADMIN_EMAILS is
- *  the authority in every environment; DEV_ADMIN_EMAIL is a local-dev
- *  convenience only (production must configure ADMIN_EMAILS, else deny). */
-export function adminAllowlist(): string[] {
-	const devFallback = process.env.NODE_ENV === "production" ? "" : (process.env.DEV_ADMIN_EMAIL ?? "");
-	const raw = process.env.ADMIN_EMAILS ?? devFallback;
-	return raw
-		.split(",")
-		.map((s) => s.trim().toLowerCase())
-		.filter(Boolean);
-}
-
-/** An mc-* session is admin iff its Supabase email is on the allowlist.
- *  The OAuth consent page signs in any Supabase user with the same mc-*
- *  cookies the engine endpoints used to trust, so the session alone proves
- *  nothing — the allowlist is the role. Unset list fails closed with a
- *  loud log rather than an open fallback. */
+/** Admin = the Supabase account itself carries the role: `app_metadata.role
+ *  = "admin"` (service-role writable only — users cannot self-edit it, that
+ *  is the whole point of app_metadata vs user_metadata). Read off the
+ *  session via getUser, so granting/revoking admin is a dashboard/SQL flip
+ *  with no env var and no deploy. No session, no role → not admin. */
 export async function isAdminSession(): Promise<boolean> {
 	const supabase = await getAuthedClient();
 	if (!supabase) return false;
 	const { data } = await supabase.auth.getUser();
-	const email = data.user?.email?.toLowerCase();
-	if (!email) return false;
-	const allow = adminAllowlist();
-	if (!allow.length) {
-		console.error("isAdminSession: no ADMIN_EMAILS configured — denying all engine access");
-		return false;
-	}
-	return allow.includes(email);
+	return data.user?.app_metadata?.role === "admin";
 }
