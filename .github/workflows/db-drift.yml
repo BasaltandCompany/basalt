@@ -108,8 +108,13 @@ jobs:
               fi
             done
             if [ -z "$pending" ]; then break; fi
-            echo "main migrations still pending remotely (attempt $i/10):$pending — waiting for Supabase auto-apply"
-            sleep 30
+            if [ "$i" -lt 10 ]; then
+              echo "main migrations still pending remotely (attempt $i/10):$pending — waiting for Supabase auto-apply"
+              sleep 30
+            fi
+            # no echo+sleep on attempt 10: the post-loop failure follows
+            # immediately (plain if, NOT [ ] && — the bare && returns 1 at
+            # i=10 and set -e kills silently, the original bug)
           done
           # attribution first: the LAST attempt's own exit status decides the
           # message. Re-deriving "the CLI worked" from $out's JSON validity
