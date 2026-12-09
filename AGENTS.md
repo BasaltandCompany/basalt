@@ -13,6 +13,11 @@ This codebase exists to run a consulting firm. Every business object in that fir
 
 Deliberately NOT registered: the brain subsystem (`brain_pages`, `brain_facts`, …) keeps its own vocabulary (entity slugs). Unifying the two is a future, explicit decision.
 
+## Development workflow: the ISS loop
+
+Start every dev task from its `ISS-<n>` issue via the brain-mcp tools (keys resolve directly: `get_issue(id="ISS-<n>")`), resolve open questions with Collin, get the plan approved, then implement. After opening the `ISS-<n>` PR, wait on reviewer feedback with pi-pager and work every finding to a fix, a reasoned reply, or a resolved thread. The full loop lives in `.agents/skills/basalt-dev-loop/SKILL.md` — follow it rather than improvising the hand-off.
+
+
 ## Database migrations — always drizzle-kit, never hand-written SQL
 
 Schema changes live in `web/src/db/schema.ts`. Migrations are GENERATED, not authored:

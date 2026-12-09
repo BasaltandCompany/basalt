@@ -6,7 +6,7 @@ import { db } from "~/db";
 import { apiKeys, companies, outreachProspects, OUTREACH_STAGES, campaigns, campaignCompanies, videos, funnels, funnelRuns, funnelItems, funnelStageResults, funnelSchedules, brainOpenLoops } from "~/db/schema";
 import { brainQuery, entityFacts } from "~/lib/brain/search";
 import { brainJobs, docs, shortLinks, quotes, quoteItems, clientMembers, clientMemberEmails, emailMessages, emailThreads, emailAccounts } from "~/db/schema";
-import { issues, issueComments, ISSUE_STATUSES, projects } from "~/db/schema";
+import { issues, issueComments, ISSUE_STATUSES, projects, clientCompanyMembers, techAssets, deliverables } from "~/db/schema";
 import { logIssueEvents } from "~/lib/issue-events";
 import { getPersonDossier } from "~/lib/people";
 import { fetchAttachment } from "~/lib/gmail";
@@ -20,6 +20,8 @@ import { randomKey, shortLinkBase, TARGET_RE } from "~/lib/short-links";
 import { listComponentTypes, getComponent, resolveCard, searchAll, linksFor, loadRow } from "~/registry/registry";
 import { linkComponents, listLinks, UnknownKindError } from "~/lib/entity-links";
 import { nameKey, noteRead, requireRead, sessionKey } from "~/lib/read-gate";
+import { issueNumber } from "~/lib/issue-key";
+import { namedReadTools, namedWriteTools, NAMED_WRITES, rowForNamedRead } from "~/registry/registry";
 import { createVideo, setProspectVideo } from "~/lib/videos";
 import { createFunnel, createFunnelRun, importRunItems, recordStageVerdict } from "~/lib/funnels";
 import { runStageBatch } from "~/lib/funnel-stages";
@@ -241,6 +243,15 @@ function oauthRedirectUris(raw: unknown): string[] | null {
 function oauthAuthMethod(raw: unknown): OAuthAuthMethod | null {
 	const m = String(raw ?? "none");
 	return (OAUTH_AUTH_METHODS as readonly string[]).includes(m) ? (m as OAuthAuthMethod) : null;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function resolveIssueId(id: string): Promise<string> {
+	const number = issueNumber(id);
+	if (number === null) return id;
+	const [row] = await db.select({ id: issues.id }).from(issues).where(eq(issues.number, number)).limit(1);
+	return row?.id ?? "";
 }
 
 // ── Tool definitions ───────────────────────────────────────────────
@@ -847,7 +858,7 @@ chat_uuid: { type: "string" },
 			properties: {
 				title: { type: "string" },
 				description: { type: "string" },
-				status: { type: "string", enum: ["backlog", "todo", "in_progress", "in_review", "done", "canceled"], description: "default backlog" },
+				status: { type: "string", enum: ["backlog", "todo", "in_progress", "in_review", "blocked", "done", "canceled"], description: "default backlog" },
 				priority: { type: "number", enum: [0, 1, 2, 3, 4], description: "0=none, 1=urgent, 2=high, 3=medium, 4=low" },
 				assignee: { type: "string", description: "'collin' or 'agent:<name>'" },
 				project_id: { type: "string", description: "optional projects id to attach" },
@@ -865,7 +876,7 @@ chat_uuid: { type: "string" },
 				issue_id: { type: "string" },
 				title: { type: "string" },
 				description: { type: "string" },
-				status: { type: "string", enum: ["backlog", "todo", "in_progress", "in_review", "done", "canceled"] },
+				status: { type: "string", enum: ["backlog", "todo", "in_progress", "in_review", "blocked", "done", "canceled"] },
 				priority: { type: "number", enum: [0, 1, 2, 3, 4], description: "0=none, 1=urgent, 2=high, 3=medium, 4=low" },
 				assignee: { type: "string" },
 				project_id: { type: "string", description: "pass '' or null to detach" },
@@ -1279,7 +1290,8 @@ export async function POST(event: APIEvent) {
 				"get_email_attachment", "search_components", "list_links", "list_quotes", "project_actuals",
 				"funnel_stats", "list_funnel_items", "list_funnel_schedules", "list_oauth_apps",
 			]);
-			return rpcResponse(id, { tools: TOOLS.map((t) => (READ_ONLY.has(t.name) ? { ...t, annotations: { readOnlyHint: true } } : t)) });
+			const readOnly = (t: { name: string }) => READ_ONLY.has(t.name) || t.name.startsWith("get_");
+			return rpcResponse(id, { tools: [...TOOLS, ...namedReadTools(), ...namedWriteTools()].map((t) => (readOnly(t) ? { ...t, annotations: { readOnlyHint: true } } : t)) });
 		}
 
 		case "tools/call": {
@@ -2178,13 +2190,257 @@ export async function POST(event: APIEvent) {
 							.leftJoin(docs, eq(shortLinks.docId, docs.id))
 							.orderBy(desc(shortLinks.clicks), desc(shortLinks.createdAt));
 						break;
-					// ── Components (registry-driven generic tools) ──
 					case "list_component_types":
 						result = { components: listComponentTypes() };
 						break;
+					// Named per-kind reads (get_<kind>) — generated from the registry.
+					// Same payload as get_component; sensitive/oversized fields are
+					// omitted per NAMED_READ_OMIT (secure-share token, meeting transcript).
+					case "named_component_read": {
+						const slug = toolName.slice(4);
+						const kind = getComponent(slug) ? slug : slug.replaceAll("_", "-");
+						const inputId = String(toolArgs.id ?? "");
+						const id = kind === "issue" ? await resolveIssueId(inputId) : inputId;
+						const def = getComponent(kind);
+						if (!def) {
+							result = { error: `unknown kind "${slug}" — call list_component_types` };
+							break;
+						}
+						const card = await resolveCard({ kind, id });
+						const links = await linksFor({ kind, id });
+						const rawRow = card.deleted ? null : ((await loadRow(def, id)) ?? null);
+						const row = rawRow ? rowForNamedRead(kind, rawRow) : null;
+						if (!card.deleted && card.title) noteRead(readSession, [`${kind}:${id}`, nameKey(kind, card.title)]);
+							result = { card, row, links };
+							break;
+						}
+					// Named per-kind writes (create_<kind>/update_<kind>) — field whitelist
+					// lives in NAMED_WRITES (registry); per-kind validation lives here.
+					case "named_component_write": {
+						const op: "create" | "update" = toolName.startsWith("create_") ? "create" : "update";
+						const slug = toolName.slice(7);
+						const kind = getComponent(slug) ? slug : slug.replaceAll("_", "-");
+						const def = getComponent(kind);
+						const spec = NAMED_WRITES[kind];
+						if (!def || !spec) {
+							result = { error: `unknown kind "${slug}" — call list_component_types` };
+							break;
+						}
+						if (!spec[op]) {
+							result = { error: `${toolName} is not available — agents have no ${op} path for ${kind}` };
+							break;
+						}
+						const str = (k: string) => String(toolArgs[k] ?? "").trim();
+						// biome-ignore lint/suspicious/noExplicitAny: heterogeneous registry table
+						const tbl = def.table as any;
+						if (op === "create") {
+							const name = str("name");
+							const requiredMissing = spec.create!.filter((f) => !["description", "notes", "cpe", "engagement_type"].includes(f)).filter((f) => !str(f));
+							if (requiredMissing.length) {
+								result = { error: `${requiredMissing.join(", ")} ${requiredMissing.length === 1 ? "is" : "are"} required` };
+								break;
+							}
+							let createdId: string | null = null;
+							let createName: string | null = null;
+							try {
+								switch (kind) {
+									case "company": {
+										const [row] = await db.insert(companies).values({ name }).returning({ id: companies.id, name: companies.name });
+										createdId = row.id;
+										createName = row.name;
+										break;
+									}
+									case "contact": {
+										const email = str("email").toLowerCase();
+										if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+											result = { error: "email must be a real address" };
+											break;
+										}
+										const [row] = await db.insert(clientMembers).values({ name, email }).returning({ id: clientMembers.id, name: clientMembers.name });
+										if (toolArgs.company_id) {
+											const [c] = await db.select({ id: companies.id }).from(companies).where(eq(companies.id, str("company_id"))).limit(1);
+											if (!c) {
+												result = { error: "company_id not found — search_components has ids" };
+												break;
+											}
+											await db.insert(clientCompanyMembers).values({ memberId: row.id, companyId: c.id }).onConflictDoNothing();
+										}
+										createdId = row.id;
+										createName = row.name;
+										break;
+									}
+									case "project": {
+										const [c] = await db.select({ id: companies.id }).from(companies).where(eq(companies.id, str("company_id"))).limit(1);
+										if (!c) {
+											result = { error: "company_id not found — search_components has ids" };
+											break;
+										}
+										const engagementType = (str("engagement_type") || "hourly") as "retainer" | "hourly" | "project";
+										if (!["retainer", "hourly", "project"].includes(engagementType)) {
+											result = { error: "engagement_type must be retainer|hourly|project" };
+											break;
+										}
+										const [row] = await db.insert(projects).values({ name, companyId: c.id, engagementType, notes: str("notes") || null }).returning({ id: projects.id, name: projects.name });
+										createdId = row.id;
+										createName = row.name;
+										break;
+									}
+									case "deliverable": {
+										const projectId = str("project_id");
+										const [p] = await db.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)).limit(1);
+										if (!p) {
+											result = { error: "project_id not found — search_components has ids" };
+											break;
+										}
+										const [last] = await db.select({ sortOrder: deliverables.sortOrder }).from(deliverables).where(eq(deliverables.projectId, projectId)).orderBy(desc(deliverables.sortOrder)).limit(1);
+										const [row] = await db.insert(deliverables).values({ projectId, title: str("title"), description: str("description") || "", sortOrder: (last?.sortOrder ?? -1) + 1 }).returning({ id: deliverables.id, title: deliverables.title });
+										createdId = row.id;
+										createName = row.title;
+										break;
+									}
+									case "tech_asset": {
+										const assetKind = str("kind");
+										if (!["repo", "site", "host"].includes(assetKind)) {
+											result = { error: "kind must be repo|site|host" };
+											break;
+										}
+										if (assetKind === "repo" && !/^[^/\s]+\/[^/\s]+$/.test(name)) {
+											result = { error: "repo name must look like owner/name" };
+											break;
+										}
+										if (assetKind === "site" && !/^https?:\/\//.test(name)) {
+											result = { error: "site name must be an http(s) URL" };
+											break;
+										}
+										const [c] = await db.select({ id: companies.id }).from(companies).where(eq(companies.id, str("company_id"))).limit(1);
+										if (!c) {
+											result = { error: "company_id not found — search_components has ids" };
+											break;
+										}
+										const [row] = await db.insert(techAssets).values({ companyId: c.id, kind: assetKind, name, cpe: assetKind === "host" ? str("cpe") || null : null, notes: str("notes") || null, activeScan: false }).returning({ id: techAssets.id });
+										createdId = row.id;
+										createName = name;
+										break;
+									}
+								}
+							} catch (e) {
+								result = { error: e instanceof Error && "code" in e && (e as { code?: string }).code === "23505" ? "that unique value already exists (e.g. the email belongs to a person)" : String(e instanceof Error ? e.message : e) };
+								break;
+							}
+							if (createdId) {
+								noteRead(readSession, [`${kind}:${createdId}`, ...(createName ? [nameKey(kind, createName)] : [])]);
+								result = { id: createdId, kind, ...(createName ? { name: createName } : {}), ...(kind === "tech_asset" ? { note: "activeScan is false — enabling active scans is a human decision on /admin/tech" } : {}) };
+							}
+							break;
+						}
+						// update_<kind>
+						const id = String(toolArgs.id ?? "");
+						const rows = (await db.select().from(def.table!).where(eq(tbl.id, id)).limit(1)) as unknown as Record<string, unknown>[];
+						const row = rows[0];
+						if (!row) {
+							result = { error: `${kind} id not found — search_components has ids` };
+							break;
+						}
+						const rg = requireRead(readSession, [`${kind}:${id}`, nameKey(kind, String(row.name ?? row.title ?? row.slug ?? ""))], `call get_${toolName.slice(7).replaceAll("-", "_")}, get_component, or search_components first`);
+						if (!rg.ok) {
+							result = rg;
+							break;
+						}
+						const patch: Record<string, unknown> = {};
+						let patchError: string | null = null;
+						switch (kind) {
+							case "company": {
+								if (str("name")) patch.name = str("name");
+								if (toolArgs.aliases !== undefined) {
+									const list = (Array.isArray(toolArgs.aliases) ? (toolArgs.aliases as unknown[]).map((a) => String(a).trim()) : String(toolArgs.aliases).split(",")).map((a) => a.trim()).filter(Boolean);
+									patch.aliases = list.length ? JSON.stringify(list) : null;
+								}
+								break;
+							}
+							case "contact": {
+								if (str("name")) patch.name = str("name");
+								if (toolArgs.email !== undefined) {
+									const email = str("email").toLowerCase();
+									if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { patchError = "email must be a real address"; break; }
+									patch.email = email;
+								}
+								if (toolArgs.is_active !== undefined) patch.isActive = toolArgs.is_active === true;
+								break;
+							}
+							case "project": {
+								if (str("name")) patch.name = str("name");
+								if (toolArgs.status !== undefined) {
+									if (!["active", "paused", "completed"].includes(str("status"))) { patchError = "status must be active|paused|completed"; break; }
+									patch.status = str("status");
+								}
+								for (const [field, column] of [["start_date", "startDate"], ["end_date", "endDate"]] as const) {
+									if (toolArgs[field] !== undefined) {
+										const d = str(field);
+										if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) { patchError = `${field} must be YYYY-MM-DD (or empty to clear)`; break; }
+										patch[column] = d || null;
+									}
+								}
+								const start = (patch.startDate as string | undefined) ?? (row.startDate as string | null);
+								const end = (patch.endDate as string | undefined) ?? (row.endDate as string | null);
+								if (start && end && end < start) { patchError = "end_date is before start_date"; break; }
+								if (toolArgs.notes !== undefined) patch.notes = str("notes") || null;
+								break;
+							}
+							case "deliverable": {
+								if (str("title")) patch.title = str("title");
+								if (toolArgs.description !== undefined) patch.description = str("description");
+								if (toolArgs.status !== undefined) {
+									if (!["planned", "in_progress", "review", "completed", "blocked"].includes(str("status"))) { patchError = "status must be planned|in_progress|review|completed|blocked"; break; }
+									patch.status = str("status");
+								}
+								break;
+							}
+							case "video": {
+								if (str("title")) patch.title = str("title");
+								if (toolArgs.description !== undefined) patch.description = str("description") || null;
+								break;
+							}
+							case "campaign": {
+								if (str("name")) patch.name = str("name");
+								if (toolArgs.description !== undefined) patch.description = str("description") || null;
+								break;
+							}
+							case "tech_asset": {
+								if (str("name")) {
+									const assetKind = String(row.kind);
+									if (assetKind === "repo" && !/^[^/\s]+\/[^/\s]+$/.test(str("name"))) { patchError = "repo name must look like owner/name"; break; }
+									if (assetKind === "site" && !/^https?:\/\//.test(str("name"))) { patchError = "site name must be an http(s) URL"; break; }
+									patch.name = str("name");
+								}
+								if (toolArgs.cpe !== undefined) {
+									if (row.kind !== "host") { patchError = "cpe applies to hosts only"; break; }
+									patch.cpe = str("cpe") || null;
+								}
+								if (toolArgs.notes !== undefined) patch.notes = str("notes") || null;
+								break;
+							}
+						}
+						if (patchError) {
+							result = { error: patchError };
+							break;
+						}
+						if (!Object.keys(patch).length) {
+							result = { error: `nothing to update — pass ${spec.update!.join("/")}` };
+							break;
+						}
+						try {
+							await db.update(def.table!).set(patch as never).where(eq(tbl.id, id));
+						} catch (e) {
+							result = { error: e instanceof Error && "code" in e && (e as { code?: string }).code === "23505" ? "that unique value already exists (e.g. the email belongs to a person)" : String(e instanceof Error ? e.message : e) };
+							break;
+						}
+						result = { id, kind, updated: Object.keys(patch) };
+						break;
+					}
 					case "get_component": {
 						const kind = String(toolArgs.kind ?? "");
-						const id = String(toolArgs.id ?? "");
+						const inputId = String(toolArgs.id ?? "");
+						const id = kind === "issue" ? await resolveIssueId(inputId) : inputId;
 						const def = getComponent(kind);
 						if (!def) {
 							result = { error: `unknown kind "${kind}" — call list_component_types` };
@@ -2192,8 +2448,10 @@ export async function POST(event: APIEvent) {
 						}
 						// uuid-keyed kinds: reject a malformed id before it reaches postgres
 						// (a bad id used to leak raw SQL in the error). short-link is slug-keyed.
-						if (kind !== "short-link" && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
-							result = { error: `"${id}" is not a valid ${kind} id (uuid expected; short-link takes its slug)` };
+						if (kind !== "short-link" && !UUID_RE.test(id)) {
+							result = { error: issueNumber(inputId) !== null && kind === "issue" && !id
+								? `no issue ${inputId}`
+								: `"${inputId}" is not a valid ${kind} id (uuid expected${kind === "issue" ? " or ISS-<n> key" : "; short-link takes its slug"})` };
 							break;
 						}
 						const card = await resolveCard({ kind, id });
@@ -2207,6 +2465,7 @@ export async function POST(event: APIEvent) {
 						const row = rawRow ? Object.fromEntries(
 							Object.entries(rawRow).filter(([, v]) => ["string", "number", "boolean"].includes(typeof v))
 								.map(([k, v]) => {
+									if (kind === "issue" && k === "description") return [k, v];
 									if (typeof v === "string" && v.length > 200) {
 										rowTruncated = true;
 										return [k, v.slice(0, 200) + "..."];
@@ -2513,7 +2772,11 @@ export async function POST(event: APIEvent) {
 						break;
 					}
 					case "update_issue": {
-						const issueId = String(toolArgs.issue_id ?? "");
+						const issueId = await resolveIssueId(String(toolArgs.issue_id ?? ""));
+						if (!UUID_RE.test(issueId)) {
+							result = { error: "issue_id must be a UUID or an existing ISS-<n> key" };
+							break;
+						}
 						const [row] = await db.select().from(issues).where(eq(issues.id, issueId)).limit(1);
 						if (!row) {
 							result = { error: "issue_id not found — search_components kind=issue has ids" };
@@ -2586,7 +2849,11 @@ export async function POST(event: APIEvent) {
 						break;
 					}
 					case "add_issue_comment": {
-						const issueId = String(toolArgs.issue_id ?? "");
+						const issueId = await resolveIssueId(String(toolArgs.issue_id ?? ""));
+						if (!UUID_RE.test(issueId)) {
+							result = { error: "issue_id must be a UUID or an existing ISS-<n> key" };
+							break;
+						}
 						const body = String(toolArgs.body ?? "").trim();
 						if (!body) {
 							result = { error: "body is required" };

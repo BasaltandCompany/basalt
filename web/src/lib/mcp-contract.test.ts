@@ -5,6 +5,7 @@
 import { test, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { issueNumber } from "./issue-key";
 
 const root = join(import.meta.dir, "..", "..");
 const route = readFileSync(join(root, "src/routes/api/brain-mcp.ts"), "utf8");
@@ -15,6 +16,71 @@ const mentions = readFileSync(join(root, "src/lib/entity-links.ts"), "utf8");
 const workspace = readFileSync(join(root, "src/lib/brain/workspace-search.ts"), "utf8");
 const docsLib = readFileSync(join(root, "src/lib/docs.ts"), "utf8");
 const crdtLib = readFileSync(join(root, "src/lib/crdt-text-db.ts"), "utf8");
+
+test("ISS keys are exact positive integers, not prefix or unsafe-number matches", () => {
+	expect(issueNumber(" iss-6 ")).toBe(6);
+	expect(issueNumber("ISS-180")).toBe(180);
+	for (const bad of ["ISS-18x", "ISS-018", "ISS-0", "ISS--6", "ISS-6-foo", "ISS-9007199254740992"]) {
+		expect(issueNumber(bad)).toBeNull();
+	}
+});
+
+test("issue lookup preserves canonical UUIDs and returns its complete description", () => {
+	expect(registry).toContain("where(eq(issues.number, number))");
+	expect(registry).toContain("cardFromRow(issue as AnyComponentDefinition, row)");
+	const gc = route.slice(route.indexOf('case "get_component"'), route.indexOf('case "get_person"'));
+	expect(gc).toContain("resolveIssueId(inputId)");
+	expect(gc).toContain('kind === "issue" && k === "description"');
+	expect(registry).toContain("all: [...ISSUE_STATUSES]");
+	for (const tool of ["update_issue", "add_issue_comment"]) {
+		expect(route.slice(route.indexOf(`case "${tool}"`))).toContain("resolveIssueId(String(toolArgs.issue_id");
+	}
+});
+
+test("a named read is generated per registered kind and sensitive fields never ride a named read", () => {
+	const named = registry.slice(registry.indexOf("export function namedReadTools"), registry.indexOf("// ── Row loading + cards"));
+	expect(named).toContain('name: `get_${d.kind.replaceAll("-", "_")}`');
+	expect(named).toContain('d.kind === "issue" ? "row id (uuid) or its ISS-<n> key"');
+	expect(named).toContain('d.kind === "short-link" ? "its slug');
+	const omit = registry.slice(registry.indexOf("export const NAMED_READ_OMIT"), registry.indexOf("export type NamedReadTool"));
+	expect(omit).toContain('"secure-share": ["token", "wrappedDek"]');
+	expect(omit).toContain('meeting: ["transcriptJson"]');
+	const routeList = route.slice(route.indexOf('case "tools/list"'), route.indexOf('case "tools/call"'));
+	expect(routeList).toContain("[...TOOLS, ...namedReadTools(), ...namedWriteTools()]");
+	const nc = route.slice(route.indexOf('case "named_component_read"'), route.indexOf('case "get_component"'));
+	expect(nc).toContain("rowForNamedRead(kind, rawRow)");
+	expect(nc).toContain("await resolveIssueId(inputId)");
+	expect(nc).toContain('nameKey(kind, card.title)');
+});
+
+test("named writes exist only for the agreed kinds and stay inside their field whitelist", () => {
+	const writes = registry.slice(registry.indexOf("export const NAMED_WRITES"), registry.indexOf("const WRITE_NOTES"));
+	// exact allow-list: scope creep here is a policy failure, not a refactor
+	for (const allowed of ["company", "contact", "project", "deliverable", "video", "campaign", "tech_asset"]) {
+		expect(writes).toContain(`${allowed}: {`);
+	}
+	for (const forbidden of ["invoice", "quote", "secure-share", "user", "proof", "project-update", "agent-run", "email-thread", "pull_request", "pr_review", "security_finding", "sequence-template", "meeting", "short-link", "funnel-run", "funnel-item", "tool", "issue", "techAsset", "company:"]) {
+		// forbidden kinds appear only in the comment text, never as policy keys —
+		// skip comment noise by checking the kind is not a key line
+		if (["company:"].includes(forbidden)) continue;
+		expect(writes.includes(`\n\t${forbidden}: {`)).toBe(false);
+	}
+	// destructive/decided-elsewhere fields are never whitelisted
+	expect(writes).not.toContain("url");
+	expect(writes).not.toContain("activeScan");
+	expect(writes).not.toContain("templates");
+	expect(writes).not.toContain("clientVisible");
+	const wt = route.slice(route.indexOf('case "named_component_write"'), route.indexOf('case "get_component"'));
+	// update path keeps the read-before-write gate and reports unique-violations
+	expect(wt).toContain("requireRead(readSession");
+	expect(wt).toContain("23505");
+	// tech-asset create can never arm active scans (human decision on /admin/tech)
+	expect(wt).toContain("activeScan: false");
+	// create/update tool names come from the registry generator, not by hand
+	const gen = registry.slice(registry.indexOf("export function namedWriteTools"), registry.indexOf("/** Discovery list"));
+	expect(gen).toContain("`create_${toolName}`");
+	expect(gen).toContain("`update_${toolName}`");
+});
 
 /** Slice of `source` from the tool definition `name` to the next definition. */
 function toolDef(source: string, name: string): string {
