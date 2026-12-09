@@ -93,8 +93,11 @@ export default function AdminQuotes() {
 				</CreateDialog>
 			</div>
 
-			<Show when={list().length > 0} fallback={<Card class="empty">No quotes yet.</Card>}>
-				<Table class="table">
+			{/* settled gate first: the empty state must not flash while the
+				query is still in flight */}
+			<Show when={quotes()} fallback={<p class="muted">Loading…</p>}>
+				<Show when={list().length > 0} fallback={<Card class="empty">No quotes yet.</Card>}>
+					<Table class="table">
 							<TableHeader>
 								<TableRow>
 									<TableHead>Quote</TableHead>
@@ -135,7 +138,8 @@ export default function AdminQuotes() {
 									)}
 								</For>
 							</TableBody>
-						</Table>
+					</Table>
+				</Show>
 			</Show>
 		</Layout>
 	);
