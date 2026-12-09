@@ -75,15 +75,25 @@ jobs:
               # clear pending from earlier attempts: the post-loop checks must
               # attribute this red to the broken CLI, not a stale pending list
               pending=""
-              echo "supabase migration list failed (attempt $i/10) — retrying for transient CLI flake"
-              sleep 30
-              continue
+              if [ "$i" -lt 10 ]; then
+                echo "supabase migration list failed (attempt $i/10) — retrying for transient CLI flake"
+                sleep 30
+                continue
+              fi
+              break # exhausted: fall through to the loud post-loop failure
             fi
-            if ! echo "$out" | jq -e . >/dev/null 2>&1; then
+            # jq -e . is too weak: an error object like {"error":"..."} or a
+            # missing/empty .migrations array is well-formed JSON that yields
+            # nothing downstream — a false green on an unverifiable state.
+            # The gate is: valid JSON AND a non-empty .migrations array.
+            if ! echo "$out" | jq -e '.migrations | type == "array" and length > 0' >/dev/null 2>&1; then
               pending=""
-              echo "migration list returned non-JSON (attempt $i/10) — retrying for transient CLI flake"
-              sleep 30
-              continue
+              if [ "$i" -lt 10 ]; then
+                echo "migration list returned no usable migrations JSON (attempt $i/10) — retrying for transient CLI flake"
+                sleep 30
+                continue
+              fi
+              break # exhausted: fall through to the loud post-loop failure
             fi
             pending=""
             for v in $(echo "$out" | jq -r '.migrations[] | select(.local != "" and .remote == "") | .local'); do
@@ -99,8 +109,8 @@ jobs:
           # message. A CLI that died after returning a pending list must NOT
           # report "auto-apply broken" — the latest state is unverifiable, so
           # "cannot verify drift" is the true claim.
-          if ! echo "$out" | jq -e . >/dev/null 2>&1; then
-            echo "::error::migration list's last attempt did not return valid JSON after 10 attempts — cannot verify drift"
+          if ! echo "$out" | jq -e '.migrations | type == "array" and length > 0' >/dev/null 2>&1; then
+            echo "::error::migration list's last attempt gave no usable migrations JSON after 10 attempts — cannot verify drift"
             echo "$out"
             exit 1
           fi
