@@ -68,15 +68,18 @@ jobs:
           fi
           pending=""
           for i in $(seq 1 10); do
+            # transient CLI flake (connection error, truncated response) rides
+            # the same retry loop as the auto-apply race — only fail after the
+            # loop is exhausted, and keep failing LOUDLY when it is
             if ! out=$(supabase migration list --output-format json </dev/null); then
-              echo "::error::supabase migration list failed — cannot verify prod is in sync (attempt $i/10)"
-              echo "$out"
-              exit 1
+              echo "supabase migration list failed (attempt $i/10) — retrying for transient CLI flake"
+              sleep 30
+              continue
             fi
             if ! echo "$out" | jq -e . >/dev/null 2>&1; then
-              echo "::error::migration list returned non-JSON — cannot verify drift (attempt $i/10)"
-              echo "$out"
-              exit 1
+              echo "migration list returned non-JSON (attempt $i/10) — retrying for transient CLI flake"
+              sleep 30
+              continue
             fi
             pending=""
             for v in $(echo "$out" | jq -r '.migrations[] | select(.local != "" and .remote == "") | .local'); do
@@ -90,6 +93,11 @@ jobs:
           done
           if [ -n "$pending" ]; then
             echo "::error::Migrations on main not applied to prod (auto-apply broken?):$pending"
+            exit 1
+          fi
+          if ! echo "$out" | jq -e . >/dev/null 2>&1; then
+            echo "::error::migration list never returned valid JSON after 10 attempts — cannot verify drift"
+            echo "$out"
             exit 1
           fi
           echo "Prod is up to date with main."
