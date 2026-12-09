@@ -72,11 +72,15 @@ jobs:
             # the same retry loop as the auto-apply race — only fail after the
             # loop is exhausted, and keep failing LOUDLY when it is
             if ! out=$(supabase migration list --output-format json </dev/null); then
+              # clear pending from earlier attempts: the post-loop checks must
+              # attribute this red to the broken CLI, not a stale pending list
+              pending=""
               echo "supabase migration list failed (attempt $i/10) — retrying for transient CLI flake"
               sleep 30
               continue
             fi
             if ! echo "$out" | jq -e . >/dev/null 2>&1; then
+              pending=""
               echo "migration list returned non-JSON (attempt $i/10) — retrying for transient CLI flake"
               sleep 30
               continue
@@ -91,13 +95,17 @@ jobs:
             echo "main migrations still pending remotely (attempt $i/10):$pending — waiting for Supabase auto-apply"
             sleep 30
           done
-          if [ -n "$pending" ]; then
-            echo "::error::Migrations on main not applied to prod (auto-apply broken?):$pending"
+          # attribution first: the LAST attempt's output validity decides the
+          # message. A CLI that died after returning a pending list must NOT
+          # report "auto-apply broken" — the latest state is unverifiable, so
+          # "cannot verify drift" is the true claim.
+          if ! echo "$out" | jq -e . >/dev/null 2>&1; then
+            echo "::error::migration list's last attempt did not return valid JSON after 10 attempts — cannot verify drift"
+            echo "$out"
             exit 1
           fi
-          if ! echo "$out" | jq -e . >/dev/null 2>&1; then
-            echo "::error::migration list never returned valid JSON after 10 attempts — cannot verify drift"
-            echo "$out"
+          if [ -n "$pending" ]; then
+            echo "::error::Migrations on main not applied to prod (auto-apply broken?):$pending"
             exit 1
           fi
           echo "Prod is up to date with main."
