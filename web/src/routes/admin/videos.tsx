@@ -96,7 +96,7 @@ export default function AdminVideos() {
 		const byProspect = new Map(src.map((r) => [r.video.prospectId, r]));
 		const prospects = new Map((outreach()?.all ?? []).map((p) => [p.id, p] as const));
 		return poolRows<(typeof src)[number]["video"]>("video").map((v) => {
-			const q = byProspect.get(v.id);
+			const q = byProspect.get(v.prospectId);
 			const p = v.prospectId ? prospects.get(v.prospectId) : undefined;
 			return { video: v, company: p?.company ?? q?.company ?? null, stage: p?.stage ?? q?.stage ?? null };
 		});
