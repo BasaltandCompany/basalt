@@ -5,6 +5,7 @@ import { useAction } from "@solidjs/router";
 import Layout from "~/components/Layout";
 import CreateDialog from "~/components/CreateDialog";
 import SelectField from "~/components/select-field";
+import { revalidate } from "@solidjs/router";
 import { createUserAction, getUsersQuery } from "~/lib/admin-queries";
 import { transact } from "~/lib/sync/transactions";
 import { getUserQuery } from "~/lib/queries";
@@ -82,7 +83,11 @@ export default function Users() {
 													<Button
 														variant="outline"
 														size="sm"
-																						onClick={() => void transact({ kind: "user", rowId: u.id, patch: { active: !u.active }, label: u.active ? "User deactivated" : "User reactivated" })}
+																						onClick={() => void (async () => {
+																					await transact({ kind: "user", rowId: u.id, patch: { active: !u.active }, label: u.active ? "User deactivated" : "User reactivated" });
+																					// page renders query data — refetch once the write acks
+																					await revalidate(getUsersQuery.key);
+																				})()}
 													>
 														{u.active ? "Deactivate" : "Reactivate"}
 													</Button>

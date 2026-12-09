@@ -1,6 +1,6 @@
 import { Title } from "@solidjs/meta";
 import { createMemo, createSignal, latest } from "solid-js";
-import { useAction } from "@solidjs/router";
+import { revalidate, useAction } from "@solidjs/router";
 import { For, Show, Loading, createMemo as memo } from "solid-js";
 import Layout from "~/components/Layout";
 import { getUserQuery } from "~/lib/queries";
@@ -41,6 +41,8 @@ export default function AdminSecurity() {
 					patch: { status, resolvedAt: status === "fixed" ? new Date().toISOString() : null },
 					label: `Finding ${status}`,
 				});
+				// page renders query data — refetch once the write acks
+				await revalidate(getSecurityFindingsQuery.key);
 			}
 
 	const [busyId, setBusyId] = createSignal<string | null>(null);

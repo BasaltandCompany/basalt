@@ -1,6 +1,6 @@
 import { Title } from "@solidjs/meta";
 import { createMemo, createSignal, latest } from "solid-js";
-import { useAction } from "@solidjs/router";
+import { revalidate, useAction } from "@solidjs/router";
 import { For, Show, Loading } from "solid-js";
 import Layout from "~/components/Layout";
 import { getUserQuery } from "~/lib/queries";
@@ -26,6 +26,8 @@ export default function AdminReviewerFindings() {
 	// resolve/reject is a tx; the fix PR stays an action (sandbox spawn).
 			async function submitStatus(findingId: string, status: string) {
 				await transact({ kind: "pr-finding", rowId: findingId, patch: { status }, label: `Finding ${status}` });
+				// page renders query data — refetch once the write acks
+				await revalidate(getReviewerFindingsQuery.key);
 			}
 
 	async function submitFix(reviewerFindingId: string) {

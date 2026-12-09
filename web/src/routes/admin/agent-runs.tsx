@@ -3,6 +3,7 @@ import { useAction } from "@solidjs/router";
 import { Button, Card } from "@basaltac/ui";
 import { For, Show, createMemo, createSignal, latest } from "solid-js";
 import Layout from "~/components/Layout";
+import { revalidate } from "@solidjs/router";
 import { assignAgentRunAction, getAgentRunsQuery } from "~/lib/agent-run-queries";
 import { transact } from "~/lib/sync/transactions";
 import { getUserQuery } from "~/lib/queries";
@@ -28,6 +29,8 @@ export default function AgentRunsPage() {
 	// an entity_links attribution row + validates the target, workflow logic.
 	async function markIrrelevant(id: string) {
 		const res = await transact({ kind: "agent-run", rowId: id, patch: { status: "dismissed" }, label: "Run dismissed" });
+		// page renders query data — refetch once the write acks
+		await revalidate(getAgentRunsQuery.key);
 		setNotice(res === "synced" ? "Marked not relevant." : "");
 	}
 

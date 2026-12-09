@@ -85,6 +85,8 @@ function SearchRow(props: { search: SavedSearch }) {
 	async function toggle() {
 		setNote("");
 		await transact({ kind: "saved-search", rowId: s().id, patch: { enabled: !s().enabled }, label: s().enabled ? "Search paused" : "Search enabled" });
+		// page renders query props — refetch once the write acks
+		await revalidate(getSavedSearchesQuery.key);
 	}
 
 	return (
