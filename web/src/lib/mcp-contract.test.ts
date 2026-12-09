@@ -14,6 +14,7 @@ const registry = readFileSync(join(root, "src/registry/registry.ts"), "utf8");
 const mentions = readFileSync(join(root, "src/lib/entity-links.ts"), "utf8");
 const workspace = readFileSync(join(root, "src/lib/brain/workspace-search.ts"), "utf8");
 const docsLib = readFileSync(join(root, "src/lib/docs.ts"), "utf8");
+const crdtLib = readFileSync(join(root, "src/lib/crdt-text-db.ts"), "utf8");
 
 /** Slice of `source` from the tool definition `name` to the next definition. */
 function toolDef(source: string, name: string): string {
@@ -65,6 +66,22 @@ test("agent doc saves to quote bodies hold the quote row lock across the write (
 	expect(trackAt).toBeLessThan(updateAt);
 	// nothing lands on the conflict path: the abort precedes any mutation
 	expect(save).toContain('status !== "draft"');
+	// version history rides the SAME tx (audit finding): a rollback after
+	// trackText must not leave a stray text version; human path keeps the
+	// plain global-db call
+	expect(save).toContain('trackText("doc", id, row.loroSnapshot, author, markdown, tx)');
+	expect(save).toContain('trackText("doc", id, row.loroSnapshot, author, markdown)');
+});
+
+test("trackText threads a caller's transaction through the version write (ASPTR-237 audit)", () => {
+	expect(crdtLib).toContain("type DbLike = typeof db");
+	// recordVersion + trackText default to the global pool but accept tx
+	expect(crdtLib).toContain("client: DbLike = db");
+	const recordBody = crdtLib.slice(crdtLib.indexOf("async function recordVersion"), crdtLib.indexOf("export async function trackText"));
+	for (const op of ["const [last] = await client", "await client.update(textVersions)", "await client.insert(textVersions)"]) {
+		expect(recordBody).toContain(op);
+	}
+	expect(crdtLib).toContain("recordVersion(entity, entityId, author, next, client)");
 });
 
 test("agentWrite reports a quote-status race as a structured conflict, not a throw (ASPTR-237)", () => {

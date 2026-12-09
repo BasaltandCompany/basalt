@@ -12,24 +12,31 @@ import { diffWordsWithSpace } from "diff";
 // edit sessions, not keystroke noise.
 const SESSION_MS = 10 * 60 * 1000;
 
+// Same alias quote-import.ts uses: a tx is db-shaped for these calls.
+type DbLike = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 async function recordVersion(
 	entity: TrackedEntity,
 	entityId: string,
 	author: "human" | "agent",
 	content: string,
+	// client threads a caller's transaction through the version write
+	// (ASPTR-237: an agent doc save must not persist history when its tx
+	// rolls back — the stray version would corrupt the timeline).
+	client: DbLike = db,
 ): Promise<number> {
-	const [last] = await db
+	const [last] = await client
 		.select()
 		.from(textVersions)
 		.where(and(eq(textVersions.entity, entity), eq(textVersions.entityId, entityId)))
 		.orderBy(desc(textVersions.version))
 		.limit(1);
 	if (last && last.author === author && Date.now() - last.updatedAt.getTime() < SESSION_MS) {
-		await db.update(textVersions).set({ content }).where(eq(textVersions.id, last.id));
+		await client.update(textVersions).set({ content }).where(eq(textVersions.id, last.id));
 		return last.version;
 	}
 	const version = (last?.version ?? 0) + 1;
-	await db.insert(textVersions).values({ entity, entityId, version, author, content });
+	await client.insert(textVersions).values({ entity, entityId, version, author, content });
 	return version;
 }
 
@@ -44,11 +51,12 @@ export async function trackText(
 	prevSnapshot: string,
 	author: "human" | "agent",
 	next: string,
+	client: DbLike = db,
 ): Promise<{ version: number; loroSnapshot: string } | null> {
 	const { doc, text } = loroFromSnapshot(prevSnapshot);
 	if (!applyTextHunks(text, next)) return null;
 	doc.commit();
-	const version = await recordVersion(entity, entityId, author, next);
+	const version = await recordVersion(entity, entityId, author, next, client);
 	return { version, loroSnapshot: loroSnapshotB64(doc) };
 }
 

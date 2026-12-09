@@ -127,7 +127,9 @@ export async function saveDocMarkdown(
 				.where(eq(quotes.bodyDocId, id))
 				.for("update");
 			if (bodyQuote && bodyQuote.status !== "draft") throw new QuoteBodyLockedError(bodyQuote.status);
-			const tracked = await trackText("doc", id, row.loroSnapshot, author, markdown);
+			// version history rides the SAME tx — a rollback after this call
+			// must not leave a stray text version behind (audit finding)
+			const tracked = await trackText("doc", id, row.loroSnapshot, author, markdown, tx);
 			if (!tracked) return row.version;
 			await tx.update(docs).set(landed(tracked)).where(eq(docs.id, id));
 			// mentions → entity_links backlinks. THE single server-side funnel for doc
