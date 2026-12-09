@@ -2200,10 +2200,17 @@ export async function POST(event: APIEvent) {
 						const slug = toolName.slice(4);
 						const kind = getComponent(slug) ? slug : slug.replaceAll("_", "-");
 						const inputId = String(toolArgs.id ?? "");
-						const id = kind === "issue" ? await resolveIssueId(inputId) : inputId;
 						const def = getComponent(kind);
 						if (!def) {
 							result = { error: `unknown kind "${slug}" — call list_component_types` };
+							break;
+						}
+						// same id discipline as get_component: validate BEFORE any db round-trip
+						const id = kind === "issue" ? await resolveIssueId(inputId) : inputId;
+						if (kind !== "short-link" && !UUID_RE.test(id)) {
+							result = { error: kind === "issue" && issueNumber(inputId) !== null && !id
+								? `no issue ${inputId}`
+								: `"${inputId}" is not a valid ${kind} id (uuid expected${kind === "issue" ? " or ISS-<n> key" : "; short-link takes its slug"})` };
 							break;
 						}
 						const card = await resolveCard({ kind, id });
@@ -2256,17 +2263,24 @@ export async function POST(event: APIEvent) {
 											result = { error: "email must be a real address" };
 											break;
 										}
-										const [row] = await db.insert(clientMembers).values({ name, email }).returning({ id: clientMembers.id, name: clientMembers.name });
+										// company is validated BEFORE the insert, and member + membership
+										// commit together — an invalid company_id can never orphan a contact
+										let companyId: string | null = null;
 										if (toolArgs.company_id) {
 											const [c] = await db.select({ id: companies.id }).from(companies).where(eq(companies.id, str("company_id"))).limit(1);
 											if (!c) {
 												result = { error: "company_id not found — search_components has ids" };
 												break;
 											}
-											await db.insert(clientCompanyMembers).values({ memberId: row.id, companyId: c.id }).onConflictDoNothing();
+											companyId = c.id;
 										}
-										createdId = row.id;
-										createName = row.name;
+										const member = await db.transaction(async (tx) => {
+											const [row] = await tx.insert(clientMembers).values({ name, email }).returning({ id: clientMembers.id, name: clientMembers.name });
+											if (companyId) await tx.insert(clientCompanyMembers).values({ memberId: row.id, companyId }).onConflictDoNothing();
+											return row;
+										});
+										createdId = member.id;
+										createName = member.name;
 										break;
 									}
 									case "project": {

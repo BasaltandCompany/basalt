@@ -51,6 +51,25 @@ test("a named read is generated per registered kind and sensitive fields never r
 	expect(nc).toContain("rowForNamedRead(kind, rawRow)");
 	expect(nc).toContain("await resolveIssueId(inputId)");
 	expect(nc).toContain('nameKey(kind, card.title)');
+	// PR review: named reads validate ids BEFORE any db round-trip (same
+	// discipline as get_component) — malformed uuids and missing ISS keys
+	// return the structured error, never a raw lookup
+	const validateAt = nc.indexOf("UUID_RE.test(id)");
+	const cardAt = nc.indexOf("resolveCard({ kind, id })");
+	expect(validateAt).toBeGreaterThan(-1);
+	expect(cardAt).toBeGreaterThan(validateAt);
+		expect(nc).toContain('`no issue ${inputId}`');
+});
+
+test("contact create validates the company before inserting and commits member + membership atomically", () => {
+	const wt = route.slice(route.indexOf('case "named_component_write"'), route.indexOf('case "get_component"'));
+	const contact = wt.slice(wt.indexOf('case "contact": {', wt.indexOf("op === \"create\"")), wt.indexOf('case "project": {', wt.indexOf("op === \"create\"")));
+	const companyCheckAt = contact.indexOf("company_id not found");
+	const insertAt = contact.indexOf("tx.insert(clientMembers)");
+	expect(companyCheckAt).toBeGreaterThan(-1);
+	expect(insertAt).toBeGreaterThan(companyCheckAt);
+	expect(contact).toContain("db.transaction");
+	expect(contact).toContain("tx.insert(clientCompanyMembers)");
 });
 
 test("named writes exist only for the agreed kinds and stay inside their field whitelist", () => {
