@@ -89,7 +89,7 @@ jobs:
             if ! echo "$out" | jq -e '.migrations | type == "array" and length > 0' >/dev/null 2>&1; then
               pending=""
               if [ "$i" -lt 10 ]; then
-                echo "migration list returned no usable migrations JSON (attempt $i/10) — retrying for transient CLI flake"
+                echo "migration list returned no usable migrations JSON (attempt $i/10) — response unparseable; retrying in case it was transient"
                 sleep 30
                 continue
               fi
@@ -111,7 +111,7 @@ jobs:
           # "cannot verify drift" is the true claim.
           if ! echo "$out" | jq -e '.migrations | type == "array" and length > 0' >/dev/null 2>&1; then
             echo "::error::migration list's last attempt gave no usable migrations JSON after 10 attempts — cannot verify drift"
-            echo "$out"
+            printf '%s\n' "$out"
             exit 1
           fi
           if [ -n "$pending" ]; then
@@ -136,7 +136,7 @@ jobs:
             || { echo "::error::cannot check out main's migrations — cannot verify schema drift"; exit 1; }
           if ! out=$(supabase db diff --linked --output-format json </dev/null); then
             echo "::error::supabase db diff failed — cannot verify schema drift"
-            echo "$out"
+            printf '%s\n' "$out"
             exit 1
           fi
           diff_sql=$(echo "$out" | jq -r '.diff // ""' \
@@ -150,7 +150,7 @@ jobs:
           # from migrations lacking them is expected, not drift.
           if [ -n "$(echo "$diff_sql" | tr -d '[:space:]')" ]; then
             echo "::error::Prod schema differs from what main's migrations produce — someone changed the DB outside migrations."
-            echo "$diff_sql"
+            printf '%s\n' "$diff_sql"
             exit 1
           fi
           echo "No drift: prod matches main's migrations."
