@@ -1,6 +1,5 @@
 import { getCookie, setCookie } from "~/lib/http";
 import { supabaseAdmin } from "./supabase";
-import { signClientSession } from "./client-session-token";
 import type { User } from "@supabase/supabase-js";
 
 /** Session cookies for the Supabase tokens (admin dashboard + OAuth consent).
@@ -59,12 +58,6 @@ export async function signIn(email: string, password: string) {
 		}
 		setCookie("mc-access-token", data.session.access_token, COOKIE_OPTS);
 		setCookie("mc-refresh-token", data.session.refresh_token, COOKIE_OPTS);
-		// Signed admin marker — only /admin/login sets it. The OAuth consent page
-		// signs in ANY Supabase user (portal members included) with the same
-			// token cookies, so the marker is what separates an admin session from
-			// a portal session that happens to hold mc-* tokens.
-			const serviceKey = process.env.SUPABASE_SERVICE_KEY ?? "";
-			if (serviceKey) setCookie("mc-admin", signClientSession(data.user.id, serviceKey), COOKIE_OPTS);
 			// Signed owner cookie on the parent domain: every *.madcactus.org brain
 		// verifies the HMAC and skips tracking for this browser — zero-step
 		// self-exclusion (brains check it against their OWNER_SECRET). Admin
@@ -92,7 +85,6 @@ export async function signIn(email: string, password: string) {
 export async function signOut() {
 	setCookie("mc-access-token", "", { ...COOKIE_OPTS, maxAge: 0 });
 	setCookie("mc-refresh-token", "", { ...COOKIE_OPTS, maxAge: 0 });
-	setCookie("mc-admin", "", { ...COOKIE_OPTS, maxAge: 0 });
 }
 
 
