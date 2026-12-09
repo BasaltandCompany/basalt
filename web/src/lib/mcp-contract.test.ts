@@ -53,8 +53,12 @@ test("a named read is generated per registered kind and sensitive fields never r
 	expect(nc).toContain('toolName.startsWith("get_")');
 	expect(nc).toContain('toolName.startsWith("create_") || toolName.startsWith("update_")');
 	expect(nc).toContain('Unknown tool: ${toolName}');
-	expect(nc).toContain("rowForNamedRead(kind, rawRow)");
-	expect(nc).toContain("await resolveIssueId(inputId)");
+	// PR review round 3: named reads share get_component's scalar projection +
+	// 200-char cap via projectRow (issue description rides untruncated)
+	expect(nc).toContain("projectRow(kind,");
+	expect(nc).toContain("truncated: true");
+	expect(route).toContain('Object.entries(rowForNamedRead(kind, rawRow))');
+	expect(route).toContain("await resolveIssueId(inputId)");
 	expect(nc).toContain('nameKey(kind, card.title)');
 	// PR review: named reads validate ids BEFORE any db round-trip (same
 	// discipline as get_component) — malformed uuids and missing ISS keys

@@ -254,6 +254,27 @@ async function resolveIssueId(id: string): Promise<string> {
 	return row?.id ?? "";
 }
 
+/** Scalar-only row projection shared by get_component and the named reads:
+ *  strings cap at 200 chars (truncated flags when the cap bit), except the
+ *  issue description which is the payload agents reason over. */
+function projectRow(kind: string, rawRow: Record<string, unknown> | null): { row: Record<string, unknown> | null; truncated: boolean } {
+	if (!rawRow) return { row: null, truncated: false };
+	let truncated = false;
+	const row = Object.fromEntries(
+		Object.entries(rowForNamedRead(kind, rawRow))
+			.filter(([, v]) => ["string", "number", "boolean"].includes(typeof v))
+			.map(([k, v]) => {
+				if (kind === "issue" && k === "description") return [k, v];
+				if (typeof v === "string" && v.length > 200) {
+					truncated = true;
+					return [k, v.slice(0, 200) + "..."];
+				}
+				return [k, v];
+			}),
+	);
+	return { row, truncated };
+}
+
 // ── Tool definitions ───────────────────────────────────────────────
 
 const TOOLS = [
@@ -2221,9 +2242,9 @@ export async function POST(event: APIEvent) {
 							const card = await resolveCard({ kind, id });
 							const links = await linksFor({ kind, id });
 							const rawRow = card.deleted ? null : ((await loadRow(def, id)) ?? null);
-							const row = rawRow ? rowForNamedRead(kind, rawRow) : null;
+							const { row, truncated: rowTruncated } = projectRow(kind, rawRow);
 							if (!card.deleted && card.title) noteRead(readSession, [`${kind}:${id}`, nameKey(kind, card.title)]);
-							result = { card, row, links };
+							result = { card, row, ...(rowTruncated ? { truncated: true } : {}), links };
 							break;
 						}
 						// Named per-kind writes (create_<kind>/update_<kind>) — field whitelist
