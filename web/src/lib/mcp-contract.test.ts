@@ -13,6 +13,7 @@ const stages = readFileSync(join(root, "src/lib/funnel-stages.ts"), "utf8");
 const registry = readFileSync(join(root, "src/registry/registry.ts"), "utf8");
 const mentions = readFileSync(join(root, "src/lib/entity-links.ts"), "utf8");
 const workspace = readFileSync(join(root, "src/lib/brain/workspace-search.ts"), "utf8");
+const docsLib = readFileSync(join(root, "src/lib/docs.ts"), "utf8");
 
 /** Slice of `source` from the tool definition `name` to the next definition. */
 function toolDef(source: string, name: string): string {
@@ -41,6 +42,38 @@ test("write_doc blocks edits to docs backing non-draft quotes (ASPTR-237)", () =
 	expect(writeDoc).toContain("quotes.bodyDocId");
 	expect(writeDoc).toContain('status !== "draft"');
 	expect(writeDoc).toContain("immutable via MCP once sent");
+});
+
+test("agent doc saves to quote bodies hold the quote row lock across the write (ASPTR-237)", () => {
+	const save = docsLib.slice(docsLib.indexOf("export async function saveDocMarkdown"), docsLib.indexOf("export async function setDocStatus"));
+	// guard is agent-only — human saves on sent quote bodies stay allowed
+	// (Collin edits sent quotes in the dashboard by design)
+	const agentBranch = save.indexOf('author === "agent"');
+	expect(agentBranch).toBeGreaterThan(-1);
+	// lock + write land in ONE transaction, so a dashboard send cannot
+	// interleave: write wins the lock → send waits (edit landed pre-send);
+	// send wins → guard aborts BEFORE trackText touches history and before
+	// the docs row moves — body and version byte-for-byte unchanged
+	expect(save).toContain("db.transaction");
+	expect(save).toContain("quotes.bodyDocId");
+	const lockAt = save.indexOf('.for("update")');
+	const trackAt = save.indexOf("trackText(");
+	const updateAt = save.indexOf("update(docs)");
+	expect(lockAt).toBeGreaterThan(-1);
+	expect(save.indexOf("quotes.bodyDocId")).toBeGreaterThan(agentBranch);
+	expect(lockAt).toBeLessThan(trackAt);
+	expect(trackAt).toBeLessThan(updateAt);
+	// nothing lands on the conflict path: the abort precedes any mutation
+	expect(save).toContain('status !== "draft"');
+});
+
+test("agentWrite reports a quote-status race as a structured conflict, not a throw (ASPTR-237)", () => {
+	// agentWrite is the file's last export — slice to EOF
+	const agentWrite = docsLib.slice(docsLib.indexOf("export async function agentWrite"));
+	expect(agentWrite).toContain("e instanceof QuoteBodyLockedError");
+	expect(agentWrite).toContain('blocked: "quote_status"');
+	// the union is on the declared return type so callers can rely on it
+	expect(docsLib).toContain('{ ok: false; blocked: "quote_status"; error: string }');
 });
 
 test("update_quote validates and gates everything before mutating, then commits under a draft guard (F2)", () => {
