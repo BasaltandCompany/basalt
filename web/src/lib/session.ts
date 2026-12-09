@@ -1,5 +1,9 @@
 import { getCookie, setCookie } from "~/lib/http";
 import { supabaseAdmin } from "./supabase";
+import { db } from "~/db";
+import { signClientSession, verifyClientSession } from "./client-session-token";
+import { clientMembers } from "~/db/schema";
+import { eq } from "drizzle-orm";
 import type { User } from "@supabase/supabase-js";
 
 /** Session cookies for the Supabase tokens (admin dashboard + OAuth consent).
@@ -58,7 +62,13 @@ export async function signIn(email: string, password: string) {
 		}
 		setCookie("mc-access-token", data.session.access_token, COOKIE_OPTS);
 		setCookie("mc-refresh-token", data.session.refresh_token, COOKIE_OPTS);
-		// Signed owner cookie on the parent domain: every *.madcactus.org brain
+		// Signed admin marker — only /admin/login sets it. The OAuth consent page
+		// signs in ANY Supabase user (portal members included) with the same
+			// token cookies, so the marker is what separates an admin session from
+			// a portal session that happens to hold mc-* tokens.
+			const serviceKey = process.env.SUPABASE_SERVICE_KEY ?? "";
+			if (serviceKey) setCookie("mc-admin", signClientSession(data.user.id, serviceKey), COOKIE_OPTS);
+			// Signed owner cookie on the parent domain: every *.madcactus.org brain
 		// verifies the HMAC and skips tracking for this browser — zero-step
 		// self-exclusion (brains check it against their OWNER_SECRET). Admin
 		// login only; the client portal uses clientLoginAction and must never
@@ -85,4 +95,23 @@ export async function signIn(email: string, password: string) {
 export async function signOut() {
 	setCookie("mc-access-token", "", { ...COOKIE_OPTS, maxAge: 0 });
 	setCookie("mc-refresh-token", "", { ...COOKIE_OPTS, maxAge: 0 });
+	setCookie("mc-admin", "", { ...COOKIE_OPTS, maxAge: 0 });
+}
+
+/** Admin vs portal discriminator for the engine endpoints (/api/tx, /api/sync).
+ *  An mc-* session alone is NOT enough: the OAuth consent page signs in any
+ *  Supabase user (portal members included) with those same cookies. Admin =
+ *  marker cookie from /admin/login, or (for pre-marker sessions) a Supabase
+ *  email that is not a portal member. An admin whose email also exists as a
+ *  portal member re-logs in via /admin/login to pick up the marker. */
+export async function isAdminSession(): Promise<boolean> {
+	const supabase = await getAuthedClient();
+	if (!supabase) return false;
+	const marker = verifyClientSession(getCookie("mc-admin"), process.env.SUPABASE_SERVICE_KEY ?? "");
+	if (marker) return true;
+	const { data } = await supabase.auth.getUser();
+	const email = data.user?.email?.toLowerCase();
+	if (!email) return false;
+	const [member] = await db.select({ id: clientMembers.id }).from(clientMembers).where(eq(clientMembers.email, email)).limit(1);
+	return !member;
 }

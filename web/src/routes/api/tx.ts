@@ -3,16 +3,17 @@
 // the trust boundary), then all valid txs apply inside ONE db.transaction().
 // Invalid txs come back as per-id errors (client reverts + toasts); a DB
 // failure 500s the whole batch (client keeps the txs queued and retries).
-// Session-guarded like /api/changes. Portal members have no admin session —
-// they fail closed here (portal txs are later PRs with their own guard).
+// Admin-session-guarded (isAdminSession): the OAuth consent page signs in
+// any Supabase user with the mc-* token cookies, so "has tokens" is not
+// "is admin" — portal members fail closed here.
 import type { APIEvent } from "filesystem-routing/api";
-import { getCurrentUser } from "~/lib/session";
+import { isAdminSession } from "~/lib/session";
 import { applyTxs, validateTx, type WireTx } from "~/lib/sync/sync-server";
 
 const MAX_BATCH = 200;
 
 export const POST = async (event: APIEvent) => {
-	if ((await getCurrentUser()) === null) {
+	if (!(await isAdminSession())) {
 		return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: { "Content-Type": "application/json" } });
 	}
 	const body = (await event.request.json().catch(() => null)) as { txs?: unknown[] } | null;
