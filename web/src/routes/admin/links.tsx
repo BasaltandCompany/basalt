@@ -1,5 +1,5 @@
 import { Title } from "@solidjs/meta";
-import { createMemo } from "solid-js";
+import { createMemo, latest } from "solid-js";
 import { For, Show, createSignal, onSettled } from "solid-js";
 import ConfirmButton from "~/components/ConfirmButton";
 import CreateDialog from "~/components/CreateDialog";
@@ -127,7 +127,7 @@ export default function AdminLinks() {
 	}
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Links — Basalt</Title>
 			<h1 class="page-title" style={{ display: "flex", "justify-content": "space-between", "align-items": "center", "gap": "16px", "margin-bottom": "4px" }}>
 				Short Links

@@ -2091,7 +2091,9 @@ export const getPeopleQuery = query(async () => {
 	"use server";
 	await requireAdmin();
 	const [members, extras, memberships, prosp] = await Promise.all([
-		db.select().from(clientMembers).orderBy(desc(clientMembers.createdAt)),
+		// passwordHash is dead weight (Supabase Auth is the password store) —
+			// never select it, so it can't ride a query result to any client
+			db.select({ id: clientMembers.id, name: clientMembers.name, email: clientMembers.email, isActive: clientMembers.isActive, createdAt: clientMembers.createdAt, updatedAt: clientMembers.updatedAt }).from(clientMembers).orderBy(desc(clientMembers.createdAt)),
 		db.select({ memberId: clientMemberEmails.memberId, email: clientMemberEmails.email }).from(clientMemberEmails),
 		db
 			.select({ memberId: clientCompanyMembers.memberId, companyId: companies.id, companyName: companies.name })

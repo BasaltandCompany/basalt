@@ -1,5 +1,5 @@
 import { Title } from "@solidjs/meta";
-import { createMemo, createDeferred, For, Show, createSignal } from "solid-js";
+import { createMemo, createDeferred, For, Show, createSignal, latest } from "solid-js";
 
 import PortalLayout from "~/components/PortalLayout";
 import {
@@ -42,7 +42,7 @@ export default function PortalDocuments() {
 		searchQuery().trim().length >= 2 && searchResults() !== null;
 
 	return (
-		<PortalLayout user={user()}>
+		<PortalLayout user={latest(user)}>
 			<Title>Documents — Basalt Client Portal</Title>
 			<h1 class="page-title">Documents</h1>
 			<p class="page-subtitle">Shared files, links, and meeting transcripts</p>

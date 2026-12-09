@@ -1,5 +1,5 @@
 import { Title } from "@solidjs/meta";
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, For, Show, latest } from "solid-js";
 import PortalLayout from "~/components/PortalLayout";
 import { getClientSecurityQuery, getClientUserQuery } from "~/lib/client-queries";
 import { formatWeekOf, summaryLine, type SecurityReportSummary } from "~/lib/security-reports";
@@ -13,7 +13,7 @@ export default function PortalSecurity() {
 	const data = createMemo(() => getClientSecurityQuery(), { deferStream: true });
 
 	return (
-		<PortalLayout user={user()}>
+		<PortalLayout user={latest(user)}>
 			<Title>Security — Basalt Client Portal</Title>
 			<h1 class="page-title">Security</h1>
 			<p class="page-subtitle">Weekly security reviews of your repos, websites, and systems</p>

@@ -1,5 +1,5 @@
 import { Title } from "@solidjs/meta";
-import { createMemo, For, Show, Loading, createSignal, createEffect } from "solid-js";
+import { createMemo, For, Show, Loading, createSignal, createEffect, latest } from "solid-js";
 import { useAction, revalidate } from "@solidjs/router";
 
 import CreateDialog from "~/components/CreateDialog";
@@ -48,7 +48,7 @@ export default function Projects() {
 	const list = () => (poolSeeded("project") ? poolRows<ProjectRow>("project") : projects() ?? []);
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Projects — Basalt</Title>
 			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", "margin-bottom": "32px" }}>
 				<div>

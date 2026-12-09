@@ -1,10 +1,11 @@
 import { Title } from "@solidjs/meta";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show, latest } from "solid-js";
 import { useNavigate, revalidate } from "@solidjs/router";
 
 import Layout from "~/components/Layout";
 import { getUserQuery } from "~/lib/queries";
 import { getSavedSearchesQuery } from "~/lib/admin-queries";
+import { transact } from "~/lib/sync/transactions";
 import { Button } from "@basaltac/ui";
 
 // Saved searches — the Prospeo rails that replaced Sales Navigator. Each row
@@ -79,15 +80,13 @@ function SearchRow(props: { search: SavedSearch }) {
 		}
 	}
 
+	// Enable/pause is a tx — instant badge swap; "run now" stays a fetch
+	// (it spends Prospeo credits, a workflow).
 	async function toggle() {
-		setBusy("toggle");
 		setNote("");
-		try {
-			await post({ action: "update", enabled: !s().enabled });
-			await revalidate(getSavedSearchesQuery.key);
-		} finally {
-			setBusy("");
-		}
+		await transact({ kind: "saved-search", rowId: s().id, patch: { enabled: !s().enabled }, label: s().enabled ? "Search paused" : "Search enabled" });
+		// page renders query props — refetch once the write acks
+		await revalidate(getSavedSearchesQuery.key);
 	}
 
 	return (
@@ -158,7 +157,7 @@ export default function SavedSearches() {
 	const navigate = useNavigate();
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Saved searches — Basalt</Title>
 			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", "margin-bottom": "16px" }}>
 				<div>

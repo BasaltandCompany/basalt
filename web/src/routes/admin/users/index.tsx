@@ -1,11 +1,13 @@
 import { Title } from "@solidjs/meta";
-import { createMemo, For, Show, Loading } from "solid-js";
+import { createMemo, For, Show, Loading, latest } from "solid-js";
 import { useAction } from "@solidjs/router";
 
 import Layout from "~/components/Layout";
 import CreateDialog from "~/components/CreateDialog";
 import SelectField from "~/components/select-field";
-import { createUserAction, getUsersQuery, toggleUserActiveAction } from "~/lib/admin-queries";
+import { revalidate } from "@solidjs/router";
+import { createUserAction, getUsersQuery } from "~/lib/admin-queries";
+import { transact } from "~/lib/sync/transactions";
 import { getUserQuery } from "~/lib/queries";
 import { Button, Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@basaltac/ui";
 
@@ -16,10 +18,9 @@ export default function Users() {
 	const user = createMemo(() => getUserQuery(), { deferStream: true });
 	const users = createMemo(() => getUsersQuery(), { deferStream: true });
 	const createUser = useAction(createUserAction);
-	const toggleActive = useAction(toggleUserActiveAction);
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Users — Basalt</Title>
 			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", "margin-bottom": "24px" }}>
 				<div>
@@ -82,11 +83,11 @@ export default function Users() {
 													<Button
 														variant="outline"
 														size="sm"
-														onClick={() => {
-															const fd = new FormData();
-															fd.set("id", u.id);
-															void toggleActive(fd);
-														}}
+																						onClick={() => void (async () => {
+																					await transact({ kind: "user", rowId: u.id, patch: { active: !u.active }, label: u.active ? "User deactivated" : "User reactivated" });
+																					// page renders query data — refetch once the write acks
+																					await revalidate(getUsersQuery.key);
+																				})()}
 													>
 														{u.active ? "Deactivate" : "Reactivate"}
 													</Button>

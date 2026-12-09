@@ -1,5 +1,5 @@
 import { Title } from "@solidjs/meta";
-import { createMemo } from "solid-js";
+import { createMemo, latest } from "solid-js";
 import { useAction } from "@solidjs/router";
 import { For, Show, Loading } from "solid-js";
 import ConfirmButton from "~/components/ConfirmButton";
@@ -29,7 +29,7 @@ export default function AdminGithub() {
 	}
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>GitHub App — Basalt</Title>
 			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", gap: "16px", "margin-bottom": "32px" }}>
 				<div>

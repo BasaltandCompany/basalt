@@ -1,21 +1,18 @@
 import { Title } from "@solidjs/meta";
 import { useParams, revalidate, useAction } from "@solidjs/router";
-import { createMemo, For, Show, Loading, createSignal } from "solid-js";
+import { createEffect, createMemo, For, Show, Loading, createSignal, latest } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import ConfirmButton from "~/components/ConfirmButton";
 import CreateDialog from "~/components/CreateDialog";
 import Layout from "~/components/Layout";
 import SelectField from "~/components/select-field";
-import {
-	addPersonEmailAction,
-	getCompaniesQuery,
-	getPersonQuery,
-	linkPersonCompanyAction,
-	removePersonEmailAction,
-	unlinkPersonCompanyAction,
-} from "~/lib/admin-queries";
+import { addPersonEmailAction, getPersonQuery, getCompaniesQuery, linkPersonCompanyAction, unlinkPersonCompanyAction } from "~/lib/admin-queries";
 import { getUserQuery } from "~/lib/queries";
+import { ingestKind } from "~/lib/sync/sync-client";
+import { transact } from "~/lib/sync/transactions";
+import { poolRows, poolSeeded } from "~/lib/sync/pool";
+import type { PoolRow } from "~/lib/sync/merge";
 import { stageLabel } from "~/db/schema";
 import { Button, Card } from "@basaltac/ui";
 
@@ -29,10 +26,31 @@ export default function PersonProfile() {
 	const companies = createMemo(() => getCompaniesQuery(), { deferStream: true });
 
 	const addEmail = useAction(addPersonEmailAction);
-	const removeEmail = useAction(removePersonEmailAction);
 	const linkCompany = useAction(linkPersonCompanyAction);
 	const unlinkCompany = useAction(unlinkPersonCompanyAction);
 	const [error, setError] = createSignal("");
+
+	// Pool-first email list: the dossier's extra addresses seed the pool with
+	// their real row ids; add/remove are txs. Company links stay actions.
+	createEffect(
+		() => person(),
+		(data) => {
+			if (!data) return;
+			ingestKind("person-email", data.emailRows as unknown as PoolRow[], {
+				reconcile: false,
+				refetch: () => void revalidate(getPersonQuery.keyFor(memberId())),
+			});
+		},
+	);
+	const extraEmails = createMemo(() => {
+		const dossier = person();
+		if (!dossier) return [] as { id: string; email: string }[];
+		if (!poolSeeded("person-email"))
+			return dossier.emailRows.map((r) => ({ id: r.id, email: r.email }));
+		return poolRows<{ id: string; memberId: string; email: string }>("person-email")
+			.filter((r) => r.memberId === memberId())
+			.map((r) => ({ id: r.id, email: r.email }));
+	});
 
 	const unlinkedCompanies = () =>
 		(companies() ?? []).filter((c) => !(person()?.companies ?? []).some((mc) => mc.id === c.id));
@@ -48,7 +66,7 @@ export default function PersonProfile() {
 	);
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Person — Basalt</Title>
 			<a href="/admin/contacts" class="muted" style={{ "font-size": "13px", "margin-bottom": "8px", display: "inline-block" }}>
 				All People
@@ -82,7 +100,14 @@ export default function PersonProfile() {
 									<div class="muted" style={{ "font-size": "13px", "margin-bottom": "8px" }}>
 										Email addresses — every address below matches their email threads
 									</div>
-									<For each={[{ id: "primary", email: p().member.email, primary: true }, ...p().addresses.filter((a) => a !== p().member.email).map((a) => ({ id: a, email: a, primary: false }))].map((x, i) => ({ ...x, key: String(i) }))}>
+									<For
+										each={[
+										{ id: "primary", email: p().member.email, primary: true },
+										...extraEmails()
+											.filter((e) => e.email !== p().member.email)
+											.map((e) => ({ id: e.id, email: e.email, primary: false })),
+									].map((x, i) => ({ ...x, key: String(i) }))}
+									>
 										{(addr) => (
 											<div style={{ display: "flex", "align-items": "center", gap: "8px", "margin-bottom": "4px", "font-size": "14px" }}>
 												<span class="mono">{addr.email}</span>
@@ -94,16 +119,11 @@ export default function PersonProfile() {
 														label="Remove"
 														confirmText="Remove this address?"
 														danger
-														onConfirm={async () => {
-															const fd = new FormData();
-															fd.set("id", addr.id);
-															fd.set("member_id", memberId());
-															const res = (await removeEmail(fd)) as { error?: string } | undefined;
-															if (res?.error) setError(res.error);
-															await revalidate(getPersonQuery.keyFor(memberId()));
-														}}
-													/>
-												</Show>
+																																							onConfirm={async () => {
+																				await transact({ kind: "person-email", rowId: addr.id, op: "delete", label: "Remove address" });
+																			}}
+																			/>
+																		</Show>
 											</div>
 										)}
 									</For>
@@ -112,13 +132,19 @@ export default function PersonProfile() {
 										title="Add an email address"
 										submitLabel="Add"
 										triggerClass="btn btn-sm"
-										onSubmit={async (fd) => {
-											fd.set("member_id", memberId());
-											const res = (await addEmail(fd)) as { error?: string } | undefined;
-											if (res?.error) setError(res.error);
-											await revalidate(getPersonQuery.keyFor(memberId()));
-											return res;
-										}}
+																	onSubmit={async (fd) => {
+																		const email = String(fd.get("email") || "").trim().toLowerCase();
+																		if (!email) return { error: "Email is required." };
+																		const id = crypto.randomUUID();
+																		await transact({
+																			kind: "person-email",
+																			rowId: id,
+																			op: "create",
+																			label: "Add address",
+																			row: { id, memberId: memberId(), email },
+																		});
+																		return { success: `${email} added.` };
+																	}}
 									>
 										<div class="form-group">
 											<label for="email">Email address</label>

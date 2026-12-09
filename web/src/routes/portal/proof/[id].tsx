@@ -1,6 +1,6 @@
 import { Title } from "@solidjs/meta";
 import { useAction, useParams } from "@solidjs/router";
-import { createMemo, createSignal, Show } from "solid-js";
+import { createMemo, createSignal, Show, latest } from "solid-js";
 import { Button, Card } from "@basaltac/ui";
 import PortalLayout from "~/components/PortalLayout";
 import { getClientUserQuery } from "~/lib/client-queries";
@@ -58,7 +58,7 @@ export default function ClientProof() {
 	const params = useParams();
 	const user = createMemo(() => getClientUserQuery(), { deferStream: true });
 	const review = createMemo(() => getClientProofQuery(params.id ?? ""), { deferStream: true });
-	return <PortalLayout user={user()}>
+	return <PortalLayout user={latest(user)}>
 		<Title>Your feedback — Basalt</Title>
 		<div class="proof-review" style={{ "max-width": "780px", margin: "0 auto" }}>
 			<a href="/portal" class="muted">Client portal</a>

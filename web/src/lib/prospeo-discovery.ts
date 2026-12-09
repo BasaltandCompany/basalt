@@ -7,6 +7,7 @@
 // (location/industry enums) resolve through the FREE /search-suggestions
 // endpoint, cached per process — enum drift never 400s a discovery run.
 import { aiHit } from "./ai-signal";
+import { cached } from "./cache";
 import { mapCompany, prospeoConfigured, throttle, type ProspeoCompany } from "./enrich-prospeo";
 import type { ImportRow } from "./funnels";
 
@@ -33,29 +34,20 @@ async function suggestions<T>(body: Record<string, string>, pick: (d: Record<str
 	}
 }
 
-let indianaPromise: Promise<string> | null = null;
 /** Exact Prospeo location string for Indiana (STATE-type suggestion), cached per process. */
 export function indianaLocation(): Promise<string> {
-	indianaPromise ??= (async () => {
+	return cached("prospeo-indiana", 24 * 60 * 60 * 1000, async () => {
 		const s = await suggestions({ location_search: "indiana" }, (d) => d.location_suggestions as { name: string; type: string }[] | null);
 		return s?.find((l) => l.type === "STATE" && /indiana/i.test(l.name))?.name ?? INDIANA_FALLBACK;
-	})();
-	return indianaPromise;
+	});
 }
 
-const industryCache = new Map<string, Promise<string>>();
 /** Exact Prospeo industry enum value for a term, cached per process. Falls back to the term itself. */
 export function industryValue(term: string): Promise<string> {
-	if (!industryCache.has(term)) {
-		industryCache.set(
-			term,
-			(async () => {
-				const s = await suggestions({ industry_search: term }, (d) => d.industry_suggestions as string[] | null);
-				return s?.find((i) => i.toLowerCase() === term.toLowerCase()) ?? s?.[0] ?? term;
-			})(),
-		);
-	}
-	return industryCache.get(term)!;
+	return cached(`prospeo-industry:${term}`, 24 * 60 * 60 * 1000, async () => {
+		const s = await suggestions({ industry_search: term }, (d) => d.industry_suggestions as string[] | null);
+		return s?.find((i) => i.toLowerCase() === term.toLowerCase()) ?? s?.[0] ?? term;
+	});
 }
 
 /** Paginate a search endpoint (1 credit/25-result page): stop on NO_RESULTS,

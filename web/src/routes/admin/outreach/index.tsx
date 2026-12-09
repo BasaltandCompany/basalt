@@ -1,5 +1,5 @@
 import { Title } from "@solidjs/meta";
-import { createMemo, For, Show, Loading, createSignal, createEffect } from "solid-js";
+import { createMemo, For, Show, Loading, createSignal, createEffect, latest } from "solid-js";
 import { useNavigate, useAction, revalidate } from "@solidjs/router";
 
 import CreateDialog from "~/components/CreateDialog";
@@ -1350,7 +1350,7 @@ export default function AdminOutreach() {
 	);
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Outreach — Basalt</Title>
 			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", "gap": "16px", "margin-bottom": "16px" }}>
 				<div>

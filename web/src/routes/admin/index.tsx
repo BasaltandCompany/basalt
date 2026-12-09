@@ -6,12 +6,12 @@ import Layout from "~/components/Layout";
 import ConfirmButton from "~/components/ConfirmButton";
 import {
 	createTimeEntryAction,
-	deleteTimeEntryAction,
 	getDashboardQuery,
 	getUserQuery,
 	getProjectEntriesQuery,
 } from "~/lib/queries";
 import { getLogTargetsQuery } from "~/lib/admin-queries";
+import { transact } from "~/lib/sync/transactions";
 import {
 	DELIVERABLE_STATUS_META,
 	getOverviewQuery,
@@ -81,7 +81,6 @@ export default function Home() {
 	const overview = createMemo(() => getOverviewQuery(), { deferStream: true });
 	const proofQueue = createMemo(() => getProofQueueQuery(), { deferStream: true });
 	const createEntry = useAction(createTimeEntryAction);
-	const deleteEntry = useAction(deleteTimeEntryAction);
 	const [entryError, setEntryError] = createSignal("");
 	// Guard + in-flight indicator: a second click while the action runs must
 	// not submit a duplicate entry.
@@ -143,7 +142,7 @@ export default function Home() {
 	}
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Dashboard — Basalt</Title>
 			<h1 class="page-title">Dashboard</h1>
 			<p class="page-subtitle">
@@ -509,12 +508,10 @@ export default function Home() {
 														<ConfirmButton
 															label="Delete"
 															class="delete-btn"
-															onConfirm={async () => {
-																const fd = new FormData();
-																fd.set("id", e.id);
-																return deleteEntry(fd);
-															}}
-														/>
+																			onConfirm={async () => {
+																				await transact({ kind: "time-entry", rowId: e.id, op: "delete", label: "Entry deleted" });
+																				}}
+																			/>
 													</TableCell>
 												</TableRow>
 											)}
