@@ -8,6 +8,10 @@ import { toast } from "~/lib/toast";
 const errT = (m: string) => toast(m, "error");
 const okT = (m: string) => toast(m, "success");
 import { getUserQuery } from "~/lib/queries";
+import { ingestKind } from "~/lib/sync/sync-client";
+import { transact } from "~/lib/sync/transactions";
+import { poolRow, poolSeeded } from "~/lib/sync/pool";
+import type { PoolRow } from "~/lib/sync/merge";
 
 type Stage = { key: string; label: string; gate: string; method: string; params?: Record<string, number> | null; soft?: boolean };
 type Run = { id: string; funnelId: string; source: string; status: string; note: string | null; createdAt: string; closedAt: string | null };
@@ -44,7 +48,10 @@ function WebsiteChip(props: { item: Item }) {
 // un-approves it via the API.
 export default function AdminFunnelRun(props: { params: { id: string } }) {
 	createMemo(() => getUserQuery(), { deferStream: true });
-	const [run, setRun] = createSignal<Run | null>(null);
+	const [runSig, setRun] = createSignal<Run | null>(null);
+	// Pool-first: once seeded, the run renders from the pool — close/edit are
+	// optimistic txs and the 3s poll keeps status live (scheduler, other tabs).
+	const run = () => (poolSeeded("funnel-run") ? (poolRow<Run>("funnel-run", props.params.id) ?? runSig()) : runSig());
 	const [stages, setStages] = createSignal<Stage[]>([]);
 	const [items, setItems] = createSignal<Item[]>([]);
 	const [results, setResults] = createSignal<Result[]>([]);
@@ -115,10 +122,11 @@ export default function AdminFunnelRun(props: { params: { id: string } }) {
 	async function saveEdit(e: Event) {
 		e.preventDefault();
 		const fd = new FormData(e.target as HTMLFormElement);
-		const body = await post(`/api/funnels/runs/${props.params.id}`, { action: "edit", note: String(fd.get("note") ?? ""), source: String(fd.get("source") ?? "") });
-		if (body.error) return errT(body.error);
+		// normalization mirrors the old endpoint: trim, null note, "manual" source
+		const note = String(fd.get("note") ?? "").trim() || null;
+		const source = String(fd.get("source") ?? "").trim() || "manual";
+		await transact({ kind: "funnel-run", rowId: props.params.id, patch: { note, source }, label: "Run edit" });
 		setEditing(false);
-		await refresh();
 	}
 	const activeStage = () => stages().find((s) => s.key === stageTab()) ?? stages().find((s) => queueFor(s.key).length > 0) ?? stages()[0];
 	const itemById = () => new Map(items().map((i) => [i.id, i]));
@@ -133,6 +141,8 @@ export default function AdminFunnelRun(props: { params: { id: string } }) {
 		if (!r.ok) return errT((await r.json().catch(() => ({})) as { error?: string }).error ?? "Load failed");
 		const body = (await r.json()) as { run: Run; stages: Stage[]; items: Item[]; results: Result[]; summary: Summary };
 		setRun(body.run);
+		// merge (not reconcile) — one row; the index page owns the full-corpus ingest
+		ingestKind("funnel-run", [body.run] as unknown as PoolRow[], { reconcile: false, refetch: () => void refresh() });
 		setStages(body.stages);
 		setItems(body.items);
 		setResults(body.results);
@@ -225,9 +235,12 @@ export default function AdminFunnelRun(props: { params: { id: string } }) {
 	}
 
 	async function closeRun() {
-		const body = await post(`/api/funnels/runs/${props.params.id}`, { action: "close" });
-		if (body.error) return errT(body.error);
-		await refresh();
+		await transact({
+			kind: "funnel-run",
+			rowId: props.params.id,
+			patch: { status: "closed", closedAt: new Date().toISOString() },
+			label: "Close run",
+		});
 	}
 
 	return (

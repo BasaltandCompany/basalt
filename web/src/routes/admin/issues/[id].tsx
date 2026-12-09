@@ -1,5 +1,5 @@
 import { Title } from "@solidjs/meta";
-import { createMemo, createEffect, createSignal, For, Show, Loading } from "solid-js";
+import { createMemo, createEffect, createSignal, For, Show, Loading, latest } from "solid-js";
 import { useAction, useParams, revalidate } from "@solidjs/router";
 
 import Layout from "~/components/Layout";
@@ -145,8 +145,9 @@ export default function IssueDetail() {
 		}
 	}
 
+	// latest(): back-navigation must not suspend on the stale user refetch.
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Loading fallback={<p class="muted">Loading…</p>}>
 				<Show when={issue()} fallback={<p class="muted">Issue not found.</p>}>
 					{(loaded) => (

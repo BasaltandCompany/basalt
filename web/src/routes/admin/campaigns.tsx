@@ -1,23 +1,18 @@
 import { Title } from "@solidjs/meta";
-import { createMemo } from "solid-js";
-import { useAction } from "@solidjs/router";
-import { For, Show, Loading, createSignal } from "solid-js";
+import { createMemo, latest } from "solid-js";
+import { revalidate } from "@solidjs/router";
+import { createEffect, For, Show, Loading, createSignal } from "solid-js";
 import CreateDialog from "~/components/CreateDialog";
 import Layout from "~/components/Layout";
 import { appConfirm } from "~/components/ConfirmDialog";
 import { LintedTextarea } from "~/components/LintedTextarea";
 import { VoiceLintPanel } from "~/components/VoiceLintPanel";
 import { getUserQuery } from "~/lib/queries";
-import {
-	getCampaignsQuery,
-	createCampaignAction,
-	updateCampaignAction,
-	deleteCampaignAction,
-	addCampaignCompanyAction,
-	updateCampaignCompanyAction,
-	deleteCampaignCompanyAction,
-	setCampaignTemplatesAction,
-} from "~/lib/admin-queries";
+import { getCampaignsQuery } from "~/lib/admin-queries";
+import { ingestKind } from "~/lib/sync/sync-client";
+import { transact } from "~/lib/sync/transactions";
+import { poolRow, poolRows, poolSeeded } from "~/lib/sync/pool";
+import type { PoolRow } from "~/lib/sync/merge";
 import { stageLabel, type CampaignCompany, type CampaignTouch, type OutreachStage } from "~/db/schema";
 import type { CompanySendStats } from "~/lib/campaign-stats";
 import { fillTemplate, templateSlots } from "~/lib/campaign-fill";
@@ -70,7 +65,7 @@ function withInstantIso(fd: FormData): FormData {
 }
 
 /** datetime-local value for an existing date (local wall clock). */
-function toInputValue(d: Date | null): string {
+function toInputValue(d: Date | string | null): string {
 	if (!d) return "";
 	const p = (n: number) => String(n).padStart(2, "0");
 	const x = new Date(d);
@@ -212,7 +207,6 @@ function TemplatesPanel(props: {
 }
 
 function CampaignRow(props: { company: CampaignCompanyWithStats; store: CampaignStore }) {
-	const remove = useAction(deleteCampaignCompanyAction);
 	const st = props.store;
 	const row = () => st.rows()[props.company.id];
 	const saveText = () => st.saveState()[`r:${props.company.id}`];
@@ -250,11 +244,11 @@ function CampaignRow(props: { company: CampaignCompanyWithStats; store: Campaign
 					onInput={(e) => st.editCompanyField(props.company.id, { nextEmailNote: e.currentTarget.value })}
 					style={{ flex: "1", "min-width": "180px" }}
 				/>
-				<Button variant="outline" size="sm" type="button" onClick={() => {
-						const fd = new FormData();
-						fd.set("id", props.company.id);
-						void remove(fd);
-					}}
+				<Button
+					variant="outline"
+					size="sm"
+					type="button"
+					onClick={() => void transact({ kind: "campaign-company", rowId: props.company.id, op: "delete", label: "Remove company" })}
 				>
 					✕
 				</Button>
@@ -299,8 +293,6 @@ function CampaignRow(props: { company: CampaignCompanyWithStats; store: Campaign
 }
 
 function Campaign(props: { campaign: CampaignData; store: CampaignStore }) {
-	const addCampaignCompany = useAction(addCampaignCompanyAction);
-	const removeCampaign = useAction(deleteCampaignAction);
 	const st = props.store;
 	const c = () => props.campaign;
 	const name = () => st.meta()[c().id]?.name ?? c().name;
@@ -342,9 +334,7 @@ function Campaign(props: { campaign: CampaignData; store: CampaignStore }) {
 								confirmLabel: "Delete",
 							});
 							if (!ok) return;
-							const fd = new FormData();
-							fd.set("id", c().id);
-							void removeCampaign(fd);
+							void transact({ kind: "campaign", rowId: c().id, op: "delete", label: "Delete campaign" });
 						})();
 					}}
 				>
@@ -393,9 +383,27 @@ function Campaign(props: { campaign: CampaignData; store: CampaignStore }) {
 					title={`Add company to ${c().name}`}
 					submitLabel="Add"
 					triggerClass="btn btn-primary btn-sm"
-					onSubmit={(fd) => {
-						fd.set("campaign_id", c().id);
-						return addCampaignCompany(withInstantIso(fd)) as Promise<{ error?: string; success?: string }>;
+					onSubmit={async (fd) => {
+						const name = String(fd.get("company_name") || "").trim();
+						if (!name) return { error: "Company name is required." };
+						const send = String(fd.get("next_send_at") || "");
+						const id = crypto.randomUUID();
+						await transact({
+							kind: "campaign-company",
+							rowId: id,
+							op: "create",
+							label: "Add company",
+							row: {
+								id,
+								campaignId: c().id,
+								companyName: name,
+								contactEmail: String(fd.get("contact_email") || "").trim() || null,
+								sequenceStep: 1,
+								nextSendAt: send ? new Date(send).toISOString() : null,
+								nextEmailNote: String(fd.get("next_email_note") || "").trim() || null,
+							},
+						});
+						return { success: `${name} added.` };
 					}}
 				>
 					<div class="form-group">
@@ -442,10 +450,53 @@ function Campaign(props: { campaign: CampaignData; store: CampaignStore }) {
 export default function AdminCampaigns() {
 	const user = createMemo(() => getUserQuery(), { deferStream: true });
 	const campaigns = createMemo(() => getCampaignsQuery(), { deferStream: true });
-	const createCampaign = useAction(createCampaignAction);
-	const updateCampaign = useAction(updateCampaignAction);
-	const saveTemplates = useAction(setCampaignTemplatesAction);
-	const updateCompany = useAction(updateCampaignCompanyAction);
+	// Pool: campaign + campaign-company rows render from the pool once seeded;
+	// every edit below is an optimistic tx and the 3s poll reconciles the rest
+	// (scheduler sends, other tabs). sendStats/prospects stay query-derived.
+	createEffect(
+		() => campaigns(),
+		(data) => {
+			if (!data) return;
+			ingestKind(
+				"campaign",
+				data.map(({ companies: _c, prospects: _p, ...row }) => row) as unknown as PoolRow[],
+				{ reconcile: true, refetch: () => void revalidate(getCampaignsQuery.key) },
+			);
+			ingestKind(
+				"campaign-company",
+				data.flatMap((c) => c.companies.map(({ sendStats: _s, ...row }) => row)) as unknown as PoolRow[],
+				{ reconcile: true, refetch: () => void revalidate(getCampaignsQuery.key) },
+			);
+		},
+	);
+	const companyList = (campaignId: string, q?: CampaignData): CampaignCompanyWithStats[] => {
+		if (!poolSeeded("campaign-company")) return q?.companies ?? [];
+		const stats = new Map((q?.companies ?? []).map((x) => [x.id, x.sendStats]));
+		return poolRows<CampaignCompany & { sendStats?: CompanySendStats | null }>("campaign-company")
+			.filter((r) => r.campaignId === campaignId)
+			.map((r) => ({ ...r, sendStats: stats.get(r.id) ?? null }))
+			.sort((a, b) => a.sequenceStep - b.sequenceStep || a.companyName.localeCompare(b.companyName));
+	};
+	// Pool-first list: authoritative row fields (name/description/templates,
+	// company row fields) come from the pool; derived joins (sendStats,
+	// prospects, ordering) still come from the query data.
+	const list = createMemo(() => {
+		const src = campaigns() ?? [];
+		if (!poolSeeded("campaign")) return src;
+		const byId = new Map(src.map((c) => [c.id, c]));
+		return poolRows<CampaignData>("campaign").map((row) => {
+			const q = byId.get(row.id);
+			return {
+				...(q ?? ({} as CampaignData)),
+				id: row.id,
+				name: row.name,
+				description: row.description ?? null,
+				templates: (row.templates as CampaignTouch[] | undefined) ?? [],
+				companies: companyList(row.id, q),
+				prospects: q?.prospects ?? [],
+			};
+		});
+	});
 
 	// page-level autosave state — see CampaignStore comment for why this
 	// cannot live inside the cards
@@ -474,13 +525,22 @@ export default function AdminCampaigns() {
 		saveTimers[key] = setTimeout(async () => {
 			const m = metaEdits()[id];
 			if (!m) return;
-			const src = campaigns()?.find((c) => c.id === id);
-			const fd = new FormData();
-			fd.set("id", id);
-			fd.set("name", m.name ?? src?.name ?? "");
-			fd.set("description", m.description ?? src?.description ?? "");
-			const r = (await updateCampaign(fd)) as { error?: string; success?: string };
-			setSave(key, r.error ?? savedAt());
+			// unedited fields fall back to the current row — same fallback the
+			// old action had, so a name-only or description-only edit can't
+			// blank its sibling field
+			// pool first, query fallback — the pool may not be seeded yet on an
+			// offline-first click
+			const src = poolRow<{ name: string; description: string | null }>("campaign", id) ?? campaigns()?.find((c) => c.id === id);
+			const name = (m.name ?? src?.name ?? "").trim();
+			if (!name) return setSave(key, "name required — not saved");
+			const description = (m.description ?? src?.description ?? "").trim() || null;
+			await transact({
+				kind: "campaign",
+				rowId: id,
+				patch: { name, description },
+				label: "Campaign edit",
+			});
+			setSave(key, savedAt());
 		}, 900);
 	};
 
@@ -506,8 +566,8 @@ export default function AdminCampaigns() {
 				fd.set(`touch_${i}_subject`, t.subject);
 				fd.set(`touch_${i}_body`, t.body);
 			});
-			const r = (await saveTemplates(fd)) as { error?: string; success?: string };
-			setSave(key, r.error ?? savedAt());
+			await transact({ kind: "campaign", rowId: id, patch: { templates: cur }, label: "Templates saved" });
+			setSave(key, savedAt());
 		}, 900);
 	};
 
@@ -541,15 +601,20 @@ export default function AdminCampaigns() {
 				setSave(key, "incomplete step — not saved");
 				return;
 			}
-			const src = campaigns()?.flatMap((c) => c.companies).find((x) => x.id === id);
-			const fd = new FormData();
-			fd.set("id", id);
-			fd.set("contact_email", cur.contactEmail ?? src?.contactEmail ?? "");
-			fd.set("sequence_step", cur.sequenceStep ?? String(src?.sequenceStep ?? 1));
-			fd.set("next_send_at", cur.nextSendAt ?? toInputValue(src?.nextSendAt ?? null));
-			fd.set("next_email_note", cur.nextEmailNote ?? src?.nextEmailNote ?? "");
-			const r = (await updateCompany(withInstantIso(fd))) as { error?: string; success?: string };
-			setSave(key, r.error ?? savedAt());
+			const src = poolRow<CampaignCompany>("campaign-company", id);
+			const send = cur.nextSendAt ?? (src?.nextSendAt ? toInputValue(src.nextSendAt as string | Date) : "");
+			await transact({
+				kind: "campaign-company",
+				rowId: id,
+				patch: {
+					contactEmail: cur.contactEmail ?? src?.contactEmail ?? null,
+					sequenceStep: Number(cur.sequenceStep ?? src?.sequenceStep ?? 1) || 1,
+					nextSendAt: send ? new Date(send).toISOString() : null,
+					nextEmailNote: cur.nextEmailNote ?? src?.nextEmailNote ?? null,
+				},
+				label: "Company row edit",
+			});
+			setSave(key, savedAt());
 		}, 900);
 	};
 
@@ -569,7 +634,7 @@ export default function AdminCampaigns() {
 	};
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Campaigns — Basalt</Title>
 			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", "gap": "16px", "margin-bottom": "32px" }}>
 				<div>
@@ -582,7 +647,19 @@ export default function AdminCampaigns() {
 				<CreateDialog
 					label="New campaign"
 					title="New campaign"
-					onSubmit={(fd) => createCampaign(fd) as Promise<{ error?: string; success?: string }>}
+					onSubmit={async (fd) => {
+						const name = String(fd.get("name") || "").trim();
+						if (!name) return { error: "Campaign name is required." };
+						const id = crypto.randomUUID();
+						await transact({
+							kind: "campaign",
+							rowId: id,
+							op: "create",
+							label: "Create campaign",
+							row: { id, name, description: String(fd.get("description") || "").trim() || null, templates: [] },
+						});
+						return { success: `Campaign "${name}" created.` };
+					}}
 				>
 					<div class="form-group">
 						<label for="campaign_name">Campaign name *</label>
@@ -596,8 +673,8 @@ export default function AdminCampaigns() {
 			</div>
 
 			<Loading fallback={<p class="muted">Loading…</p>}>
-				<Show when={campaigns()?.length} fallback={<p class="muted">No campaigns yet — create one above.</p>}>
-					<For each={campaigns()}>{(c) => <Campaign campaign={c} store={store} />}</For>
+				<Show when={list().length} fallback={<p class="muted">No campaigns yet — create one above.</p>}>
+					<For each={list()}>{(c) => <Campaign campaign={c} store={store} />}</For>
 				</Show>
 			</Loading>
 		</Layout>

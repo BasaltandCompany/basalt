@@ -1,5 +1,5 @@
 import { Title } from "@solidjs/meta";
-import { createMemo, For, Show, Loading, createSignal, createEffect } from "solid-js";
+import { createMemo, For, Show, Loading, createSignal, createEffect, latest } from "solid-js";
 import { useAction, revalidate } from "@solidjs/router";
 
 import CreateDialog from "~/components/CreateDialog";
@@ -91,10 +91,13 @@ export default function Issues() {
 		// is the kind="human" row. If none exists, show nothing rather than silently
 		// widening to every issue.
 		if (view() === "assigned") {
-			const me = (users() ?? []).find((u) => u.kind === "human")?.name;
+			// latest(): stale-while-revalidate reads — a 5s-stale query refetching on
+			// back-navigation must not suspend the page back into its loading state
+			// when settled data (or the pool) can render right now.
+			const me = (latest(users) ?? []).find((u) => u.kind === "human")?.name;
 			rows = me ? rows.filter((i) => i.assignee === me) : [];
 		} else if (view() === "created") {
-			const email = user()?.email;
+			const email = latest(user)?.email;
 			if (email) rows = rows.filter((i) => i.createdBy === email);
 		}
 		if (sort() === "priority") {
@@ -138,7 +141,7 @@ export default function Issues() {
 	}
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Issues — Basalt</Title>
 			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", "margin-bottom": "24px" }}>
 				<h1 class="page-title" style={{ "margin-bottom": "0" }}>

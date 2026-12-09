@@ -1,5 +1,5 @@
 import { Title } from "@solidjs/meta";
-import { createMemo } from "solid-js";
+import { createMemo, latest } from "solid-js";
 import { useAction } from "@solidjs/router";
 import { For, Show, Loading } from "solid-js";
 import Layout from "~/components/Layout";
@@ -24,7 +24,7 @@ export default function AdminGithubReviews() {
 	}
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>PR reviews — Basalt</Title>
 			<div style={{ "margin-bottom": "32px" }}>
 				<h1 class="page-title">PR reviews</h1>

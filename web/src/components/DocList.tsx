@@ -1,8 +1,11 @@
 import { createMemo } from "solid-js";
-import { useNavigate, useAction } from "@solidjs/router";
-import { For, Show, Loading, createSignal } from "solid-js";
+import { useNavigate, revalidate, useAction } from "@solidjs/router";
+import { createEffect, For, Show, Loading, createSignal } from "solid-js";
 import CreateDialog from "~/components/CreateDialog";
 import { getDocsQuery, createDocAction, getIssueStatsQuery, addIssueLearningAction } from "~/lib/docs-queries";
+import { ingestKind } from "~/lib/sync/sync-client";
+import { poolRows, poolSeeded } from "~/lib/sync/pool";
+import type { PoolRow } from "~/lib/sync/merge";
 import { Button, Card } from "@basaltac/ui";
 import SelectField from "~/components/select-field";
 
@@ -14,10 +17,28 @@ export default function DocList(props: {
 	createPlaceholder: string;
 }) {
 	const docs = createMemo(() => getDocsQuery(), { deferStream: true });
-	const stats = createMemo(() => getIssueStatsQuery(), { deferStream: true });
 	const create = useAction(createDocAction);
 	const navigate = useNavigate();
 	const [genre, setGenre] = createSignal("");
+	const stats = createMemo(() => getIssueStatsQuery(), { deferStream: true });
+	// Pool-first doc list (all three tabs): row fields — title/status/genre/
+	// version — render from the pool once seeded, so agent drafts and status
+	// appendix, a workflow). Editors keep their own autosave/version flow.
+	createEffect(
+		() => docs(),
+		(data) => {
+			if (!data) return;
+			ingestKind("doc", data as unknown as PoolRow[], {
+				reconcile: true,
+				refetch: () => void revalidate(getDocsQuery.key),
+			});
+		},
+	);
+	const list = () => {
+		const src = docs() ?? [];
+		if (!poolSeeded("doc")) return src;
+		return poolRows<(typeof src)[number]>("doc").filter((d) => (d.kind ?? null) === props.kind);
+	};
 
 	return (
 		<>
@@ -68,10 +89,10 @@ export default function DocList(props: {
 
 			<Loading fallback={<div class="muted">Loading…</div>}>
 				<Show
-					when={docs()?.filter((d) => d.kind === props.kind).length}
+					when={list().length > 0}
 					fallback={<div class="muted">Nothing here yet.</div>}
 				>
-					<For each={docs()?.filter((d) => d.kind === props.kind)}>
+					<For each={list()}>
 						{(d) => (
 							<Card style={{ padding: "16px 20px", "margin-bottom": "10px" }}>
 								<a href={`/admin/${props.kind ? `${props.kind}s` : "docs"}/${d.id}`} style={{ display: "block", "text-decoration": "none" }}>

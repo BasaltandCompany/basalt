@@ -1,5 +1,5 @@
 import { Title } from "@solidjs/meta";
-import { createMemo } from "solid-js";
+import { createMemo, latest } from "solid-js";
 import { For, Show } from "solid-js";
 import PortalLayout from "~/components/PortalLayout";
 import {
@@ -23,7 +23,7 @@ export default function PortalInvoices() {
 	});
 
 	return (
-		<PortalLayout user={user()}>
+		<PortalLayout user={latest(user)}>
 			<Title>Invoices — Basalt Client Portal</Title>
 			<h1 class="page-title">Invoices</h1>
 			<p class="page-subtitle">Billing history and payment links</p>

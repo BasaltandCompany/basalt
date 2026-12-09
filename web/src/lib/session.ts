@@ -58,7 +58,7 @@ export async function signIn(email: string, password: string) {
 		}
 		setCookie("mc-access-token", data.session.access_token, COOKIE_OPTS);
 		setCookie("mc-refresh-token", data.session.refresh_token, COOKIE_OPTS);
-		// Signed owner cookie on the parent domain: every *.madcactus.org brain
+			// Signed owner cookie on the parent domain: every *.madcactus.org brain
 		// verifies the HMAC and skips tracking for this browser — zero-step
 		// self-exclusion (brains check it against their OWNER_SECRET). Admin
 		// login only; the client portal uses clientLoginAction and must never
@@ -86,3 +86,5 @@ export async function signOut() {
 	setCookie("mc-access-token", "", { ...COOKIE_OPTS, maxAge: 0 });
 	setCookie("mc-refresh-token", "", { ...COOKIE_OPTS, maxAge: 0 });
 }
+
+

@@ -1,11 +1,15 @@
 import { Title } from "@solidjs/meta";
-import { createMemo } from "solid-js";
-import { useAction } from "@solidjs/router";
-import { For, Show, Loading, createSignal } from "solid-js";
+import { latest } from "solid-js";
+import { revalidate } from "@solidjs/router";
+import { createEffect, For, Show, Loading, createMemo, createSignal } from "solid-js";
 import CreateDialog from "~/components/CreateDialog";
 import Layout from "~/components/Layout";
 import { getUserQuery } from "~/lib/queries";
-import { getOutreachQuery, getVideosQuery, setOutreachVideoAction } from "~/lib/admin-queries";
+import { getOutreachQuery, getVideosQuery } from "~/lib/admin-queries";
+import { ingestKind } from "~/lib/sync/sync-client";
+import { transact } from "~/lib/sync/transactions";
+import { poolRows, poolSeeded } from "~/lib/sync/pool";
+import type { PoolRow } from "~/lib/sync/merge";
 import { stageLabel } from "~/db/schema";
 import { videoSummary } from "~/lib/video-summary";
 import { Button } from "@basaltac/ui";
@@ -72,7 +76,31 @@ export default function AdminVideos() {
 	const user = createMemo(() => getUserQuery(), { deferStream: true });
 	const outreach = createMemo(() => getOutreachQuery(), { deferStream: true });
 	const videoRows = createMemo(() => getVideosQuery(), { deferStream: true });
-	const saveVideo = useAction(setOutreachVideoAction);
+	// Pool: video rows render from the pool once seeded — beacon-driven watch
+	// status (unwatched → watching → watched) arrives via the 3s poll, so cards
+	// update live without a refetch. Uploads stay a workflow endpoint.
+	createEffect(
+		() => videoRows(),
+		(data) => {
+			if (!data) return;
+			ingestKind(
+				"video",
+				data.map((r) => r.video) as unknown as PoolRow[],
+				{ reconcile: true, refetch: () => void revalidate(getVideosQuery.key) },
+			);
+		},
+	);
+	const list = createMemo(() => {
+		const src = videoRows() ?? [];
+		if (!poolSeeded("video")) return src;
+		const byProspect = new Map(src.map((r) => [r.video.prospectId, r]));
+		const prospects = new Map((outreach()?.all ?? []).map((p) => [p.id, p] as const));
+		return poolRows<(typeof src)[number]["video"]>("video").map((v) => {
+			const q = byProspect.get(v.prospectId);
+			const p = v.prospectId ? prospects.get(v.prospectId) : undefined;
+			return { video: v, company: p?.company ?? q?.company ?? null, stage: p?.stage ?? q?.stage ?? null };
+		});
+	});
 	// Progress text renders inside the submit button while it's truthy.
 	const [busy, setBusy] = createSignal("");
 
@@ -119,16 +147,42 @@ export default function AdminVideos() {
 			(form.elements.namedItem("video_url") as HTMLInputElement).value = data.url;
 			setBusy("");
 		}
+		// The upload (above) is the workflow; the row write is a tx. Same upsert
+		// semantics as setProspectVideo: replace existing → update, none → create,
+		// empty url → delete.
 		const fd = new FormData(form);
-		fd.delete("video_file"); // action endpoint must not re-receive the big file
+		fd.delete("video_file");
+		const prospectId = String(fd.get("id") || "");
+		const url = String(fd.get("video_url") || "").trim();
+		const description = String(fd.get("video_description") || "").trim() || null;
+		if (!prospectId) return { error: "id is required" };
+		const prospect = (outreach()?.all ?? []).find((p) => p.id === prospectId);
+		const existing = prospect?.video;
 		setBusy("Saving…");
-		const res = (await saveVideo(fd)) as { error?: string; success?: string };
+		let res: { error?: string; success?: string };
+		if (!url) {
+			if (existing) await transact({ kind: "video", rowId: existing.id, op: "delete", label: "Remove video" });
+			res = { success: "Video cleared." };
+		} else if (existing) {
+			await transact({ kind: "video", rowId: existing.id, patch: { url, description }, label: "Save video" });
+			res = { success: "Video saved." };
+		} else {
+			const id = crypto.randomUUID();
+			await transact({
+				kind: "video",
+				rowId: id,
+				op: "create",
+				label: "Save video",
+				row: { id, title: prospect?.company ?? "Video", url, description, prospectId },
+			});
+			res = { success: "Video saved." };
+		}
 		setBusy("");
 		return res;
 	}
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Videos — Basalt</Title>
 			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", "gap": "16px", "margin-bottom": "32px" }}>
 				<div>
@@ -175,11 +229,11 @@ export default function AdminVideos() {
 
 			<Loading fallback={<p class="muted">Loading…</p>}>
 			<Show
-				when={(videoRows()?.length ?? 0) > 0}
+				when={list().length > 0}
 				fallback={<p class="muted">No videos yet — link one above or add a Video URL on a prospect's card.</p>}
 			>
 				<div style={{ display: "grid", gap: "16px", "max-width": "640px" }}>
-					<For each={videoRows() ?? []}>
+					<For each={list()}>
 						{({ video: v, company, stage }) => (
 							<div class="board-card">
 								<div style={{ display: "flex", "align-items": "baseline", gap: "6px" }}>

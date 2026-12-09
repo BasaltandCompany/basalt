@@ -1,5 +1,5 @@
 import { Title } from "@solidjs/meta";
-import { createMemo } from "solid-js";
+import { createMemo, latest } from "solid-js";
 import { For, Show } from "solid-js";
 import PortalLayout from "~/components/PortalLayout";
 import {
@@ -28,7 +28,7 @@ export default function PortalHome() {
 	const value = createMemo(() => getClientValueQuery(), { deferStream: true });
 
 	return (
-		<PortalLayout user={user()}>
+		<PortalLayout user={latest(user)}>
 			<Title>Overview — Basalt Client Portal</Title>
 			<h1 class="page-title">Projects</h1>
 			<p class="page-subtitle">All engagements across your companies</p>
