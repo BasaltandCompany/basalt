@@ -15,7 +15,7 @@ import { getCurrentUser } from "~/lib/session";
 // /admin/github/installations.
 
 function page(title: string, body: string, status = 200) {
-	const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} — Basalt Reviewer</title></head><body style="font-family:system-ui;max-width:32rem;margin:4rem auto;padding:0 1rem;line-height:1.5"><h1 style="font-size:1.25rem">🪨 ${title}</h1>${body}<p style="color:#666;font-size:.85rem">Basalt Reviewer · automated code + security reviews</p></body></html>`;
+	const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} — Basalt Reviewer</title></head><body style="font-family:system-ui;max-width:32rem;margin:4rem auto;padding:0 1rem;line-height:1.5"><h1 style="font-size:1.25rem">${title}</h1>${body}<p style="color:#666;font-size:.85rem">Basalt Reviewer · automated code + security reviews</p></body></html>`;
 	return new Response(html, { status, headers: { "Content-Type": "text/html" } });
 }
 

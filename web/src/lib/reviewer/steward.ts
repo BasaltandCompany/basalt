@@ -84,9 +84,9 @@ export function isLoudSkip(decision: string): boolean {
 }
 
 export const SKIP_COPY: Record<string, string> = {
-	skip_fork: "🪨 Basalt steward can't push to fork branches — fork PRs need a human.",
-	skip_attempts: "🪨 Basalt steward is at its daily attempt limit for this PR — needs a human.",
-	skip_same_sha: "🪨 Basalt steward already tried this commit twice without success — needs a human.",
+	skip_fork: "Basalt steward can't push to fork branches — fork PRs need a human.",
+	skip_attempts: "Basalt steward is at its daily attempt limit for this PR — needs a human.",
+	skip_same_sha: "Basalt steward already tried this commit twice without success — needs a human.",
 };
 
 /** Fix agent prompt. Pure — unit-tested and replayable. */
@@ -186,7 +186,7 @@ export async function runFixLane(deps: ReviewerDeps, ctx: FixContext): Promise<v
 			});
 			if (isLoudSkip(decision) && ctx.trigger !== "manual" && (await hasFixStatus(ctx.repo, ctx.prNumber, status))) return; // comment once per PR
 			try {
-				await gh.comment(ctx.repo, ctx.prNumber, SKIP_COPY[decision] ?? "🪨 Basalt steward skipped this PR.", token);
+				await gh.comment(ctx.repo, ctx.prNumber, SKIP_COPY[decision] ?? "Basalt steward skipped this PR.", token);
 			} catch {
 				// ledger row still records the skip
 			}
@@ -229,7 +229,7 @@ export async function runFixLane(deps: ReviewerDeps, ctx: FixContext): Promise<v
 	// CI-triggered fixes stay silent).
 	if (ctx.trigger === "manual") {
 		try {
-			await gh.comment(ctx.repo, ctx.prNumber, "🪨 Starting a fix — the steward will push or report back here.", token);
+			await gh.comment(ctx.repo, ctx.prNumber, "Starting a fix — the steward will push or report back here.", token);
 		} catch {
 			// best effort; failures still surface via the timeout/spawn paths
 		}
@@ -248,7 +248,7 @@ export async function runFixLane(deps: ReviewerDeps, ctx: FixContext): Promise<v
 			void (async () => {
 				try {
 					await recordReview({ ...base, prGithubId: meta.id, commitSha: attemptKey, status: "failed", error: "sandbox timeout", requests: 0 });
-					if (ctx.trigger === "manual") await gh.comment(ctx.repo, ctx.prNumber, "🪨 Basalt steward timed out. Try `/fix` again — if it recurs, the fix may be too heavy for the sandbox.", token);
+					if (ctx.trigger === "manual") await gh.comment(ctx.repo, ctx.prNumber, "Basalt steward timed out. Try `/fix` again — if it recurs, the fix may be too heavy for the sandbox.", token);
 				} catch {
 					// best effort
 				}
@@ -271,7 +271,7 @@ export async function runFixLane(deps: ReviewerDeps, ctx: FixContext): Promise<v
 		dropPending(jobId);
 		try {
 			await recordReview({ ...base, prGithubId: meta.id, commitSha: attemptKey, status: "failed", error: `spawn: ${String(err)}`.slice(0, 500), requests: 0 });
-			if (ctx.trigger === "manual") await gh.comment(ctx.repo, ctx.prNumber, "🪨 Basalt steward failed to start (sandbox spawn error).", token);
+			if (ctx.trigger === "manual") await gh.comment(ctx.repo, ctx.prNumber, "Basalt steward failed to start (sandbox spawn error).", token);
 		} catch {
 			// ledger still records
 		}
@@ -336,24 +336,29 @@ export async function handleFixResult(deps: ReviewerDeps, body: FixResultBody): 
 	try {
 		if (body.status === "pushed" && body.pushedSha) {
 			const files = (body.changedFiles ?? []).join(", ");
-			const comment = `🪨 **Basalt steward pushed a fix** to this PR\n\n${body.summary?.trim() || "Changed the PR so its failing checks pass."}\n\n${files ? `Files: \`${files}\`\n` : ""}Revert with:\n\`\`\`\ngit revert ${body.pushedSha}\n\`\`\`\n\n---\n🪨 Automated fix by **Basalt** — reply \`/fix <what>\` to iterate, \`@basalt stop\` to step back.`;
+			// Deterministic FIRST configured login with a blank-list fallback (the
+			// list order is set so the current login is first). GitHub App bots must
+			// be mentioned WITH the [bot] suffix or the text won't link/notify.
+			const stopLogin = env.botLogin.split(",").map((s) => s.trim()).filter(Boolean)[0] ?? "basalt-company";
+			const stopMention = `@${stopLogin.replace(/\[bot\]$/, "")}[bot]`;
+			const comment = `**Basalt steward pushed a fix** to this PR\n\n${body.summary?.trim() || "Changed the PR so its failing checks pass."}\n\n${files ? `Files: \`${files}\`\n` : ""}Revert with:\n\`\`\`\ngit revert ${body.pushedSha}\n\`\`\`\n\n---\nAutomated fix by **Basalt** — reply \`/fix <what>\` to iterate, \`${stopMention} stop\` to step back.`;
 			await gh.comment(body.repo ?? p.repo, body.prNumber ?? p.prNumber, comment, p.token);
 			const posted = await record("pushed", { commitSha: attemptKey });
 			await linkToPullRequest(posted?.id ?? "", body.repo ?? p.repo, body.prNumber ?? p.prNumber);
 			return { ok: true };
 		}
 		if (body.status === "push_blocked") {
-			await gh.comment(body.repo ?? p.repo, body.prNumber ?? p.prNumber, "🪨 Basalt steward couldn't push the fix — the branch rejected the push (branch protection?). Needs a human.", p.token);
+			await gh.comment(body.repo ?? p.repo, body.prNumber ?? p.prNumber, "Basalt steward couldn't push the fix — the branch rejected the push (branch protection?). Needs a human.", p.token);
 			await record("push_blocked");
 			return { ok: true };
 		}
 		if (body.status === "stopped") {
-			await gh.comment(body.repo ?? p.repo, body.prNumber ?? p.prNumber, "🪨 Basalt steward stepped back before pushing — no changes were made.", p.token);
+			await gh.comment(body.repo ?? p.repo, body.prNumber ?? p.prNumber, "Basalt steward stepped back before pushing — no changes were made.", p.token);
 			await record("stopped");
 			return { ok: true };
 		}
 		if (body.status === "cant_fix") {
-			await gh.comment(body.repo ?? p.repo, body.prNumber ?? p.prNumber, `🪨 Basalt steward couldn't produce a fix — needs a human.${body.summary ? `\n\n${body.summary.trim()}` : ""}`, p.token);
+			await gh.comment(body.repo ?? p.repo, body.prNumber ?? p.prNumber, `Basalt steward couldn't produce a fix — needs a human.${body.summary ? `\n\n${body.summary.trim()}` : ""}`, p.token);
 			await record("cant_fix");
 			return { ok: true };
 		}

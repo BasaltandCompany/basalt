@@ -1218,6 +1218,16 @@ export const securityFindings = pgTable(
 	],
 );
 
+// ── Webhook claims (shared dedupe for double-delivered GitHub events) ──
+// The app's own hook AND the org-level webhook both deliver every event to
+// /api/reviewer/webhook. An in-process Map can't hold the claim across Fly
+// instances or a rolling deploy, so the claim lives here: short-TTL row,
+// claimed via INSERT ... ON CONFLICT DO NOTHING (empty return = duplicate).
+export const webhookClaims = pgTable("webhook_claims", {
+	key: text("key").primaryKey(),
+	claimedAt: timestamp("claimed_at").notNull().defaultNow(),
+});
+
 // ── Reviewer findings (OpenSec-style audit lane, first-class) ─────
 // One row per deduped audit finding per repo. The audit lane proves
 // HIGH/CRITICAL findings with PoCs run against a local sandbox bring-up;

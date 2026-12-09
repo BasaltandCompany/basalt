@@ -13,7 +13,11 @@ import type { ReviewerEnv } from "./env";
 export const ASK_SYSTEM = `You are the Basalt PR reviewer assistant. A pull request, the conversation so far, the latest automated review, and a new question follow. Answer the question directly and concretely, grounded in that material. If the answer is not in the material, say so plainly and suggest what would settle it (test, log, file). Keep it under 200 words, plain markdown, no emojis.`;
 
 export function isBotMention(body: string, botLogin: string): boolean {
-	return new RegExp(`@${botLogin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "i").test(body) || body.startsWith("/ask");
+	// botLogin accepts a comma-separated list so app renames are zero-touch
+	// (e.g. "basalt-company, basalt-company-pr-reviewer").
+	const logins = botLogin.split(",").map((s) => s.trim()).filter(Boolean);
+	const mentions = (login: string) => new RegExp(`@${login.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "i").test(body);
+	return logins.some(mentions) || body.startsWith("/ask");
 }
 
 export function askUserPrompt(
@@ -104,7 +108,14 @@ export async function runAskLane(deps: ReviewerDeps, payload: IssueCommentEvent)
 		const prNumber = payload.issue.number;
 		const asker = payload.comment.user?.login ?? "unknown";
 		const question = payload.comment.body
-			.replace(new RegExp(`@${deps.env.botLogin}`, "gi"), "")
+			// Longest-first + boundary so a prefix login can't leave residue like "-pr-reviewer".
+			.replace(
+				new RegExp(
+					`@(${deps.env.botLogin.split(",").map((s) => s.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).filter(Boolean).sort((a, b) => b.length - a.length).join("|")})(?![\\w-])(\\[bot\\])?`,
+					"gi",
+				),
+				"",
+			)
 			.replace(/^\/ask\b/, "")
 			.trim();
 
