@@ -67,10 +67,12 @@ jobs:
             exit 1
           fi
           pending=""
+          last_attempt_ok=0 # the post-loop gate trusts the FLAG, not the output
           for i in $(seq 1 10); do
             # transient CLI flake (connection error, truncated response) rides
             # the same retry loop as the auto-apply race — only fail after the
             # loop is exhausted, and keep failing LOUDLY when it is
+            last_attempt_ok=0
             if ! out=$(supabase migration list --output-format json </dev/null); then
               # clear pending from earlier attempts: the post-loop checks must
               # attribute this red to the broken CLI, not a stale pending list
@@ -87,6 +89,7 @@ jobs:
             # nothing downstream — a false green on an unverifiable state.
             # The gate is: valid JSON AND a non-empty .migrations array.
             if ! echo "$out" | jq -e '.migrations | type == "array" and length > 0' >/dev/null 2>&1; then
+              last_attempt_ok=0
               pending=""
               if [ "$i" -lt 10 ]; then
                 echo "migration list returned no usable migrations JSON (attempt $i/10) — response unparseable; retrying in case it was transient"
@@ -95,6 +98,9 @@ jobs:
               fi
               break # exhausted: fall through to the loud post-loop failure
             fi
+            # a nonzero CLI exit that still printed JSON-looking stdout is NOT
+            # a verified state — the flag, not the output, is the truth
+            last_attempt_ok=1
             pending=""
             for v in $(echo "$out" | jq -r '.migrations[] | select(.local != "" and .remote == "") | .local'); do
               if echo "$main_tree" | grep -q "/${v}_"; then
@@ -105,12 +111,12 @@ jobs:
             echo "main migrations still pending remotely (attempt $i/10):$pending — waiting for Supabase auto-apply"
             sleep 30
           done
-          # attribution first: the LAST attempt's output validity decides the
-          # message. A CLI that died after returning a pending list must NOT
-          # report "auto-apply broken" — the latest state is unverifiable, so
-          # "cannot verify drift" is the true claim.
-          if ! echo "$out" | jq -e '.migrations | type == "array" and length > 0' >/dev/null 2>&1; then
-            echo "::error::migration list's last attempt gave no usable migrations JSON after 10 attempts — cannot verify drift"
+          # attribution first: the LAST attempt's own exit status decides the
+          # message. Re-deriving "the CLI worked" from $out's JSON validity
+          # false-greens when the CLI exits nonzero but printed valid JSON —
+          # a nonzero exit with plausible output is an unverifiable state.
+          if [ "$last_attempt_ok" != 1 ]; then
+            echo "::error::migration list's last attempt did not succeed after 10 attempts — cannot verify drift"
             printf '%s\n' "$out"
             exit 1
           fi
