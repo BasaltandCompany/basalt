@@ -5,10 +5,12 @@
 import { getAuthedClient } from "./session";
 
 /** Admin allowlist — explicit, never "not a portal member" (any Supabase
- *  account absent from clientMembers would otherwise pass). ADMIN_EMAILS
- *  (prod, comma-separated) or DEV_ADMIN_EMAIL (local dev seeding). */
+ *  account absent from clientMembers would otherwise pass). ADMIN_EMAILS is
+ *  the authority in every environment; DEV_ADMIN_EMAIL is a local-dev
+ *  convenience only (production must configure ADMIN_EMAILS, else deny). */
 export function adminAllowlist(): string[] {
-	const raw = process.env.ADMIN_EMAILS ?? process.env.DEV_ADMIN_EMAIL ?? "";
+	const devFallback = process.env.NODE_ENV === "production" ? "" : (process.env.DEV_ADMIN_EMAIL ?? "");
+	const raw = process.env.ADMIN_EMAILS ?? devFallback;
 	return raw
 		.split(",")
 		.map((s) => s.trim().toLowerCase())
