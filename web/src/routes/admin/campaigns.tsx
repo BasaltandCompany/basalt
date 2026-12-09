@@ -528,7 +528,9 @@ export default function AdminCampaigns() {
 			// unedited fields fall back to the current row — same fallback the
 			// old action had, so a name-only or description-only edit can't
 			// blank its sibling field
-			const src = poolRow<{ name: string; description: string | null }>("campaign", id);
+			// pool first, query fallback — the pool may not be seeded yet on an
+			// offline-first click
+			const src = poolRow<{ name: string; description: string | null }>("campaign", id) ?? campaigns()?.find((c) => c.id === id);
 			const name = (m.name ?? src?.name ?? "").trim();
 			if (!name) return setSave(key, "name required — not saved");
 			const description = (m.description ?? src?.description ?? "").trim() || null;

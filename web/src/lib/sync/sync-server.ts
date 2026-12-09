@@ -97,9 +97,12 @@ export function validateTx(input: unknown): string | null {
 	if (tx.op === "create") {
 		// The create row is attacker-supplied input like anything else — field
 		// set is whitelisted (id + whitelist), then the same value checks run.
-		const row = tx.row as Record<string, unknown>;
-		if (typeof row !== "object" || row === null) return "create requires row"; // (already checked above; keeps narrowing happy)
-		for (const k of Object.keys(row)) {
+		// Identity must line up too: row.id is required and must equal rowId,
+			// or the pool's optimistic row and the inserted row diverge.
+			const row = tx.row as Record<string, unknown>;
+			if (typeof row !== "object" || row === null || typeof row.id !== "string" || !UUID_RE.test(row.id)) return "create requires a uuid row.id";
+			if (row.id !== tx.rowId) return "row.id must equal rowId";
+			for (const k of Object.keys(row)) {
 			if (k !== "id" && !def.whitelist.includes(k)) return `field ${k} not creatable on ${tx.kind}`;
 		}
 		const synth = Object.fromEntries(Object.keys(row).filter((k) => k !== "id").map((k) => [k, { from: null, to: row[k] }]));
@@ -350,6 +353,7 @@ export async function applyTxs(
 				// reach the insert, even for a caller that skipped validation
 				const wl = SYNC_KINDS[tx.kind].whitelist ?? [];
 				const safeRow = Object.fromEntries(Object.entries(tx.row ?? {}).filter(([k]) => k === "id" || wl.includes(k)));
+				safeRow.id = tx.rowId; // insert under the tx's identity, always
 				await txdb.insert(table).values(reviveDateFields(table, safeRow)).onConflictDoNothing({ target: table.id });
 			} else {
 				await txdb.delete(table).where(eq(table.id, tx.rowId));

@@ -160,7 +160,11 @@ describe("validateTx", () => {
 
 	test("create requires a row id; create fields are whitelisted; secrets never creatable", () => {
 		expect(validateTx({ ...ok, op: "create" })).toMatch(/row/);
-		expect(validateTx({ ...ok, op: "create", row: { id: "0f0e0d0c-0b0a-4948-8476-21143210fedc" } })).toBeNull();
+		const uuid = "0f0e0d0c-0b0a-4948-8476-21143210fedc";
+		expect(validateTx({ ...ok, op: "create", row: { id: uuid } })).toBeNull();
+		// identity must line up: row.id required, uuid, and equal to rowId
+		expect(validateTx({ ...ok, op: "create", row: { id: "not-a-uuid" } })).toMatch(/uuid row.id/);
+		expect(validateTx({ ...ok, op: "create", row: { id: "0f0e0d0c-0b0a-4948-8476-21143210fedd" } })).toMatch(/must equal rowId/);
 		expect(validateTx({ ...ok, op: "delete", changes: undefined })).toBeNull();
 		// credential material can never ride a create — whitelist enforcement
 		expect(validateTx({ ...ok, op: "create", row: { id: "0f0e0d0c-0b0a-4948-8476-21143210fedc", keyHash: "forged", keyPrefix: "mc_x" } })).toMatch(/not creatable/);
