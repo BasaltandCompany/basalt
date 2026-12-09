@@ -158,10 +158,19 @@ describe("validateTx", () => {
 		expect(validateTx({ ...proof, changes: { evidence: { from: "", to: {} } } })).toMatch(/text/);
 	});
 
-	test("create requires a row id; delete needs nothing more", () => {
-		expect(validateTx({ ...ok, op: "create" })).toMatch(/row.id/);
+	test("create requires a row id; create fields are whitelisted; secrets never creatable", () => {
+		expect(validateTx({ ...ok, op: "create" })).toMatch(/row/);
 		expect(validateTx({ ...ok, op: "create", row: { id: "0f0e0d0c-0b0a-4948-8476-21143210fedc" } })).toBeNull();
 		expect(validateTx({ ...ok, op: "delete", changes: undefined })).toBeNull();
+		// credential material can never ride a create — whitelist enforcement
+		expect(validateTx({ ...ok, op: "create", row: { id: "0f0e0d0c-0b0a-4948-8476-21143210fedc", keyHash: "forged", keyPrefix: "mc_x" } })).toMatch(/not creatable/);
+		expect(validateTx({ ...ok, op: "create", row: { id: "0f0e0d0c-0b0a-4948-8476-21143210fedc", passwordHash: "x" } })).toMatch(/not creatable/);
+		// legit create fields pass (owner-link FKs included)
+		expect(
+			validateTx({ ...ok, kind: "campaign-company", op: "create", row: { id: "0f0e0d0c-0b0a-4948-8476-21143210fedc", campaignId: "0f0e0d0c-0b0a-4948-8476-21143210fedd", companyName: "Acme", sequenceStep: 1 } }),
+		).toBeNull();
+		// revocation is irreversible
+		expect(validateTx({ ...ok, kind: "api-key", changes: { revokedAt: { from: "2026-12-01", to: null } } })).toMatch(/irreversible/);
 	});
 
 	test("sequence fields validate on prospect", () => {
