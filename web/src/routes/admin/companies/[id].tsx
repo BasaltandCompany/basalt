@@ -274,10 +274,16 @@ export default function CompanyDetail() {
 																	e.preventDefault();
 																const fd = new FormData(e.target as HTMLFormElement);
 																const cut = String(fd.get("cutover_date") || "");
+																// all form fields ride the patch (name/cost/notes are hidden
+																// passthroughs) — exact parity with the old update action;
+																// diffChanges drops the unchanged ones
 																await transact({
 																	kind: "tool",
 																	rowId: t.id,
 																	patch: {
+																		name: String(fd.get("name") || t.name),
+																		monthlyCost: Number(fd.get("monthly_cost")) || 0,
+																		notes: String(fd.get("notes") || "") || null,
 																		cutoverDate: cut ? new Date(`${cut}T12:00:00Z`).toISOString() : null,
 																		clientVisible: fd.get("client_visible") !== null,
 																	},

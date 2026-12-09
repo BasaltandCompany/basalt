@@ -525,12 +525,17 @@ export default function AdminCampaigns() {
 		saveTimers[key] = setTimeout(async () => {
 			const m = metaEdits()[id];
 			if (!m) return;
-			const name = (m.name ?? "").trim();
+			// unedited fields fall back to the current row — same fallback the
+			// old action had, so a name-only or description-only edit can't
+			// blank its sibling field
+			const src = poolRow<{ name: string; description: string | null }>("campaign", id);
+			const name = (m.name ?? src?.name ?? "").trim();
 			if (!name) return setSave(key, "name required — not saved");
+			const description = (m.description ?? src?.description ?? "").trim() || null;
 			await transact({
 				kind: "campaign",
 				rowId: id,
-				patch: { name, description: (m.description ?? "").trim() || null },
+				patch: { name, description },
 				label: "Campaign edit",
 			});
 			setSave(key, savedAt());
