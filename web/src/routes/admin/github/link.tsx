@@ -1,6 +1,6 @@
 import { Title } from "@solidjs/meta";
 import { useSearchParams, useAction } from "@solidjs/router";
-import { createMemo } from "solid-js";
+import { createMemo, latest } from "solid-js";
 import { Show, Loading } from "solid-js";
 import Layout from "~/components/Layout";
 import { getUserQuery } from "~/lib/queries";
@@ -55,7 +55,7 @@ export default function GithubLink() {
 	};
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Link GitHub account — Basalt</Title>
 			<Card style={{ width: "100%", "max-width": "480px", padding: "32px" }}>
 				<h1 class="page-title" style={{ "font-size": "20px" }}>Link GitHub account</h1>

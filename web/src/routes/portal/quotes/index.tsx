@@ -1,5 +1,5 @@
 import { Title } from "@solidjs/meta";
-import { createMemo } from "solid-js";
+import { createMemo, latest } from "solid-js";
 import { For, Show } from "solid-js";
 import PortalLayout from "~/components/PortalLayout";
 import { getClientQuotesQuery, getClientUserQuery } from "~/lib/client-queries";
@@ -17,7 +17,7 @@ export default function PortalQuotes() {
 	const quotes = createMemo(() => getClientQuotesQuery(), { deferStream: true });
 
 	return (
-		<PortalLayout user={user()}>
+		<PortalLayout user={latest(user)}>
 			<Title>Quotes — Basalt Client Portal</Title>
 			<h1 class="page-title">Quotes</h1>
 			<p class="page-subtitle">Proposals and agreements — sent quotes can be signed to accept</p>

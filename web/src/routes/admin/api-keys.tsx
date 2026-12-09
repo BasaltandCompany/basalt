@@ -1,16 +1,15 @@
 import { Title } from "@solidjs/meta";
-import { createMemo } from "solid-js";
-import { useAction } from "@solidjs/router";
-import { For, Show, Loading, createSignal } from "solid-js";
+import { createEffect, For, Show, Loading, createMemo, createSignal, latest } from "solid-js";
+import { revalidate, useAction } from "@solidjs/router";
 import CreateDialog, { type CreateResult } from "~/components/CreateDialog";
 import Layout from "~/components/Layout";
 import ConfirmButton from "~/components/ConfirmButton";
 import { getUserQuery } from "~/lib/queries";
-import {
-	getAdminApiKeysQuery,
-	createAdminApiKeyAction,
-	revokeAdminApiKeyAction,
-} from "~/lib/admin-queries";
+import { getAdminApiKeysQuery, createAdminApiKeyAction } from "~/lib/admin-queries";
+import { ingestKind } from "~/lib/sync/sync-client";
+import { transact } from "~/lib/sync/transactions";
+import { poolRows, poolSeeded } from "~/lib/sync/pool";
+import type { PoolRow } from "~/lib/sync/merge";
 import { Button, Card } from "@basaltac/ui";
 
 /** Memberless API keys — server-to-server auth (e.g. the Anarlog publisher).
@@ -19,16 +18,26 @@ export default function AdminApiKeys() {
 	const user = createMemo(() => getUserQuery(), { deferStream: true });
 	const keys = createMemo(() => getAdminApiKeysQuery(), { deferStream: true });
 	const createKey = useAction(createAdminApiKeyAction);
-	const revokeKey = useAction(revokeAdminApiKeyAction);
+	// Pool-first key list; create stays the action (key generation is a crypto
+	createEffect(
+		() => keys(),
+		(data) => {
+			if (!data) return;
+			ingestKind("api-key", data as unknown as PoolRow[], {
+				reconcile: true,
+				refetch: () => void revalidate(getAdminApiKeysQuery.key),
+			});
+		},
+	);
+	const list = () => (poolSeeded("api-key") ? poolRows<NonNullable<ReturnType<typeof keys>>[number]>("api-key") : keys() ?? []);
 
+	// Revoke is a tx: instant badge swap, the server stamps revokedAt in one DB tx.
 	async function handleRevoke(id: string) {
-		const fd = new FormData();
-		fd.set("id", id);
-		return revokeKey(fd);
+		await transact({ kind: "api-key", rowId: id, patch: { revokedAt: new Date().toISOString() }, label: "API key revoked" });
+		return {};
 	}
-
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>API Keys — Basalt</Title>
 			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", "gap": "16px", "margin-bottom": "32px" }}>
 				<div>
@@ -55,11 +64,11 @@ export default function AdminApiKeys() {
 
 			<Loading fallback={<p class="muted">Loading…</p>}>
 				<Show
-					when={keys()?.length}
+					when={list().length > 0}
 					fallback={<p class="muted">No admin API keys yet.</p>}
 				>
 					<div style={{ display: "flex", "flex-direction": "column", gap: "8px" }}>
-						<For each={keys()}>
+						<For each={list()}>
 							{(k) => (
 								<Card style={{ padding: "14px 20px", display: "flex", "align-items": "center", gap: "12px" }}>
 									<div style={{ flex: "1" }}>

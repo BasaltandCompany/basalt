@@ -1,7 +1,6 @@
 import { Title } from "@solidjs/meta";
-import { createMemo } from "solid-js";
-import { useAction } from "@solidjs/router";
-import { For, Show, Loading, createSignal } from "solid-js";
+import { revalidate, useAction } from "@solidjs/router";
+import { createEffect, For, Show, Loading, createMemo, createSignal, latest } from "solid-js";
 import CreateDialog from "~/components/CreateDialog";
 import Layout from "~/components/Layout";
 import {
@@ -14,6 +13,10 @@ import {
 	getSignedInEmailsQuery,
 } from "~/lib/admin-queries";
 import { getUserQuery } from "~/lib/queries";
+import { ingestKind } from "~/lib/sync/sync-client";
+import { transact } from "~/lib/sync/transactions";
+import { poolRows, poolSeeded } from "~/lib/sync/pool";
+import type { PoolRow } from "~/lib/sync/merge";
 import { Button, Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@basaltac/ui";
 
 export default function Companies() {
@@ -21,6 +24,22 @@ export default function Companies() {
 	const companies = createMemo(() => getCompaniesQuery(), {
 		deferStream: true,
 	});
+	// Pool-first company list; members/invites stay actions (email workflows).
+	createEffect(
+		() => companies(),
+		(data) => {
+			if (!data) return;
+			ingestKind("company", data as unknown as PoolRow[], {
+				reconcile: true,
+				refetch: () => void revalidate(getCompaniesQuery.key),
+			});
+		},
+	);
+	const list = createMemo(() =>
+		poolSeeded("company")
+			? poolRows<{ id: string; name: string; createdAt: string | Date }>("company").slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+			: companies(),
+	);
 	const members = createMemo(() => getMembersQuery(), { deferStream: true });
 	const signedInEmails = createMemo(() => getSignedInEmailsQuery(), {
 		deferStream: true,
@@ -28,7 +47,6 @@ export default function Companies() {
 	// Resend only while the invite is pending (member never signed in).
 	const invitePending = (email: string) =>
 		!(signedInEmails() ?? []).includes(email);
-	const createCompany = useAction(createCompanyAction);
 	const resendInvite = useAction(resendInviteAction);
 	const toggleActive = useAction(toggleMemberActiveAction);
 	const linkMember = useAction(linkMemberAction);
@@ -58,7 +76,7 @@ export default function Companies() {
 	}
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Companies — Basalt</Title>
 			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", "margin-bottom": "32px" }}>
 				<div>
@@ -71,7 +89,13 @@ export default function Companies() {
 					label="New Company"
 					title="Create Company"
 					successMessage="Company created."
-					onSubmit={(fd) => createCompany(fd) as Promise<{ error?: string } | undefined>}
+					onSubmit={async (fd) => {
+						const name = String(fd.get("name") || "").trim();
+						if (!name) return { error: "Company name is required." };
+						const id = crypto.randomUUID();
+						await transact({ kind: "company", rowId: id, op: "create", label: "Create company", row: { id, name } });
+						return { success: `Company "${name}" created.` };
+					}}
 				>
 					<div class="form-group">
 						<label for="name">Company Name</label>
@@ -81,7 +105,7 @@ export default function Companies() {
 			</div>
 
 			<Loading fallback={<p class="muted">Loading…</p>}>
-				<Show when={companies()} fallback={<p class="muted">Loading…</p>}>
+				<Show when={list()} fallback={<p class="muted">Loading…</p>}>
 					{(list) => (
 						<Show when={list().length > 0} fallback={
 							<Card class="empty">No companies yet. Create one above.</Card>

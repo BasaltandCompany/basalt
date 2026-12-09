@@ -1,6 +1,6 @@
 import { Title } from "@solidjs/meta";
 import { revalidate, useAction, useNavigate, useSearchParams } from "@solidjs/router";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show, latest } from "solid-js";
 import { Button, Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@basaltac/ui";
 import Layout from "~/components/Layout";
 import { getUserQuery } from "~/lib/queries";
@@ -45,7 +45,7 @@ export default function ProofQueue() {
 		} catch { setError("Could not create proof. Please try again."); }
 		finally { setBusy(""); }
 	}
-	return <Layout user={user()}>
+	return <Layout user={latest(user)}>
 		<Title>Client proof — Basalt</Title>
 		<h1 class="page-title">Client proof</h1>
 		<p class="page-subtitle">Capture the before. Measure the after. Let the client decide what can be shared.</p>

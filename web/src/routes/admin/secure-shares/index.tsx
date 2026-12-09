@@ -1,10 +1,14 @@
 import { Title } from "@solidjs/meta";
-import { createMemo, For, Show, createSignal, onSettled } from "solid-js";
+import { createMemo, For, Show, createSignal, onSettled, latest } from "solid-js";
 
 import ConfirmButton from "~/components/ConfirmButton";
 import CreateDialog from "~/components/CreateDialog";
 import Layout from "~/components/Layout";
 import { getUserQuery } from "~/lib/queries";
+import { ingestKind } from "~/lib/sync/sync-client";
+import { transact } from "~/lib/sync/transactions";
+import { poolRows, poolSeeded } from "~/lib/sync/pool";
+import type { PoolRow } from "~/lib/sync/merge";
 import { Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@basaltac/ui";
 import SelectField from "~/components/select-field";
 
@@ -34,6 +38,13 @@ export default function AdminSecureShares() {
 	const user = createMemo(() => getUserQuery(), { deferStream: true });
 	const [shares, setShares] = createSignal<Share[]>([]);
 	const [projectOptions, setProjectOptions] = createSignal<ProjectOption[]>([]);
+	// Pool-first: settled rows render instantly; the 3s poll keeps itemCount/
+	// lastUploadAt live for fresh guest uploads.
+	const shareList = createMemo(() =>
+		poolSeeded("secure-share")
+			? (poolRows<Share>("secure-share").slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)) as Share[])
+			: shares(),
+	);
 
 	async function refresh() {
 		const r = await fetch("/api/secure-shares");
@@ -41,6 +52,12 @@ export default function AdminSecureShares() {
 			const body = (await r.json()) as { shares: Share[]; projects: ProjectOption[] };
 			setShares(body.shares);
 			setProjectOptions(body.projects);
+			// Pool-first list: open/close toggles are txs; fresh guest uploads arrive
+			// via the 3s poll. Create stays a fetch (DEK wrapping is a crypto workflow).
+			ingestKind("secure-share", body.shares as unknown as PoolRow[], {
+				reconcile: true,
+				refetch: () => void refresh(),
+			});
 		}
 	}
 	onSettled(() => void refresh());
@@ -63,19 +80,12 @@ export default function AdminSecureShares() {
 	}
 
 	async function setStatus(s: Share, status: "open" | "closed") {
-		const r = await fetch(`/api/secure-shares/${s.id}`, {
-			method: "PATCH",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ status }),
-		});
-		if (!r.ok) return { error: ((await r.json()) as { error?: string }).error ?? "Update failed" };
-		await refresh();
+		await transact({ kind: "secure-share", rowId: s.id, patch: { status }, label: status === "open" ? "Share reopened" : "Share closed" });
 	}
 
-	async function remove(s: Share) {
-		const r = await fetch(`/api/secure-shares/${s.id}`, { method: "DELETE" });
-		if (!r.ok) return { error: ((await r.json()) as { error?: string }).error ?? "Delete failed" };
-		await refresh();
+	async function remove(s: Share): Promise<{ error?: string }> {
+		await transact({ kind: "secure-share", rowId: s.id, op: "delete", label: "Share deleted" });
+		return {};
 	}
 
 	const [copied, setCopied] = createSignal("");
@@ -86,7 +96,7 @@ export default function AdminSecureShares() {
 	}
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Secure shares — Basalt</Title>
 			<h1 class="page-title" style={{ display: "flex", "justify-content": "space-between", "align-items": "center", gap: "16px", "margin-bottom": "4px" }}>
 				Secure Shares
@@ -158,7 +168,7 @@ export default function AdminSecureShares() {
 					</TableRow>
 				</TableHeader>
 				<TableBody>
-					<For each={shares()}>
+					<For each={shareList()}>
 						{(s) => (
 							<TableRow>
 								<TableCell>
@@ -208,7 +218,7 @@ export default function AdminSecureShares() {
 					</For>
 				</TableBody>
 			</Table>
-			<Show when={shares().length === 0}>
+			<Show when={shareList().length === 0}>
 				<p class="muted" style={{ "margin-top": "16px" }}>
 					No secure shares yet — create a link and send it to a client.
 				</p>

@@ -1,9 +1,10 @@
 import { Title } from "@solidjs/meta";
 import { useAction } from "@solidjs/router";
 import { Button, Card } from "@basaltac/ui";
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createMemo, createSignal, latest } from "solid-js";
 import Layout from "~/components/Layout";
-import { assignAgentRunAction, dismissAgentRunAction, getAgentRunsQuery } from "~/lib/agent-run-queries";
+import { assignAgentRunAction, getAgentRunsQuery } from "~/lib/agent-run-queries";
+import { transact } from "~/lib/sync/transactions";
 import { getUserQuery } from "~/lib/queries";
 
 const fmtTokens = (n: number) => n.toLocaleString("en-US");
@@ -13,7 +14,6 @@ export default function AgentRunsPage() {
 	const user = createMemo(() => getUserQuery(), { deferStream: true });
 	const data = createMemo(() => getAgentRunsQuery(), { deferStream: true });
 	const assign = useAction(assignAgentRunAction);
-	const dismiss = useAction(dismissAgentRunAction);
 	const [notice, setNotice] = createSignal("");
 
 	async function submitAssign(e: Event, id: string) {
@@ -24,14 +24,14 @@ export default function AgentRunsPage() {
 		setNotice(res?.error ?? res?.success ?? "");
 	}
 
+	// Dismiss is a tx (status-only write). Assign stays the action — it writes
+	// an entity_links attribution row + validates the target, workflow logic.
 	async function markIrrelevant(id: string) {
-		const fd = new FormData();
-		fd.set("id", id);
-		const res = await dismiss(fd);
-		setNotice(res?.success ?? "");
+		const res = await transact({ kind: "agent-run", rowId: id, patch: { status: "dismissed" }, label: "Run dismissed" });
+		setNotice(res === "synced" ? "Marked not relevant." : "");
 	}
 
-	return <Layout user={user()}>
+	return <Layout user={latest(user)}>
 		<Title>Agent work — Basalt</Title>
 		<h1 class="page-title">Agent work</h1>
 		<p class="page-subtitle">One Pi task at a time. Link a run to a deliverable to count its tokens, model cost and agent runtime there.</p>

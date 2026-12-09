@@ -1,10 +1,11 @@
 import { Title } from "@solidjs/meta";
-import { createMemo, createSignal } from "solid-js";
+import { createMemo, createSignal, latest } from "solid-js";
 import { useAction } from "@solidjs/router";
 import { For, Show, Loading } from "solid-js";
 import Layout from "~/components/Layout";
 import { getUserQuery } from "~/lib/queries";
-import { getReviewerFindingsQuery, updateReviewerFindingStatusAction, createFixRequestAction } from "~/lib/admin-queries";
+import { getReviewerFindingsQuery, createFixRequestAction } from "~/lib/admin-queries";
+import { transact } from "~/lib/sync/transactions";
 import { Button, Card } from "@basaltac/ui";
 
 /** Audit-lane findings — every OpenSec-style finding the PR audits proved or
@@ -13,7 +14,6 @@ import { Button, Card } from "@basaltac/ui";
 export default function AdminReviewerFindings() {
 	const user = createMemo(() => getUserQuery(), { deferStream: true });
 	const data = createMemo(() => getReviewerFindingsQuery(), { deferStream: true });
-	const setStatus = useAction(updateReviewerFindingStatusAction);
 	const fix = useAction(createFixRequestAction);
 	// status filter — "all" or a lifecycle status
 	const [filter, setFilter] = createSignal("all");
@@ -23,12 +23,10 @@ export default function AdminReviewerFindings() {
 		return filter() === "all" ? rows : rows.filter((r) => r.finding.status === filter());
 	});
 
-	async function submitStatus(findingId: string, status: string) {
-		const fd = new FormData();
-		fd.set("finding_id", findingId);
-		fd.set("status", status);
-		return setStatus(fd);
-	}
+	// resolve/reject is a tx; the fix PR stays an action (sandbox spawn).
+			async function submitStatus(findingId: string, status: string) {
+				await transact({ kind: "pr-finding", rowId: findingId, patch: { status }, label: `Finding ${status}` });
+			}
 
 	async function submitFix(reviewerFindingId: string) {
 		const fd = new FormData();
@@ -39,7 +37,7 @@ export default function AdminReviewerFindings() {
 	const STATUSES = ["all", "open", "proven", "fix_suggested", "fixing", "resolved", "rejected"];
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Audit findings — Basalt</Title>
 			<div style={{ "margin-bottom": "32px" }}>
 				<h1 class="page-title">Audit findings</h1>

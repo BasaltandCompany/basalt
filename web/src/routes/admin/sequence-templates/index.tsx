@@ -1,5 +1,5 @@
 import { Title } from "@solidjs/meta";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show, latest } from "solid-js";
 
 import Layout from "~/components/Layout";
 import { getUserQuery } from "~/lib/queries";
@@ -139,7 +139,7 @@ export default function SequenceTemplates() {
 	const templates = createMemo(() => getSequenceTemplatesQuery(), { deferStream: true });
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Sequence scripts — Basalt</Title>
 			<div style={{ "margin-bottom": "16px" }}>
 				<h1 class="page-title">Sequence Scripts</h1>

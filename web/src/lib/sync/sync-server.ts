@@ -11,7 +11,7 @@ import { eq, inArray } from "drizzle-orm";
 import { getTableName, getTableColumns } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { db } from "~/db";
-import { emailOutbox, emailThreads, ISSUE_STATUSES, issues, OUTREACH_STAGES, outreachProspects, projectStatus, projects, projectProofs, sequenceTemplates } from "~/db/schema";
+import { campaignCompanies, campaigns, clientMemberEmails, clientMembers, companies, docs, emailOutbox, emailThreads, funnelRuns, ISSUE_STATUSES, issues, OUTREACH_STAGES, outreachProspects, projectStatus, projects, projectProofs, quoteItems, quotes, REVIEWER_FINDING_STATUSES, SECURITY_FINDING_STATUSES, secureShares, apiKeys, agentRuns, timeEntries, securityFindings, reviewerFindings, users, savedSearches, sequenceTemplates, tools, videos } from "~/db/schema";
 import { PROOF_FIELDS, proofFieldError } from "~/lib/proof";
 import { logIssueEvents } from "~/lib/issue-events";
 
@@ -42,12 +42,44 @@ export const SYNC_KINDS: Record<string, { table: PgTable; whitelist: readonly st
 		table: issues,
 		whitelist: ["status", "priority", "assignee", "title", "description", "projectId"],
 	},
+	"funnel-run": { table: funnelRuns, whitelist: ["source", "status", "note", "closedAt"] },
+	campaign: { table: campaigns, whitelist: ["name", "description", "templates"] },
+	"campaign-company": { table: campaignCompanies, whitelist: ["companyName", "contactEmail", "sequenceStep", "nextSendAt", "nextEmailNote"] },
+	// title/description/url/prospectId only — watch telemetry (status, counts,
+	// timestamps) is beacon-written server-side and rides the read feed, never
+	// the tx API
+	video: { table: videos, whitelist: ["title", "description", "url", "prospectId"] },
+	"person": { table: clientMembers, whitelist: ["name", "email", "isActive"] },
+	"person-email": { table: clientMemberEmails, whitelist: ["memberId", "email"] },
+	// Wave 2 rule: the Lexical/Loro editor + publish/schedule flows keep their own
+	// write paths — txs cover row-level fields only (title/status/genre/comment).
+	company: { table: companies, whitelist: ["name", "aliases"] },
+	tool: { table: tools, whitelist: ["name", "monthlyCost", "cutoverDate", "notes", "clientVisible"] },
+	doc: { table: docs, whitelist: ["title", "status", "genre", "firstComment"] },
+	// Wave 3 (money): line items + quote metadata as txs — totals recompute
+	// optimistically client-side, authoritatively server-side. Status moves
+	// (send/accept/sign) stay actions: they snapshot versions and email.
+	quote: { table: quotes, whitelist: ["title", "validDays", "quotedCapHours", "startDate", "endDate"] },
+	"quote-item": { table: quoteItems, whitelist: ["quoteId", "sortOrder", "group", "name", "detail", "hours", "unitRate"] },
+	"secure-share": { table: secureShares, whitelist: ["title", "note", "status", "expiresAt"] },
+	// keyHash/keyPrefix are auth secrets — never writable over the tx API.
+	"api-key": { table: apiKeys, whitelist: ["label", "revokedAt", "memberId"] },
+	"agent-run": { table: agentRuns, whitelist: ["assignee", "status"] },
+	"time-entry": { table: timeEntries, whitelist: ["projectId", "deliverableId", "quoteItemId", "entryDate", "hours", "description", "billable"] },
+	"security-finding": { table: securityFindings, whitelist: ["status", "resolvedAt"] },
+	"pr-finding": { table: reviewerFindings, whitelist: ["status"] },
+	"user": { table: users, whitelist: ["name", "kind", "active"] },
+	"saved-search": { table: savedSearches, whitelist: ["name", "filters", "enabled", "intervalDays", "maxPages"] },
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STAGE_SET: Set<string> = new Set(OUTREACH_STAGES);
 const PROJECT_STATUS_SET: Set<string> = new Set(projectStatus.enumValues);
+const SECURITY_STATUSES: Set<string> = new Set(SECURITY_FINDING_STATUSES);
+const REVIEWER_STATUSES: Set<string> = new Set(REVIEWER_FINDING_STATUSES);
+const DOC_STATUS_SET: Set<string> = new Set(["draft", "final", "scheduled", "publishing", "published", "failed"]);
 const ISSUE_STATUS_SET: Set<string> = new Set(ISSUE_STATUSES);
+const FUNNEL_RUN_STATUS_SET: Set<string> = new Set(["open", "closed"]);
 
 /** Pure trust-boundary check for one wire tx — error string or null. No DB. */
 export function validateTx(input: unknown): string | null {
@@ -98,6 +130,159 @@ export function validateTx(input: unknown): string | null {
 			if (priority !== undefined && (typeof priority !== "number" || !Number.isInteger(priority) || priority < 0 || priority > 4))
 				return `priority must be 0-4: ${String(priority)}`;
 		}
+		if (tx.kind === "funnel-run") {
+			const status = tx.changes.status?.to;
+			if (status !== undefined && (typeof status !== "string" || !FUNNEL_RUN_STATUS_SET.has(status))) return `unknown status: ${String(status)}`;
+			for (const f of ["note", "source"] as const) {
+				const v = tx.changes[f]?.to;
+				if (v !== undefined && v !== null && typeof v !== "string") return `${f} must be a string`;
+			}
+		}
+		if (tx.kind === "campaign") {
+			const tpl = tx.changes.templates?.to;
+			if (tpl !== undefined) {
+				if (!Array.isArray(tpl)) return "templates must be an array of touches";
+				for (const t of tpl as unknown[]) {
+					const touch = t as { step?: unknown; subject?: unknown; body?: unknown };
+					if (!Number.isInteger(touch.step) || (touch.step as number) < 1) return "touch step must be a positive whole number";
+					if (typeof touch.subject !== "string" || !touch.subject.trim() || typeof touch.body !== "string" || !touch.body.trim())
+						return "every touch needs subject and body";
+				}
+			}
+		}
+		if (tx.kind === "campaign-company") {
+			const step = tx.changes.sequenceStep?.to;
+			if (step !== undefined && (!Number.isInteger(step) || (step as number) < 1)) return "sequenceStep must be a positive whole number";
+			for (const f of ["companyName", "contactEmail", "nextEmailNote"] as const) {
+				const v = tx.changes[f]?.to;
+				if (v !== undefined && v !== null && typeof v !== "string") return `${f} must be a string`;
+			}
+			const send = tx.changes.nextSendAt?.to;
+			if (send !== undefined && send !== null && typeof send !== "string") return "nextSendAt must be a date string";
+		}
+		if (tx.kind === "agent-run") {
+			const st = tx.changes.status?.to;
+			if (st !== undefined && !["proposed", "confirmed", "dismissed"].includes(String(st))) return `unknown agent-run status: ${String(st)}`;
+		}
+		if (tx.kind === "security-finding") {
+			const st = tx.changes.status?.to;
+			if (st !== undefined && !SECURITY_STATUSES.has(String(st))) return `unknown finding status: ${String(st)}`;
+		}
+		if (tx.kind === "pr-finding") {
+			const st = tx.changes.status?.to;
+			if (st !== undefined && !REVIEWER_STATUSES.has(String(st))) return `unknown finding status: ${String(st)}`;
+		}
+		if (tx.kind === "user") {
+			for (const f of ["name", "kind"] as const) {
+				const v = tx.changes[f]?.to;
+				if (v !== undefined && (typeof v !== "string" || !v.trim())) return `${f} is required`;
+			}
+			const a = tx.changes.active?.to;
+			if (a !== undefined && typeof a !== "boolean") return "active must be a boolean";
+		}
+		if (tx.kind === "time-entry") {
+			const h = tx.changes.hours?.to;
+			if (h !== undefined && (typeof h !== "number" || !Number.isFinite(h) || h <= 0)) return "hours must be a positive number";
+			const pid = tx.changes.projectId?.to;
+			if (pid !== undefined && (typeof pid !== "string" || !UUID_RE.test(pid))) return "projectId must be a uuid";
+			for (const f of ["deliverableId", "quoteItemId"] as const) {
+				const v = tx.changes[f]?.to;
+				if (v !== undefined && v !== null && (typeof v !== "string" || !UUID_RE.test(v))) return `${f} must be a uuid or null`;
+			}
+			const d = tx.changes.entryDate?.to;
+			if (d !== undefined && (typeof d !== "string" || Number.isNaN(Date.parse(d)))) return "entryDate must be a date string";
+			const b = tx.changes.billable?.to;
+			if (b !== undefined && typeof b !== "boolean") return "billable must be a boolean";
+		}
+		if (tx.kind === "saved-search") {
+			for (const f of ["intervalDays", "maxPages"] as const) {
+				const v = tx.changes[f]?.to;
+				if (v !== undefined && (!Number.isInteger(v) || (v as number) < 1)) return `${f} must be a positive whole number`;
+			}
+			const en = tx.changes.enabled?.to;
+			if (en !== undefined && typeof en !== "boolean") return "enabled must be a boolean";
+			const nm = tx.changes.name?.to;
+			if (nm !== undefined && (typeof nm !== "string" || !nm.trim())) return "name is required";
+		}
+		if (tx.kind === "video") {
+			const url = tx.changes.url?.to;
+			if (url !== undefined && (typeof url !== "string" || !url.trim())) return "url is required";
+			for (const f of ["title", "description"] as const) {
+				const v = tx.changes[f]?.to;
+				if (v !== undefined && v !== null && typeof v !== "string") return `${f} must be a string`;
+			}
+			const pid = tx.changes.prospectId?.to;
+			if (pid !== undefined && pid !== null && (typeof pid !== "string" || !UUID_RE.test(pid))) return "prospectId must be a uuid";
+		}
+
+		if (tx.kind === "company") {
+			const name = tx.changes.name?.to;
+			if (name !== undefined && (typeof name !== "string" || !name.trim())) return "name is required";
+			const al = tx.changes.aliases?.to;
+			if (al !== undefined && al !== null && typeof al !== "string") return "aliases must be a JSON string or null";
+		}
+		if (tx.kind === "tool") {
+			const cost = tx.changes.monthlyCost?.to;
+			if (cost !== undefined && (typeof cost !== "number" || !Number.isFinite(cost) || cost < 0)) return "monthlyCost must be a non-negative number";
+			const cut = tx.changes.cutoverDate?.to;
+			if (cut !== undefined && cut !== null && (typeof cut !== "string" || Number.isNaN(Date.parse(cut)))) return "cutoverDate must be a date string";
+			const cv = tx.changes.clientVisible?.to;
+			if (cv !== undefined && typeof cv !== "boolean") return "clientVisible must be a boolean";
+		}
+		if (tx.kind === "doc") {
+			const status = tx.changes.status?.to;
+			if (status !== undefined && (typeof status !== "string" || !DOC_STATUS_SET.has(status))) return `unknown doc status: ${String(status)}`;
+			for (const f of ["title", "genre", "firstComment"] as const) {
+				const v = tx.changes[f]?.to;
+				if (v !== undefined && v !== null && typeof v !== "string") return `${f} must be a string`;
+			}
+			const title = tx.changes.title?.to;
+			if (title !== undefined && (typeof title !== "string" || !title.trim())) return "title is required";
+		}
+		if (tx.kind === "quote") {
+			const vd = tx.changes.validDays?.to;
+			if (vd !== undefined && (!Number.isInteger(vd) || (vd as number) < 1)) return "validDays must be a positive whole number";
+			const cap = tx.changes.quotedCapHours?.to;
+			if (cap !== undefined && cap !== null && (!Number.isFinite(cap) || (cap as number) <= 0)) return "quotedCapHours must be a positive number or null";
+			for (const f of ["startDate", "endDate"] as const) {
+				const v = tx.changes[f]?.to;
+				if (v !== undefined && v !== null && (typeof v !== "string" || Number.isNaN(Date.parse(v)))) return `${f} must be a date string or null`;
+			}
+			const title = tx.changes.title?.to;
+			if (title !== undefined && (typeof title !== "string" || !title.trim())) return "title is required";
+		}
+		if (tx.kind === "quote-item") {
+			const group = tx.changes.group?.to;
+			if (group !== undefined && group !== "required" && group !== "optional") return `unknown group: ${String(group)}`;
+			const name = tx.changes.name?.to;
+			if (name !== undefined && (typeof name !== "string" || !name.trim())) return "name is required";
+			for (const f of ["hours", "unitRate"] as const) {
+				const v = tx.changes[f]?.to;
+				if (v !== undefined && (typeof v !== "number" || !Number.isFinite(v) || v < 0)) return `${f} must be a non-negative number`;
+			}
+			const so = tx.changes.sortOrder?.to;
+			if (so !== undefined && (!Number.isInteger(so) || (so as number) < 0)) return "sortOrder must be a non-negative whole number";
+			const qid = tx.changes.quoteId?.to;
+			if (qid !== undefined && (typeof qid !== "string" || !UUID_RE.test(qid))) return "quoteId must be a uuid";
+		}
+		if (tx.kind === "person") {
+			const email = tx.changes.email?.to;
+			if (email !== undefined && (typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return "email must be a valid address";
+			for (const f of ["name"] as const) {
+				const v = tx.changes[f]?.to;
+				if (v !== undefined && (typeof v !== "string" || !v.trim())) return "name is required";
+			}
+			const ia = tx.changes.isActive?.to;
+			if (ia !== undefined && typeof ia !== "boolean") return "isActive must be a boolean";
+		}
+		if (tx.kind === "person-email") {
+			const email = tx.changes.email?.to;
+			if (email !== undefined && (typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return "email must be a valid address";
+			const mid = tx.changes.memberId?.to;
+			if (mid !== undefined && (typeof mid !== "string" || !UUID_RE.test(mid))) return "memberId must be a uuid";
+		}
+
+
 	} else if (tx.op === "create") {
 		if (typeof tx.row !== "object" || tx.row === null || typeof (tx.row as Record<string, unknown>).id !== "string") return "create requires row.id";
 	} // delete: nothing more to check — delete-if-exists by uuid

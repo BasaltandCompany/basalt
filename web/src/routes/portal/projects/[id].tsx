@@ -1,6 +1,6 @@
 import { Title } from "@solidjs/meta";
 import { useParams } from "@solidjs/router";
-import { createMemo } from "solid-js";
+import { createMemo, latest } from "solid-js";
 import { For, Show } from "solid-js";
 import PortalLayout from "~/components/PortalLayout";
 import { getClientProjectQuery, getClientUserQuery } from "~/lib/client-queries";
@@ -53,7 +53,7 @@ export default function PortalProject() {
 	const data = createMemo(() => getClientProjectQuery(params.id ?? ""), { deferStream: true });
 
 	return (
-		<PortalLayout user={user()}>
+		<PortalLayout user={latest(user)}>
 			<Title>Project — Basalt Client Portal</Title>
 			<Show when={data()} fallback={<p class="muted">Loading…</p>}>
 				{(d) => {

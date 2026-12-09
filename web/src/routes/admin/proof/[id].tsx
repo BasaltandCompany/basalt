@@ -1,6 +1,6 @@
 import { Title } from "@solidjs/meta";
 import { revalidate, useAction, useParams } from "@solidjs/router";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show, latest } from "solid-js";
 import { Badge, Button, Card, Separator } from "@basaltac/ui";
 import Layout from "~/components/Layout";
 import { getUserQuery } from "~/lib/queries";
@@ -69,7 +69,7 @@ export default function ProofDetail() {
 			setMessage("Invitation copied. Send it to the client when you are ready.");
 		} catch { setMessage("Clipboard unavailable. Copy the client review link shown below."); }
 	}
-	return <Layout user={user()}>
+	return <Layout user={latest(user)}>
 		<Title>Project proof — Basalt</Title>
 		<a href="/admin/proof" class="muted">All client proof</a>
 		<Show when={proof()} fallback={<p class="muted">Loading, or proof record not found.</p>}>{(p) => {

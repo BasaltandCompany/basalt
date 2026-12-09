@@ -24,6 +24,61 @@ describe("validateTx", () => {
 		).toBeNull();
 	});
 
+	test("funnel-run: accepts whitelisted fields, rejects bad status + non-whitelisted field", () => {
+		expect(
+			validateTx({
+				...ok,
+				kind: "funnel-run",
+				changes: { status: { from: "open", to: "closed" }, closedAt: { from: null, to: new Date().toISOString() }, note: { from: null, to: "Sep pull" } },
+			}),
+		).toBeNull();
+		expect(validateTx({ ...ok, kind: "funnel-run", changes: { status: { from: "open", to: "shut" } } })).toMatch(/unknown status/);
+		expect(validateTx({ ...ok, kind: "funnel-run", changes: { funnelId: { from: "x", to: "y" } } })).toMatch(/not writable/);
+	});
+
+	test("campaign/campaign-company: templates shape + row fields", () => {
+		expect(
+			validateTx({
+				...ok,
+				kind: "campaign",
+				changes: { name: { from: "a", to: "b" }, templates: { from: [], to: [{ step: 1, subject: "s", body: "b" }] } },
+			}),
+		).toBeNull();
+		expect(validateTx({ ...ok, kind: "campaign", changes: { templates: { from: [], to: "nope" } } })).toMatch(/array/);
+		expect(
+			validateTx({ ...ok, kind: "campaign", changes: { templates: { from: [], to: [{ step: 0, subject: "s", body: "b" }] } } }),
+		).toMatch(/positive whole/);
+		expect(
+			validateTx({ ...ok, kind: "campaign-company", changes: { sequenceStep: { from: 1, to: 2 }, nextSendAt: { from: null, to: "2026-12-09T10:00:00Z" } } }),
+		).toBeNull();
+		expect(validateTx({ ...ok, kind: "campaign-company", changes: { sequenceStep: { from: 1, to: 0 } } })).toMatch(/positive whole/);
+	});
+	test("video: url required, prospectId uuid-or-null", () => {
+		expect(validateTx({ ...ok, kind: "video", changes: { url: { from: "old", to: "https://x.mp4" }, description: { from: null, to: "plant tour" } } })).toBeNull();
+		expect(validateTx({ ...ok, kind: "video", changes: { url: { from: "old", to: "  " } } })).toMatch(/url is required/);
+		expect(validateTx({ ...ok, kind: "video", changes: { prospectId: { from: null, to: "nope" } } })).toMatch(/uuid/);
+	});
+
+	test("company/tool: name required, money + date checks", () => {
+		expect(validateTx({ ...ok, kind: "company", changes: { name: { from: "a", to: "B Corp" }, aliases: { from: null, to: "[\"CDL\"]" } } })).toBeNull();
+		expect(validateTx({ ...ok, kind: "company", changes: { name: { from: "a", to: " " } } })).toMatch(/name is required/);
+		expect(
+			validateTx({ ...ok, kind: "tool", changes: { monthlyCost: { from: 49, to: 0 }, cutoverDate: { from: null, to: "2026-12-01" }, clientVisible: { from: true, to: false } } }),
+		).toBeNull();
+		expect(validateTx({ ...ok, kind: "tool", changes: { monthlyCost: { from: 49, to: -5 } } })).toMatch(/non-negative/);
+		expect(validateTx({ ...ok, kind: "tool", changes: { cutoverDate: { from: null, to: "not-a-date" } } })).toMatch(/date string/);
+	});
+
+	test("person/person-email: email shape + member uuid", () => {
+		expect(validateTx({ ...ok, kind: "person", changes: { name: { from: "a", to: "Eric" }, email: { from: "a@x.com", to: "b@x.com" }, isActive: { from: true, to: false } } })).toBeNull();
+		expect(validateTx({ ...ok, kind: "person", changes: { email: { from: "a@x.com", to: "not-an-email" } } })).toMatch(/valid address/);
+		expect(validateTx({ ...ok, kind: "person", changes: { name: { from: "a", to: "" } } })).toMatch(/name is required/);
+		expect(
+			validateTx({ ...ok, kind: "person-email", changes: { memberId: { from: "00000000-0000-0000-0000-000000000000", to: "00000000-0000-0000-0000-000000000001" }, email: { from: "x@y.com", to: "z@y.com" } } }),
+		).toBeNull();
+		expect(validateTx({ ...ok, kind: "person-email", changes: { email: { from: "x@y.com", to: "bad" } } })).toMatch(/valid address/);
+	});
+
 	test("rejects malformed shapes", () => {
 		expect(validateTx(null)).toMatch(/object/);
 		expect(validateTx({ ...ok, id: "" })).toMatch(/tx.id/);
@@ -31,6 +86,19 @@ describe("validateTx", () => {
 		expect(validateTx({ ...ok, op: "upsert" })).toMatch(/op/);
 		expect(validateTx({ ...ok, changes: {} })).toMatch(/requires changes/);
 		expect(validateTx({ ...ok, changes: { stage: { from: 1 } } })).toMatch(/"to"/);
+	});
+
+	test("quote/quote-item: money math fields, group vocab, uuid link", () => {
+		expect(
+			validateTx({ ...ok, kind: "quote", changes: { title: { from: "a", to: "BCW Quote" }, validDays: { from: 30, to: 45 }, quotedCapHours: { from: null, to: 120 }, startDate: { from: null, to: "2026-12-01" }, endDate: { from: null, to: null } } }),
+		).toBeNull();
+		expect(validateTx({ ...ok, kind: "quote", changes: { validDays: { from: 30, to: 0 } } })).toMatch(/positive whole/);
+		expect(validateTx({ ...ok, kind: "quote", changes: { quotedCapHours: { from: 10, to: -1 } } })).toMatch(/positive number or null/);
+		expect(
+			validateTx({ ...ok, kind: "quote-item", changes: { name: { from: "a", to: "Pipeline build" }, hours: { from: 0, to: 12 }, unitRate: { from: 0, to: 120 }, group: { from: "required", to: "optional" }, sortOrder: { from: 1, to: 2 } } }),
+		).toBeNull();
+		expect(validateTx({ ...ok, kind: "quote-item", changes: { hours: { from: 0, to: -2 } } })).toMatch(/non-negative/);
+		expect(validateTx({ ...ok, kind: "quote-item", changes: { group: { from: "required", to: "bonus" } } })).toMatch(/unknown group/);
 	});
 
 	test("rejects unknown kinds and non-whitelisted fields", () => {

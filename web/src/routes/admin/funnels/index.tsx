@@ -8,10 +8,13 @@ import { toast } from "~/lib/toast"
 const errT = (m: string) => toast(m, "error");
 const okT = (m: string) => toast(m, "success");;
 import { getUserQuery } from "~/lib/queries";
+import { ingestKind } from "~/lib/sync/sync-client";
+import { poolRows, poolSeeded } from "~/lib/sync/pool";
+import type { PoolRow } from "~/lib/sync/merge";
 
 type Stage = { key: string; label: string; gate: string; method: string };
 type Funnel = { id: string; name: string; description: string | null; stages: Stage[]; archivedAt: string | null };
-type Run = { id: string; funnelId: string; funnelName: string; source: string; status: string; note: string | null; createdAt: string; closedAt: string | null };
+type Run = { id: string; funnelId: string; funnelName?: string; source: string; status: string; note: string | null; createdAt: string; closedAt: string | null };
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
@@ -32,9 +35,24 @@ export default function AdminFunnels() {
 		setFunnels(body.funnels);
 		setRuns(body.runs);
 		setItemCounts(body.itemCounts ?? {});
+		// Runs render from the sync pool once seeded — the 3s poll keeps run
+		// status/note live (scheduler closes, detail-page edits) with no refetch.
+		ingestKind("funnel-run", body.runs as unknown as PoolRow[], {
+			reconcile: true,
+			refetch: () => void refresh(),
+		});
 	}
 	onSettled(() => void refresh());
 
+
+	// Pool-first: settled rows from ingest render instantly; the funnel-name map
+	// resolves the joined name the raw funnel_runs columns don't carry.
+	const runList = () =>
+		poolSeeded("funnel-run")
+			? poolRows<Run>("funnel-run").slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+			: runs();
+	const funnelById = createMemo(() => new Map(funnels().map((f) => [f.id, f])));
+	const funnelName = (r: Run) => r.funnelName ?? funnelById().get(r.funnelId)?.name ?? r.funnelId.slice(0, 8);
 	const active = createMemo(() => funnels().filter((f) => !f.archivedAt));
 	const archived = createMemo(() =>
 		funnels()
@@ -58,7 +76,7 @@ export default function AdminFunnels() {
 
 	async function setArchived(f: Funnel, toArchive: boolean) {
 		if (toArchive) {
-			const runCount = runs().filter((r) => r.funnelId === f.id).length;
+			const runCount = runList().filter((r) => r.funnelId === f.id).length;
 			const ok = await appConfirm({
 				title: `Archive "${f.name}"?`,
 				description: `${runCount} run(s), ${itemCounts()[f.id] ?? 0} item(s) stay restorable — nothing is deleted.`,
@@ -121,11 +139,11 @@ export default function AdminFunnels() {
 					<tr><th>Run</th><th>Funnel</th><th>Source</th><th>Status</th><th>Opened</th></tr>
 				</thead>
 				<tbody>
-					<For each={runs()}>
+					<For each={runList()}>
 						{(r) => (
 							<tr>
 								<td><a href={`/admin/funnels/${r.id}`}>{r.note || r.id.slice(0, 8)}</a></td>
-								<td>{r.funnelName}</td>
+								<td>{funnelName(r)}</td>
 								<td>{r.source}</td>
 								<td>{r.status === "open" ? <span class="badge badge-active">open</span> : <span class="muted">closed</span>}</td>
 								<td class="muted">{fmtDate(r.createdAt)}</td>
@@ -134,7 +152,7 @@ export default function AdminFunnels() {
 					</For>
 				</tbody>
 			</table>
-			<Show when={runs().length === 0}>
+			<Show when={runList().length === 0}>
 				<p class="empty">No runs yet — open one above, then import companies (paste, or <code class="mono">freight-pull.ts</code>).</p>
 			</Show>
 

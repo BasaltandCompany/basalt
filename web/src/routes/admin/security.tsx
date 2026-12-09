@@ -1,10 +1,11 @@
 import { Title } from "@solidjs/meta";
-import { createMemo, createSignal } from "solid-js";
+import { createMemo, createSignal, latest } from "solid-js";
 import { useAction } from "@solidjs/router";
 import { For, Show, Loading, createMemo as memo } from "solid-js";
 import Layout from "~/components/Layout";
 import { getUserQuery } from "~/lib/queries";
-import { getSecurityFindingsQuery, updateSecurityFindingStatusAction, createFixRequestAction, fixAllOpenFindingsAction } from "~/lib/admin-queries";
+import { getSecurityFindingsQuery, createFixRequestAction, fixAllOpenFindingsAction } from "~/lib/admin-queries";
+import { transact } from "~/lib/sync/transactions";
 import { Button, Card } from "@basaltac/ui";
 import { toast } from "~/lib/toast";
 
@@ -15,7 +16,6 @@ import { toast } from "~/lib/toast";
 export default function AdminSecurity() {
 	const user = createMemo(() => getUserQuery(), { deferStream: true });
 	const data = createMemo(() => getSecurityFindingsQuery(), { deferStream: true });
-	const setStatus = useAction(updateSecurityFindingStatusAction);
 	const fix = useAction(createFixRequestAction);
 	const runFixAll = useAction(fixAllOpenFindingsAction);
 	// company filter — "all" or a company id
@@ -32,12 +32,16 @@ export default function AdminSecurity() {
 		return company() === "all" ? rows : rows.filter((r) => r.finding.companyId === company());
 	});
 
-	async function submitStatus(findingId: string, status: string) {
-		const fd = new FormData();
-		fd.set("finding_id", findingId);
-		fd.set("status", status);
-		return setStatus(fd);
-	}
+	// Status decision is a tx (resolvedAt rides so fixed stamps instantly);
+			// fix + fix-all stay actions — they spawn sandbox runners.
+			async function submitStatus(findingId: string, status: string) {
+				await transact({
+					kind: "security-finding",
+					rowId: findingId,
+					patch: { status, resolvedAt: status === "fixed" ? new Date().toISOString() : null },
+					label: `Finding ${status}`,
+				});
+			}
 
 	const [busyId, setBusyId] = createSignal<string | null>(null);
 	const [fixError, setFixError] = createSignal<string | null>(null);
@@ -115,7 +119,7 @@ export default function AdminSecurity() {
 	}
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Security — Basalt</Title>
 			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", gap: "16px", "margin-bottom": "32px", "flex-wrap": "wrap" }}>
 				<div>

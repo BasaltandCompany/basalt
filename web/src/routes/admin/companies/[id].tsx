@@ -1,7 +1,6 @@
 import { Title } from "@solidjs/meta";
 import { useParams, revalidate, useAction } from "@solidjs/router";
-import { createMemo } from "solid-js";
-import { For, Show, Loading, createSignal } from "solid-js";
+import { createEffect, For, Show, Loading, createMemo, createSignal, latest } from "solid-js";
 import CreateDialog from "~/components/CreateDialog";
 import Layout from "~/components/Layout";
 import ProjectDocuments from "~/components/ProjectDocuments";
@@ -31,6 +30,10 @@ import {
 import { grossSavedForTool, usd } from "~/lib/value";
 import { getUserQuery } from "~/lib/queries";
 import type { InvoiceStatus } from "~/db/schema";
+import { ingestKind } from "~/lib/sync/sync-client";
+import { transact } from "~/lib/sync/transactions";
+import { poolRow, poolRows, poolSeeded } from "~/lib/sync/pool";
+import type { PoolRow } from "~/lib/sync/merge";
 import { Button, Card } from "@basaltac/ui";
 import SelectField from "~/components/select-field";
 
@@ -40,7 +43,6 @@ export default function CompanyDetail() {
 	const companyId = () => params.id!;
 
 	const companies = createMemo(() => getCompaniesQuery(), { deferStream: true });
-	const company = () => (companies() ?? []).find((c) => c.id === companyId());
 
 	const companyMembers = createMemo(
 		() => getCompanyMembersQuery(companyId()),
@@ -65,13 +67,30 @@ export default function CompanyDetail() {
 	const removeMember = useAction(removeMemberAction);
 	const resendInvite = useAction(resendInviteAction);
 	const addInvoice = useAction(createInvoiceAction);
-	const saveAliases = useAction(updateCompanyAliasesAction);
+	// Pool-first company row: name/aliases render from the pool once seeded so
+	// alias saves are optimistic. All member/invoice flows stay actions.
+	createEffect(
+		() => companies(),
+		(data) => {
+			if (!data) return;
+			ingestKind("company", data as unknown as PoolRow[], {
+				reconcile: true,
+				refetch: () => void revalidate(getCompaniesQuery.key),
+			});
+		},
+	);
+	const companyPool = () => poolRow<{ id: string; name: string; aliases: string | null }>("company", companyId());
+	const company = () => {
+		const q = (companies() ?? []).find((c) => c.id === companyId());
+		const p = companyPool();
+		return p && q ? { ...q, ...p } : q ?? (p ? { ...p } : undefined);
+	};
+	const companyTools = createMemo(() => getCompanyToolsQuery(companyId()), { deferStream: true });
 
 	const [showInvForm, setShowInvForm] = createSignal<string | null>(null);
 	const [error, setError] = createSignal("");
 	const [success, setSuccess] = createSignal("");
 
-	const companyTools = createMemo(() => getCompanyToolsQuery(companyId()), { deferStream: true });
 	const reviewerUsage = createMemo(() => getCompanyReviewerUsageQuery(companyId()), { deferStream: true });
 	const companyReviews = createMemo(() => getReviewerReviewsQuery(companyId()), { deferStream: true });
 	const companyValue = createMemo(() => getCompanyValueQuery(companyId()), { deferStream: true });
@@ -111,7 +130,7 @@ export default function CompanyDetail() {
 	}
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Company Detail — Basalt</Title>
 			<a href="/admin/companies" class="muted" style={{ "font-size": "13px", "margin-bottom": "8px", display: "inline-block" }}>
 				All Companies
@@ -129,12 +148,19 @@ export default function CompanyDetail() {
 							</div>
 							<form
 								onSubmit={async (e) => {
-									e.preventDefault();
-									const fd = new FormData(e.target as HTMLFormElement);
-									fd.set("id", companyId());
-									const res = (await saveAliases(fd)) as { error?: string } | undefined;
-									if (res?.error) setError(res.error);
-									await revalidate(getCompaniesQuery.key);
+										e.preventDefault();
+										const fd = new FormData(e.target as HTMLFormElement);
+										const raw = String(fd.get("aliases") || "").trim();
+										const aliases = raw
+											.split(",")
+											.map((a) => a.trim())
+											.filter(Boolean);
+										await transact({
+											kind: "company",
+											rowId: companyId(),
+											patch: { aliases: aliases.length ? JSON.stringify(aliases) : null },
+											label: "Aliases saved",
+										});
 								}}
 								style={{ display: "flex", gap: "8px", "align-items": "center" }}
 							>
@@ -159,13 +185,27 @@ export default function CompanyDetail() {
 									submitLabel="Add"
 									triggerClass="btn btn-sm btn-primary"
 									successMessage="Tool added."
-									onSubmit={async (fd) => {
-										fd.set("company_id", companyId());
-										fd.set("_referer", referer());
-										await addTool(fd);
-										await revalidate(getCompanyToolsQuery.key);
-										await revalidate(getCompanyValueQuery.key);
-									}}
+						onSubmit={async (fd) => {
+							const name = String(fd.get("name") || "").trim();
+							if (!name) return { error: "Tool name is required." };
+							const id = crypto.randomUUID();
+							const cut = String(fd.get("cutover_date") || "");
+							await transact({
+								kind: "tool",
+								rowId: id,
+								op: "create",
+								label: "Add tool",
+								row: {
+									id,
+									companyId: companyId(),
+									name,
+									monthlyCost: Number(fd.get("monthly_cost")) || 0,
+									cutoverDate: cut ? new Date(`${cut}T12:00:00Z`).toISOString() : null,
+									notes: String(fd.get("notes") || "").trim() || null,
+									clientVisible: fd.get("client_visible") !== null,
+								},
+							});
+						}}
 								>
 									<div class="form-row">
 										<div class="form-group">
@@ -232,12 +272,17 @@ export default function CompanyDetail() {
 															<form
 																onSubmit={async (e) => {
 																	e.preventDefault();
-																	const fd = new FormData(e.target as HTMLFormElement);
-																	fd.set("id", t.id);
-																	fd.set("_referer", referer());
-																	await updateTool(fd);
-																	await revalidate(getCompanyToolsQuery.key);
-																	await revalidate(getCompanyValueQuery.key);
+																const fd = new FormData(e.target as HTMLFormElement);
+																const cut = String(fd.get("cutover_date") || "");
+																await transact({
+																	kind: "tool",
+																	rowId: t.id,
+																	patch: {
+																		cutoverDate: cut ? new Date(`${cut}T12:00:00Z`).toISOString() : null,
+																		clientVisible: fd.get("client_visible") !== null,
+																	},
+																	label: "Tool updated",
+																});
 																}}
 																style={{ display: "inline-flex", gap: "8px", "align-items": "center" }}
 															>
@@ -262,13 +307,9 @@ export default function CompanyDetail() {
 																label="Remove"
 																confirmText="Remove this tool?"
 																danger
-																				onConfirm={async () => {
-																					const fd = new FormData();
-																					fd.set("id", t.id);
-																					await deleteTool(fd);
-																					await revalidate(getCompanyToolsQuery.key);
-																					await revalidate(getCompanyValueQuery.key);
-																				}}
+																												onConfirm={async () => {
+																													await transact({ kind: "tool", rowId: t.id, op: "delete", label: "Remove tool" });
+																												}}
 															/>
 														</Card>
 													)}

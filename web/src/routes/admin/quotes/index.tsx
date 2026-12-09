@@ -1,12 +1,14 @@
 import { Title } from "@solidjs/meta";
-import { createMemo } from "solid-js";
-import { useAction } from "@solidjs/router";
-import { For, Show } from "solid-js";
+import { revalidate, useAction } from "@solidjs/router";
+import { createEffect, createMemo, For, Show, latest } from "solid-js";
 import Layout from "~/components/Layout";
 import CreateDialog from "~/components/CreateDialog";
 import SelectField from "~/components/select-field";
 import { getUserQuery } from "~/lib/queries";
 import { getQuotesQuery, getCompaniesForSelectQuery, getProjectsForSelectQuery, createQuoteAction } from "~/lib/admin-queries";
+import { ingestKind } from "~/lib/sync/sync-client";
+import { poolRows, poolSeeded } from "~/lib/sync/pool";
+import type { PoolRow } from "~/lib/sync/merge";
 import { Button, Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@basaltac/ui";
 
 const statusBadge: Record<string, string> = {
@@ -20,11 +22,36 @@ export default function AdminQuotes() {
 	const user = createMemo(() => getUserQuery(), { deferStream: true });
 	const quotes = createMemo(() => getQuotesQuery(), { deferStream: true });
 	const createQuote = useAction(createQuoteAction);
+	// Pool-first quote list: title/status render from the pool; totals recompute
+	// from the quote-item pool rows so a line edit on the detail page shows here
+	// within one poll.
+	createEffect(
+		() => quotes(),
+		(data) => {
+			if (!data) return;
+			ingestKind(
+				"quote",
+				data.map(({ totals: _t, companyName: _c, projectName: _p, bodyDocId: _b, companyId: _ci, projectId: _pi, ...row }) => row) as unknown as PoolRow[],
+				{ reconcile: true, refetch: () => void revalidate(getQuotesQuery.key) },
+			);
+		},
+	);
+	const list = createMemo(() => {
+		const src = quotes() ?? [];
+		if (!poolSeeded("quote")) return src;
+		const byId = new Map(src.map((x) => [x.id, x]));
+		return poolRows<{ id: string; title: string; status: string; updatedAt: string | Date }>("quote")
+			.map((row) => {
+				const q = byId.get(row.id);
+				return q ? { ...q, title: row.title, status: row.status, updatedAt: row.updatedAt } : null;
+			})
+			.filter((x): x is NonNullable<typeof x> => x !== null);
+	});
 	const companies = createMemo(() => getCompaniesForSelectQuery(), { deferStream: true });
 	const projects = createMemo(() => getProjectsForSelectQuery(), { deferStream: true });
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Quotes — Basalt</Title>
 			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", gap: "16px", "margin-bottom": "32px" }}>
 				<div>
@@ -66,10 +93,8 @@ export default function AdminQuotes() {
 				</CreateDialog>
 			</div>
 
-			<Show when={quotes()} fallback={<p class="muted">Loading…</p>}>
-				{(list) => (
-					<Show when={list().length > 0} fallback={<Card class="empty">No quotes yet.</Card>}>
-						<Table class="table">
+			<Show when={list().length > 0} fallback={<Card class="empty">No quotes yet.</Card>}>
+				<Table class="table">
 							<TableHeader>
 								<TableRow>
 									<TableHead>Quote</TableHead>
@@ -100,7 +125,7 @@ export default function AdminQuotes() {
 												<span class={`badge ${statusBadge[q.status] ?? "badge-paused"}`}>{q.status}</span>
 											</TableCell>
 											<TableCell class="muted">{q.projectName ?? "—"}</TableCell>
-											<TableCell class="muted">{q.updatedAt.toLocaleDateString()}</TableCell>
+												<TableCell class="muted">{new Date(q.updatedAt).toLocaleDateString()}</TableCell>
 											<TableCell>
 													<Button as="a" variant="outline" size="sm" href={`/admin/quotes/${q.id}`}>
 														Open
@@ -111,8 +136,6 @@ export default function AdminQuotes() {
 								</For>
 							</TableBody>
 						</Table>
-					</Show>
-				)}
 			</Show>
 		</Layout>
 	);

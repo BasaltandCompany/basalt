@@ -1,5 +1,5 @@
 import { Title } from "@solidjs/meta";
-import { createMemo } from "solid-js";
+import { createMemo, latest } from "solid-js";
 import { useAction } from "@solidjs/router";
 import { For, Show, Loading } from "solid-js";
 import Layout from "~/components/Layout";
@@ -18,7 +18,7 @@ export default function MeetingDrafts() {
 	const deleteDoc = useAction(deleteDocumentAction);
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Meetings — Basalt</Title>
 			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", "margin-bottom": "32px" }}>
 				<div>

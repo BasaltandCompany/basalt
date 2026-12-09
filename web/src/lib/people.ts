@@ -54,6 +54,13 @@ export async function getPersonDossier(memberId: string) {
 	const [member] = await db.select().from(clientMembers).where(eq(clientMembers.id, memberId)).limit(1);
 	if (!member) return null;
 
+	// Extra addresses with their row ids — the person page deletes via tx,
+	// which needs the real client_member_emails id, not the string.
+	const emailRows = await db
+		.select({ id: clientMemberEmails.id, memberId: clientMemberEmails.memberId, email: clientMemberEmails.email })
+		.from(clientMemberEmails)
+		.where(eq(clientMemberEmails.memberId, memberId));
+
 	const addresses = await emailsForPerson(memberId);
 
 	// ── Orgs + the work under them ──
@@ -183,6 +190,7 @@ export async function getPersonDossier(memberId: string) {
 	return {
 		member,
 		addresses,
+		emailRows,
 		companies: memberCompanies,
 		projects: projectRows,
 		invoices: invoiceRows,

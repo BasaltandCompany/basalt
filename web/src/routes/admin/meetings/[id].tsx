@@ -1,5 +1,5 @@
 import { Title } from "@solidjs/meta";
-import { createMemo } from "solid-js";
+import { createMemo, latest } from "solid-js";
 import { useNavigate, useParams, useAction } from "@solidjs/router";
 import { For, Show, Loading, createEffect, createSignal } from "solid-js";
 import Layout from "~/components/Layout";
@@ -146,7 +146,7 @@ export default function MeetingEditor() {
 	};
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Edit Meeting — Basalt</Title>
 			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", "margin-bottom": "24px" }}>
 				<div>

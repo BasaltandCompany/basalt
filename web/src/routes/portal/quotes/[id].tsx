@@ -1,6 +1,6 @@
 import { Title } from "@solidjs/meta";
 import { useParams, useAction } from "@solidjs/router";
-import { createMemo } from "solid-js";
+import { createMemo, latest } from "solid-js";
 import { For, Show, createSignal } from "solid-js";
 import PortalLayout from "~/components/PortalLayout";
 import { getClientQuoteQuery, getClientUserQuery, signQuoteAction } from "~/lib/client-queries";
@@ -24,7 +24,7 @@ export default function PortalQuoteDetail() {
 	}
 
 	return (
-		<PortalLayout user={user()}>
+		<PortalLayout user={latest(user)}>
 			<Title>Quote — Basalt Client Portal</Title>
 				<Show when={quote()} fallback={<p class="muted">Quote not found or not shared yet.</p>}>
 				{(q) => (

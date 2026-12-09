@@ -1,5 +1,5 @@
 import { Title } from "@solidjs/meta";
-import { createMemo, createEffect } from "solid-js";
+import { createMemo, createEffect, latest } from "solid-js";
 import { useNavigate, useParams, useAction, revalidate } from "@solidjs/router";
 import { For, Show, Loading, createSignal } from "solid-js";
 import CreateDialog from "~/components/CreateDialog";
@@ -190,7 +190,7 @@ export default function ProjectDetail() {
 	};
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Loading fallback={<p class="muted">Loading…</p>}>
 				<Show when={project()} fallback={<p class="muted">Loading…</p>}>
 					{(p) => (

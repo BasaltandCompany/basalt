@@ -1,21 +1,18 @@
 import { Title } from "@solidjs/meta";
-import { useParams, useAction } from "@solidjs/router";
-import { createMemo, For, Show, createSignal } from "solid-js";
+import { useParams, revalidate, useAction } from "@solidjs/router";
+import { createEffect, createMemo, For, Show, createSignal, latest } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import Layout from "~/components/Layout";
 import SelectField from "~/components/select-field";
 import { toast } from "~/lib/toast";
 import { getUserQuery } from "~/lib/queries";
-import {
-	getQuoteQuery,
-	getProjectsForSelectQuery,
-	updateQuoteMetaAction,
-	upsertQuoteItemAction,
-	deleteQuoteItemAction,
-	setQuoteStatusAction,
-} from "~/lib/admin-queries";
-import { money } from "~/lib/quotes";
+import { getQuoteQuery, getProjectsForSelectQuery, setQuoteStatusAction } from "~/lib/admin-queries";
+import { ingestKind } from "~/lib/sync/sync-client";
+import { transact } from "~/lib/sync/transactions";
+import { poolRows, poolSeeded } from "~/lib/sync/pool";
+import type { PoolRow } from "~/lib/sync/merge";
+import { money, computeQuoteTotals } from "~/lib/quotes";
 import { Button, Card } from "@basaltac/ui";
 
 const statusBadge: Record<string, string> = {
@@ -50,17 +47,39 @@ function ItemRows(props: {
 	subtotal: number;
 	totalLabel: string;
 }) {
-	const save = useAction(upsertQuoteItemAction);
-	const remove = useAction(deleteQuoteItemAction);
 	const [busy, setBusy] = createSignal(false);
 
-	async function submit(e: SubmitEvent, action: (fd: FormData) => Promise<unknown>) {
+	// Line-item writes are txs — the pool updates instantly and totals recompute
+	// client-side while the server applies the same numbers in one DB transaction.
+	async function saveLine(e: SubmitEvent, itemId: string | null) {
 		e.preventDefault();
 		setBusy(true);
-		const res = (await action(new FormData(e.currentTarget as HTMLFormElement))) as { error?: string; success?: string };
+		const fd = new FormData(e.currentTarget as HTMLFormElement);
+		const name = String(fd.get("name") || "").trim();
+		if (!name) {
+			setBusy(false);
+			return toast("Line item name is required.", "error");
+		}
+		const row = {
+			...(itemId ? {} : { id: crypto.randomUUID() }),
+			quoteId: props.quoteId,
+			group: props.group,
+			sortOrder: Number(fd.get("sort_order")) || 0,
+			name,
+			detail: String(fd.get("detail") || "") || null,
+			hours: Number(fd.get("hours")) || 0,
+			unitRate: Number(fd.get("unit_rate")) || 0,
+		};
+		await transact(
+			itemId
+				? { kind: "quote-item", rowId: itemId, patch: row, label: "Line item saved" }
+				: { kind: "quote-item", rowId: row.id!, op: "create", label: "Line item added", row },
+		);
 		setBusy(false);
-		if (res?.error) toast(res.error, "error");
-		else if (res?.success) toast(res.success, "success");
+	}
+
+	async function removeLine(itemId: string) {
+		await transact({ kind: "quote-item", rowId: itemId, op: "delete", label: "Line item removed" });
 	}
 
 	const rowStyle: JSX.CSSProperties = {
@@ -82,7 +101,7 @@ function ItemRows(props: {
 				<For each={props.items}>
 					{(item) => (
 						<div style={rowStyle}>
-							<form style={{ display: "flex", gap: "8px", "align-items": "center", flex: "1", "flex-wrap": "wrap" }} onSubmit={(e) => submit(e, (fd) => save(fd))}>
+									<form style={{ display: "flex", gap: "8px", "align-items": "center", flex: "1", "flex-wrap": "wrap" }} onSubmit={(e) => saveLine(e, item.id)}>
 								<input type="hidden" name="quote_id" value={props.quoteId} />
 								<input type="hidden" name="item_id" value={item.id} />
 								<input type="hidden" name="group" value={props.group} />
@@ -95,7 +114,10 @@ function ItemRows(props: {
 								<span class="mono" style={{ "min-width": "80px", "text-align": "right" }}>{money(item.hours * item.unitRate)}</span>
 								<Button type="submit" size="sm" variant="outline" disabled={busy()}>Save</Button>
 							</form>
-							<form onSubmit={(e) => submit(e, (fd) => remove(fd))}>
+								<form onSubmit={(e) => {
+									e.preventDefault();
+									void removeLine(item.id);
+								}}>
 								<input type="hidden" name="quote_id" value={props.quoteId} />
 								<input type="hidden" name="item_id" value={item.id} />
 								<Button type="submit" size="sm" variant="ghost" disabled={busy()} title="Delete line">✕</Button>
@@ -107,7 +129,7 @@ function ItemRows(props: {
 			<div style={{ "text-align": "right", "font-weight": "600", padding: "8px 0" }}>
 				{props.totalLabel} — {props.totalHours}h · {money(props.subtotal)}
 			</div>
-			<form style={{ display: "flex", gap: "8px", "align-items": "center", "margin-top": "8px", "flex-wrap": "wrap" }} onSubmit={(e) => submit(e, (fd) => save(fd))}>
+		<form style={{ display: "flex", gap: "8px", "align-items": "center", "margin-top": "8px", "flex-wrap": "wrap" }} onSubmit={(e) => saveLine(e, null)}>
 				<input type="hidden" name="quote_id" value={props.quoteId} />
 				<input type="hidden" name="group" value={props.group} />
 				<input name="sort_order" type="number" value={props.items.length + 1} style={{ width: "52px" }} title="Sort order" />
@@ -127,7 +149,32 @@ export default function AdminQuoteDetail() {
 	const quote = createMemo(() => getQuoteQuery(params.id ?? ""), { deferStream: true });
 	const projects = createMemo(() => getProjectsForSelectQuery(), { deferStream: true });
 	const setStatus = useAction(setQuoteStatusAction);
-	const saveMeta = useAction(updateQuoteMetaAction);
+	// Wave 3 (money): line items render from the pool once seeded — totals
+	// recompute optimistically client-side via computeQuoteTotals; the server
+	// recomputes authoritatively on every tx. Status moves stay actions
+	// (version snapshots + stakeholder email).
+	createEffect(
+		() => quote(),
+		(data) => {
+			if (!data) return;
+			ingestKind("quote-item", data.items.map(({ loggedHours: _l, ...row }) => row) as unknown as PoolRow[], {
+				reconcile: false,
+				refetch: () => void revalidate(getQuoteQuery.keyFor(params.id ?? "")),
+			});
+		},
+	);
+	const q = () => {
+		const src = quote();
+		if (!src || !poolSeeded("quote-item")) return src;
+		const items = poolRows<(typeof src.items)[number]>("quote-item")
+			.filter((i) => i.quoteId === src.id)
+			.map((row) => ({
+				...row,
+				loggedHours: src.items.find((x) => x.id === row.id)?.loggedHours ?? 0,
+			}))
+			.sort((a, b) => a.sortOrder - b.sortOrder) as typeof src.items;
+		return { ...src, items, totals: computeQuoteTotals(items) };
+	};
 	// draft → sent can email stakeholders (server default is on; unchecked sends "0")
 	const [notifyStakeholders, setNotifyStakeholders] = createSignal(true);
 
@@ -141,17 +188,33 @@ export default function AdminQuoteDetail() {
 		else if (res?.success) toast(res.success, "success");
 	}
 
+	// Header meta: tx (project_id stays the action — its company-scope check is
+	// a server-side trust boundary, not a client-computable patch).
 	async function saveHeader(e: SubmitEvent) {
 		e.preventDefault();
-		const res = (await saveMeta(new FormData(e.currentTarget as HTMLFormElement))) as { error?: string; success?: string };
-		if (res?.error) toast(res.error, "error");
-		else if (res?.success) toast(res.success, "success");
+		const fd = new FormData(e.currentTarget as HTMLFormElement);
+		const title = String(fd.get("title") || "").trim();
+		if (!title) return toast("Title is required.", "error");
+		const validDays = Number(fd.get("valid_days")) || 30;
+		const cap = String(fd.get("quoted_cap_hours") || "");
+		await transact({
+			kind: "quote",
+			rowId: params.id ?? "",
+			patch: {
+				title,
+				validDays,
+				quotedCapHours: cap ? Number(cap) : null,
+				startDate: String(fd.get("start_date") || "") || null,
+				endDate: String(fd.get("end_date") || "") || null,
+			},
+			label: "Quote header saved",
+		});
 	}
 
 	return (
-		<Layout user={user()}>
+		<Layout user={latest(user)}>
 			<Title>Quote — Basalt</Title>
-			<Show when={quote()} fallback={<p class="muted">Loading…</p>}>
+			<Show when={q()} fallback={<p class="muted">Loading…</p>}>
 				{(q) => (
 					<div>
 						<div style={{ display: "flex", "justify-content": "space-between", "align-items": "flex-start", gap: "16px", "margin-bottom": "24px" }}>
