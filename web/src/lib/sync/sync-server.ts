@@ -222,6 +222,14 @@ export function validateTx(input: unknown): string | null {
 			if (nm !== undefined && (typeof nm !== "string" || !nm.trim())) return "name is required";
 		}
 		if (tx.kind === "api-key" && changes.revokedAt?.to === null) return "revocation is irreversible — delete the key instead";
+		if (tx.kind === "tool") {
+			const cid = changes.companyId?.to;
+			if (cid !== undefined && (typeof cid !== "string" || !UUID_RE.test(cid))) return "companyId must be a uuid";
+		}
+		if (tx.kind === "campaign-company") {
+			const cid = changes.campaignId?.to;
+			if (cid !== undefined && (typeof cid !== "string" || !UUID_RE.test(cid))) return "campaignId must be a uuid";
+		}
 		if (tx.kind === "video") {
 			const url = changes.url?.to;
 			if (url !== undefined && (typeof url !== "string" || !url.trim())) return "url is required";
@@ -359,7 +367,13 @@ export async function applyTxs(
 				await txdb.delete(table).where(eq(table.id, tx.rowId));
 			}
 			const [row] = await txdb.select().from(table).where(eq(table.id, tx.rowId));
-			results.push({ id: tx.id, ok: true, ...(row ? { row: row as Record<string, unknown> } : {}) });
+			// the echo must respect omit[] like the read feed does — a full-row
+				// response would re-expose the secret columns /api/sync prunes
+				const omit = SYNC_KINDS[tx.kind].omit;
+				if (row && omit?.length) {
+					for (const k of omit) delete (row as Record<string, unknown>)[k];
+				}
+				results.push({ id: tx.id, ok: true, ...(row ? { row: row as Record<string, unknown> } : {}) });
 		}
 	});
 	// Issue activity: field moves land as events after the tx commits — only for

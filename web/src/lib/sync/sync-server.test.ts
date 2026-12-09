@@ -175,6 +175,13 @@ describe("validateTx", () => {
 		).toBeNull();
 		// revocation is irreversible
 		expect(validateTx({ ...ok, kind: "api-key", changes: { revokedAt: { from: "2026-12-01", to: null } } })).toMatch(/irreversible/);
+		// create-time FKs must be uuids — a bad string 500s the batch via DB FK
+		expect(
+			validateTx({ ...ok, kind: "campaign-company", op: "create", row: { id: "0f0e0d0c-0b0a-4948-8476-21143210fedc", campaignId: "not-a-uuid", companyName: "Acme" } }),
+		).toMatch(/campaignId must be a uuid/);
+		expect(
+			validateTx({ ...ok, kind: "tool", op: "create", row: { id: "0f0e0d0c-0b0a-4948-8476-21143210fedc", companyId: "nope", name: "Zoom", monthlyCost: 10 } }),
+		).toMatch(/companyId must be a uuid/);
 	});
 
 	test("sequence fields validate on prospect", () => {
