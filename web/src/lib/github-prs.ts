@@ -9,6 +9,7 @@ import { eq } from "drizzle-orm";
 import { db } from "~/db";
 import { deliverables, githubInstallations, issues, pullRequests } from "~/db/schema";
 import { linkComponents } from "~/lib/entity-links";
+import { logIssueEvents } from "~/lib/issue-events";
 
 export type PullRequestPayload = {
 	action: string;
@@ -189,10 +190,12 @@ export async function applyPullRequest(
 			{ kind: "pull_request", id: row.id },
 			{ linkType: "pr", createdBy: "agent" },
 		);
+		await logIssueEvents([{ issueId: i.id, actor: "github", type: "linked_pr", toValue: `${repo}#${pr.number}` }]);
 		linked++;
 		const to = nextIssueStatus(i.status, payload.action, pr.merged, pr.draft === true);
 		if (to && to !== i.status) {
 			await db.update(issues).set({ status: to }).where(eq(issues.id, i.id));
+			await logIssueEvents([{ issueId: i.id, actor: "github", type: "status", fromValue: i.status, toValue: to }]);
 			statusChanged++;
 		}
 	}

@@ -22,6 +22,7 @@ import {
 	deliverableUpdates,
 	issues,
 	issueComments,
+	issueEvents,
 	users,
 	projectUpdates,
 	timeEntries,
@@ -80,6 +81,7 @@ import { createDoc } from "~/lib/docs";
 import { computeQuoteTotals } from "~/lib/quotes";
 import { getProjectQuery, getProjectsQuery } from "~/lib/queries";
 import { getProjectActuals } from "~/lib/quote-actuals";
+import { logIssueEvents } from "~/lib/issue-events";
 import type { Video } from "~/db/schema";
 import type { QuoteStatus } from "~/db/schema";
 
@@ -640,7 +642,7 @@ export const getIssueQuery = query(async (issueId: string) => {
 		.where(eq(issues.id, issueId))
 		.limit(1);
 	if (!issue) return null;
-	const [comments, prs] = await Promise.all([
+	const [comments, prs, events] = await Promise.all([
 		db.select().from(issueComments).where(eq(issueComments.issueId, issueId)).orderBy(asc(issueComments.createdAt)),
 		db
 			.select({
@@ -661,8 +663,9 @@ export const getIssueQuery = query(async (issueId: string) => {
 					eq(entityLinks.fromId, issueId),
 				),
 			),
+		db.select().from(issueEvents).where(eq(issueEvents.issueId, issueId)).orderBy(asc(issueEvents.createdAt)),
 	]);
-	return { ...issue, comments, prs };
+	return { ...issue, comments, prs, events };
 }, "admin-issue");
 
 export const createIssueAction = formAction(async (formData: FormData) => {
@@ -672,17 +675,38 @@ export const createIssueAction = formAction(async (formData: FormData) => {
 	if (!title) return { error: "Title is required" };
 	const projectId = String(formData.get("project_id") || "");
 	const status = String(formData.get("status") || "backlog") as IssueStatus;
-	await db.insert(issues).values({
-		title,
-		description: String(formData.get("description") || ""),
-		status,
-		priority: Number(formData.get("priority") ?? 0) || 0,
-		assignee: String(formData.get("assignee") || "") || null,
-		...(projectId ? { projectId } : {}),
-	});
+	const user = await getCurrentUser();
+	const [row] = await db
+		.insert(issues)
+		.values({
+			title,
+			description: String(formData.get("description") || ""),
+			status,
+			priority: Number(formData.get("priority") ?? 0) || 0,
+			assignee: String(formData.get("assignee") || "") || null,
+			...(projectId ? { projectId } : {}),
+			createdBy: user?.email ?? null,
+		})
+		.returning({ id: issues.id });
+	await logIssueEvents([{ issueId: row.id, type: "created" }]);
 	await revalidate(getIssuesQuery.key);
 	return { success: "Issue created." };
 }, "createIssue");
+
+// Inline "＋ New project…" from the New Issue dialog: bare-minimum hourly
+// active project (full editing lives on /admin/projects). Returns the id so
+// createIssueAction can claim it in the same submit.
+export const createProjectForIssueAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
+	const name = String(formData.get("new_project_name") || "").trim();
+	const companyId = String(formData.get("new_project_company") || "");
+	if (!name) return { error: "Project name is required." };
+	if (!companyId) return { error: "Company is required." };
+	const [row] = await db.insert(projects).values({ name, companyId }).returning({ id: projects.id });
+	await revalidate(getProjectsForSelectQuery.key);
+	return { projectId: row.id };
+}, "createProjectForIssue");
 
 export const createIssueCommentAction = formAction(async (formData: FormData) => {
 	"use server";

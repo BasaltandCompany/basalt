@@ -378,12 +378,14 @@ Respond with ONLY JSON: {"summary": "2-4 sentences", "findings": [{"path": "repo
 		console.log(`[runner] phase2(${model}) ok=${p2.ok} len=${p2.output?.length ?? 0}`);
 		if (p2.ok) {
 			const parsed = extractJson(p2.output);
-			if (parsed) {
+			// Only treat as JSON when it's a real review (summary present) — the
+			// service's parseReviewJson requires it; prose with stray braces would
+			// otherwise be sent as reviewJson and die server-side as 'no review'.
+			if (parsed && typeof parsed === "object" && typeof (parsed as { summary?: unknown }).summary === "string" && (parsed as { summary: string }).summary.trim()) {
 				reviewJson = p2.output;
 				usedModel = model;
 				break;
 			}
-			if (!reviewMarkdown) reviewMarkdown = p2.output;
 		}
 	}
 

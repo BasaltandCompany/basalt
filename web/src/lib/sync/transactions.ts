@@ -8,7 +8,6 @@
 // Server path: POST /api/tx applies the batch inside one db.transaction().
 // Ops are idempotent by construction (set values / upsert-by-uuid /
 // delete-if-exists) so a lost ack can't double-apply on replay.
-import { createStore } from "solid-js";
 import { diffChanges, nextBackoffMs, txApplied, type PoolRow, type TxChanges } from "./merge";
 import { applyTxToPool, guardTx, poolRow, revertTxInPool, settleTxGuards } from "./pool";
 import { idbQueue } from "./idb-queue";
@@ -35,7 +34,10 @@ export type WireTx = Pick<Tx, "id" | "kind" | "rowId" | "op"> & {
 	row?: PoolRow;
 };
 
-const [txStore, setTxStore] = createStore<Record<string, Tx>>({});
+// Internal tx bookkeeping. Deliberately NOT a Solid store: nothing reads it
+// reactively, and Solid 2 silently drops store writes made from portal event
+// handlers (Kobalte selects) — a plain object cannot lose writes.
+const txStore: Record<string, Tx> = {};
 const queue: string[] = []; // durable pending tx ids, FIFO
 const waiters = new Map<string, (outcome: "synced" | "failed") => void>();
 let draining = false;
@@ -85,9 +87,7 @@ export function transact(opts: {
 		...(opts.label ? { label: opts.label } : {}),
 	};
 
-	setTxStore((draft) => {
-		draft[tx.id] = tx;
-	});
+	txStore[tx.id] = tx;
 	applyTxToPool(tx);
 	guardTx(tx);
 	waiters.set(tx.id, () => {});
@@ -169,10 +169,8 @@ function kickIfPending(): void {
 function settle(tx: Tx, synced: boolean, error?: string): void {
 	const i = queue.indexOf(tx.id);
 	if (i !== -1) queue.splice(i, 1);
-	setTxStore((draft) => {
-		draft[tx.id].status = synced ? "synced" : "failed";
-		if (error) draft[tx.id].error = error;
-	});
+	txStore[tx.id].status = synced ? "synced" : "failed";
+	if (error) txStore[tx.id].error = error;
 	settleTxGuards(tx, synced);
 	if (synced) {
 		if (tx.durable) void idbQueue.remove(tx.id);
@@ -196,15 +194,11 @@ export async function bootSyncQueue(): Promise<void> {
 		const tx = raw as Tx;
 		if (!tx?.id || txStore[tx.id] || tx.status !== "pending") continue;
 		if (txApplied(poolRow(tx.kind, tx.rowId), tx)) {
-			setTxStore((draft) => {
-				draft[tx.id] = tx;
-			});
+			txStore[tx.id] = tx;
 			settle(tx, true);
 			continue;
 		}
-		setTxStore((draft) => {
-			draft[tx.id] = tx;
-		});
+		txStore[tx.id] = tx;
 		applyTxToPool(tx);
 		queue.push(tx.id);
 	}
