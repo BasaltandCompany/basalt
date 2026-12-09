@@ -53,17 +53,38 @@ jobs:
           # Only migrations already on main count: a PR's own new migration is
           # EXPECTED to be pending (auto-apply runs after merge). main-ahead-of-
           # prod = auto-apply broken = red.
-          git fetch --quiet --depth=1 origin main
-          main_tree=$(git ls-tree -r --name-only origin/main -- supabase/migrations/ | grep '\.sql$')
+          # Every unverifiable state fails LOUDLY: a silent set -e death (the
+          # old ls-tree|grep assignment, and the [ -z ] && break killing the
+          # retry loop whenever anything was pending) printed nothing, so red
+          # meant "unknown" with no way to tell flake from real drift.
+          git fetch --quiet --depth=1 origin main \
+            || { echo "::error::git fetch origin main failed — cannot verify drift"; exit 1; }
+          main_files=$(git ls-tree -r --name-only origin/main -- supabase/migrations/) \
+            || { echo "::error::git ls-tree origin/main failed — cannot verify drift"; exit 1; }
+          main_tree=$(echo "$main_files" | grep '\.sql$' || true)
+          if [ -z "$main_tree" ]; then
+            echo "::error::no .sql migrations on origin/main — unexpected repo state, cannot verify drift"
+            exit 1
+          fi
+          pending=""
           for i in $(seq 1 10); do
-            out=$(supabase migration list --output-format json </dev/null)
+            if ! out=$(supabase migration list --output-format json </dev/null); then
+              echo "::error::supabase migration list failed — cannot verify prod is in sync (attempt $i/10)"
+              echo "$out"
+              exit 1
+            fi
+            if ! echo "$out" | jq -e . >/dev/null 2>&1; then
+              echo "::error::migration list returned non-JSON — cannot verify drift (attempt $i/10)"
+              echo "$out"
+              exit 1
+            fi
             pending=""
             for v in $(echo "$out" | jq -r '.migrations[] | select(.local != "" and .remote == "") | .local'); do
               if echo "$main_tree" | grep -q "/${v}_"; then
                 pending="$pending $v"
               fi
             done
-            [ -z "$pending" ] && break
+            if [ -z "$pending" ]; then break; fi
             echo "main migrations still pending remotely (attempt $i/10):$pending — waiting for Supabase auto-apply"
             sleep 30
           done
@@ -82,10 +103,16 @@ jobs:
           # churn (default privileges, grants, comments, platform-managed
           # extensions — Supabase itself enables hypopg/index_advisor) is
           # noise, not drift.
-          git fetch --quiet --depth=1 origin main
+          git fetch --quiet --depth=1 origin main \
+            || { echo "::error::git fetch origin main failed — cannot verify schema drift"; exit 1; }
           rm -rf supabase/migrations
-          git checkout origin/main -- supabase/migrations
-          out=$(supabase db diff --linked --output-format json </dev/null)
+          git checkout origin/main -- supabase/migrations \
+            || { echo "::error::cannot check out main's migrations — cannot verify schema drift"; exit 1; }
+          if ! out=$(supabase db diff --linked --output-format json </dev/null); then
+            echo "::error::supabase db diff failed — cannot verify schema drift"
+            echo "$out"
+            exit 1
+          fi
           diff_sql=$(echo "$out" | jq -r '.diff // ""' \
             | awk '/^--/{next} /^$/{skip=0;next} skip{next} /basalt_notify_change|basalt_change/{skip=1;next} {print}' \
             | grep -vE '^(ALTER DEFAULT PRIVILEGES|GRANT|REVOKE|COMMENT ON|SET local|CREATE EXTENSION|--|$)' || true)
