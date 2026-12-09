@@ -1,5 +1,8 @@
 import type { APIEvent } from "filesystem-routing/api";
 import { isBotAuthor, type CheckSuiteEvent, type InstallationEvent, type IssueCommentEvent, type PullRequestEvent, verifySignature } from "~/lib/reviewer/github";
+import { db } from "~/db";
+import { webhookClaims } from "~/db/schema";
+import { sql } from "drizzle-orm";
 import { applyPullRequest } from "~/lib/github-prs";
 import { reviewerDeps } from "~/lib/reviewer/deps";
 import { deleteInstallation, findInstallationIdByOwner, upsertInstallation } from "~/lib/reviewer/ledger";
@@ -20,7 +23,21 @@ function json(body: unknown, status = 200) {
 	return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-const dedupeStore = new Map<string, number>();
+// Shared dedupe claim — lives in the ledger DB (webhook_claims), so it holds
+// across Fly instances and rolling deploys, not just within one process.
+async function claimWebhookEvent(key: string): Promise<boolean> {
+	try {
+		// Sweep expired claims opportunistically; the TTL bounds the table.
+		await db.execute(sql`delete from webhook_claims where claimed_at < now() - interval '2 minutes'`);
+		const inserted = await db.insert(webhookClaims).values({ key }).onConflictDoNothing().returning({ key: webhookClaims.key });
+		return inserted.length > 0;
+	} catch (e) {
+		// If the claim store is unreachable, process the event rather than
+		// dropping it — a rare double-run beats a dropped security lane.
+		console.error("[dedupe] claim store unavailable, processing event:", e);
+		return true;
+	}
+}
 
 export const POST = async (event: APIEvent) => {
 	const d = (() => {
@@ -59,7 +76,7 @@ export const POST = async (event: APIEvent) => {
 		if (eventName === "installation") return p.installation?.id == null ? null : `in:${p.installation.id}:${p.action}`;
 		return null;
 	})();
-	if (dedupeKey && !claimEvent(dedupeStore, dedupeKey, Date.now())) {
+	if (dedupeKey && !(await claimWebhookEvent(dedupeKey))) {
 		return json({ ok: true, deduped: true });
 	}
 

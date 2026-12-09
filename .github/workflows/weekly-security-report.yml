@@ -93,9 +93,14 @@ jobs:
           set -euo pipefail
           cd web/scripts/security
           # Fail closed: unset app secrets must be LOUD, not a silent
-          # downgrade to the shared PAT (privilege broadening). If neither
-          # credential source exists, the scan cannot access repos at all.
-          if [ -z "${GH_APP_ID:-}" ] || [ -z "${GH_APP_PRIVATE_KEY:-}" ]; then
+          # downgrade to the shared PAT (privilege broadening). A PARTIAL
+          # config (exactly one secret set — classic typo) fails outright;
+          # only a fully-unset pair downgrades to the PAT, and only if one exists.
+          if { [ -n "${GH_APP_ID:-}" ] && [ -z "${GH_APP_PRIVATE_KEY:-}" ]; } || { [ -z "${GH_APP_ID:-}" ] && [ -n "${GH_APP_PRIVATE_KEY:-}" ]; }; then
+            echo "::error::exactly one of GH_APP_ID/GH_APP_PRIVATE_KEY is set — ops typo in a secret name; fix it rather than silently downgrading" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if [ -z "${GH_APP_ID:-}" ]; then
             echo "[]" > /tmp/gh-tokens.json
             if [ -z "${SECURITY_GH_TOKEN:-}" ]; then
               echo "::error::GH_APP_ID/GH_APP_PRIVATE_KEY and SECURITY_GH_TOKEN are all unset — no GitHub credential for the scan" >> "$GITHUB_STEP_SUMMARY"
