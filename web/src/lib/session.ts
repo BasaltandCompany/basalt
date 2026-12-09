@@ -1,9 +1,6 @@
 import { getCookie, setCookie } from "~/lib/http";
 import { supabaseAdmin } from "./supabase";
-import { db } from "~/db";
-import { signClientSession, verifyClientSession } from "./client-session-token";
-import { clientMembers } from "~/db/schema";
-import { eq } from "drizzle-orm";
+import { signClientSession } from "./client-session-token";
 import type { User } from "@supabase/supabase-js";
 
 /** Session cookies for the Supabase tokens (admin dashboard + OAuth consent).
@@ -98,20 +95,4 @@ export async function signOut() {
 	setCookie("mc-admin", "", { ...COOKIE_OPTS, maxAge: 0 });
 }
 
-/** Admin vs portal discriminator for the engine endpoints (/api/tx, /api/sync).
- *  An mc-* session alone is NOT enough: the OAuth consent page signs in any
- *  Supabase user (portal members included) with those same cookies. Admin =
- *  marker cookie from /admin/login, or (for pre-marker sessions) a Supabase
- *  email that is not a portal member. An admin whose email also exists as a
- *  portal member re-logs in via /admin/login to pick up the marker. */
-export async function isAdminSession(): Promise<boolean> {
-	const supabase = await getAuthedClient();
-	if (!supabase) return false;
-	const marker = verifyClientSession(getCookie("mc-admin"), process.env.SUPABASE_SERVICE_KEY ?? "");
-	if (marker) return true;
-	const { data } = await supabase.auth.getUser();
-	const email = data.user?.email?.toLowerCase();
-	if (!email) return false;
-	const [member] = await db.select({ id: clientMembers.id }).from(clientMembers).where(eq(clientMembers.email, email)).limit(1);
-	return !member;
-}
+

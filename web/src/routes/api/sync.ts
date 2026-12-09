@@ -8,7 +8,7 @@ import type { APIEvent } from "filesystem-routing/api";
 import { asc, gt } from "drizzle-orm";
 import { db } from "~/db";
 import { changeEvents } from "~/db/schema";
-import { isAdminSession } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { fetchRowsForKinds, kindsForTable, SYNC_KINDS } from "~/lib/sync/sync-server";
 
 const CAP = 200; // max events per poll — beyond this the client refetches wholesale

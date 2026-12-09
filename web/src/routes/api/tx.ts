@@ -7,7 +7,7 @@
 // any Supabase user with the mc-* token cookies, so "has tokens" is not
 // "is admin" — portal members fail closed here.
 import type { APIEvent } from "filesystem-routing/api";
-import { isAdminSession } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { applyTxs, validateTx, type WireTx } from "~/lib/sync/sync-server";
 
 const MAX_BATCH = 200;
