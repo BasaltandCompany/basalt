@@ -8,7 +8,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { randomHex } from "~/lib/crypto";
 import { db } from "~/db";
-import { docs, shortLinks, textVersions, type Doc } from "~/db/schema";
+import { docs, quotes, shortLinks, textVersions, type Doc } from "~/db/schema";
 import { lintGateError, lintVoiceText, type LintResult, type VoiceScope } from "~/lib/voice-lint-db";
 import { docSurface } from "~/lib/voice-lint";
 import { brainCtaAppendix } from "~/lib/publish-core";
@@ -73,6 +73,15 @@ export async function getDoc(id: string): Promise<Doc | null> {
 	return row ?? null;
 }
 
+/** ASPTR-237: an agent save raced a quote's human status change — the quote
+ *  left draft while the write was in flight. Nothing landed (no body, no
+ *  version, no text history); agentWrite reports it as a conflict. */
+class QuoteBodyLockedError extends Error {
+	constructor(public status: string) {
+		super(`quote became ${status}`);
+	}
+}
+
 /** Returns the doc's new version number (unchanged if markdown identical). */
 export async function saveDocMarkdown(
 	id: string,
@@ -82,30 +91,58 @@ export async function saveDocMarkdown(
 ): Promise<number> {
 	const row = await getDoc(id);
 	if (!row) throw new Error(`doc not found: ${id}`);
+	// human touch = reviewed; agent write re-opens review. Publishing
+	// states survive the save — editing a scheduled doc must not
+	// silently unschedule it (the ticker publishes latest markdown).
+	// Doc["status"] annotation: without it TS widens the ternary result to
+	// string inside the landed() closure and .set() rejects it.
+	const nextStatus: Doc["status"] =
+		author === "human"
+			? row.status === "scheduled" || row.status === "publishing" || row.status === "published"
+				? row.status
+				: "final"
+			: "draft";
+	const landed = (tracked: { loroSnapshot: string; version: number }) => ({
+		markdown,
+		loroSnapshot: tracked.loroSnapshot,
+		version: tracked.version,
+		status: nextStatus,
+		...(chatUuid ? { chatUuid } : {}),
+	});
+
+	// ASPTR-237: a quote's legal body is an ordinary docs row, and the client
+	// portal renders the live markdown under the client's signature. A plain
+	// check-then-write races the human send (dashboard flips draft→sent while
+	// the agent save is in flight) and would land an edit under a sent quote.
+	// So agent saves hold the quote row's lock across the write: the edit
+	// either commits while the quote is still draft (landed before send) or
+	// the lock shows status ≠ draft and the write aborts before anything
+	// changed. Human saves skip the guard — Collin edits sent quotes in the
+	// dashboard by design.
+	if (author === "agent") {
+		return db.transaction(async (tx) => {
+			const [bodyQuote] = await tx
+				.select({ status: quotes.status })
+				.from(quotes)
+				.where(eq(quotes.bodyDocId, id))
+				.for("update");
+			if (bodyQuote && bodyQuote.status !== "draft") throw new QuoteBodyLockedError(bodyQuote.status);
+			// version history rides the SAME tx — a rollback after this call
+			// must not leave a stray text version behind (audit finding)
+			const tracked = await trackText("doc", id, row.loroSnapshot, author, markdown, tx);
+			if (!tracked) return row.version;
+			await tx.update(docs).set(landed(tracked)).where(eq(docs.id, id));
+			// mentions → entity_links backlinks. THE single server-side funnel for doc
+			// saves: editor autosave (PUT /api/docs/:id), ⌘S, and agent write_doc all
+			// land here, so backlinks exist without any agent effort. Never blocks the
+			// save on a link-sync failure.
+			await syncDocMentions(id, markdown).catch(() => {});
+			return tracked.version;
+		});
+	}
 	const tracked = await trackText("doc", id, row.loroSnapshot, author, markdown);
 	if (!tracked) return row.version;
-	await db
-		.update(docs)
-		.set({
-			markdown,
-			loroSnapshot: tracked.loroSnapshot,
-			version: tracked.version,
-			// human touch = reviewed; agent write re-opens review. Publishing
-			// states survive the save — editing a scheduled doc must not
-			// silently unschedule it (the ticker publishes latest markdown).
-			status:
-				author === "human"
-					? row.status === "scheduled" || row.status === "publishing" || row.status === "published"
-						? row.status
-						: "final"
-					: "draft",
-			...(chatUuid ? { chatUuid } : {}),
-		})
-		.where(eq(docs.id, id));
-	// mentions → entity_links backlinks. THE single server-side funnel for doc
-	// saves: editor autosave (PUT /api/docs/:id), ⌘S, and agent write_doc all
-	// land here, so backlinks exist without any agent effort. Never blocks the
-	// save on a link-sync failure.
+	await db.update(docs).set(landed(tracked)).where(eq(docs.id, id));
 	await syncDocMentions(id, markdown).catch(() => {});
 	return tracked.version;
 }
@@ -296,7 +333,7 @@ export async function agentWrite(input: {
 	chatUuid: string;
 	mode?: "append" | "replace";
 	genre?: string | null;
-}): Promise<{ docId: string; version: number; lint: LintResult } | ReturnType<typeof lintGateError>> {
+}): Promise<{ docId: string; version: number; lint: LintResult } | ReturnType<typeof lintGateError> | { ok: false; blocked: "quote_status"; error: string }> {
 	const row = await getDoc(input.docId);
 	if (!row) throw new Error(`doc not found: ${input.docId}`);
 
@@ -318,7 +355,22 @@ export async function agentWrite(input: {
 		await setDocGenre(input.docId, nextGenre);
 	}
 
-	const version = await saveDocMarkdown(input.docId, next, "agent", input.chatUuid);
+	let version: number;
+	try {
+		version = await saveDocMarkdown(input.docId, next, "agent", input.chatUuid);
+	} catch (e) {
+		// ASPTR-237: the quote left draft mid-write — report a structured
+		// conflict instead of throwing so both MCP callers surface it cleanly
+		// (write_doc passes results through, update_quote checks "error" in write).
+		if (e instanceof QuoteBodyLockedError) {
+			return {
+				ok: false as const,
+				blocked: "quote_status" as const,
+				error: `this doc is the body of a ${e.status} quote — the quote left draft during the write and nothing was changed. Collin edits sent quotes in the dashboard.`,
+			};
+		}
+		throw e;
+	}
 	// remaining violations (prefer-direction) ride back as advisory — scoped to
 	// this doc's kind+genre so post rules stay out of plain docs
 	return { docId: input.docId, version, lint };
