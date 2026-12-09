@@ -948,7 +948,10 @@ export const issues = pgTable(
 		index("idx_issues_project").on(t.projectId),
 		index("idx_issues_status").on(t.status),
 	],
-);
+// Internal tracker (admin + MCP only): enableRLS with no policies = default
+// deny for anon/authenticated keys; every server path uses the service role,
+// which bypasses RLS (finding rls:basalt:issues).
+).enableRLS();
 
 export const issueComments = pgTable(
 	"issue_comments",
@@ -962,7 +965,7 @@ export const issueComments = pgTable(
 		createdAt: timestamp("created_at").notNull().defaultNow(),
 	},
 	(t) => [index("idx_issue_comments_issue").on(t.issueId)],
-);
+).enableRLS(); // same internal-tracker default-deny as issues (finding rls:basalt:issue_comments)
 
 // Activity timeline for an issue (Linear-style feed): created / status /
 // priority / assignee moves + PR links. Comments stay in issue_comments and
