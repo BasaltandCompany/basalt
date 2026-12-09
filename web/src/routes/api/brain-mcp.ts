@@ -2193,37 +2193,41 @@ export async function POST(event: APIEvent) {
 					case "list_component_types":
 						result = { components: listComponentTypes() };
 						break;
-					// Named per-kind reads (get_<kind>) — generated from the registry.
-					// Same payload as get_component; sensitive/oversized fields are
-					// omitted per NAMED_READ_OMIT (secure-share token, meeting transcript).
-					case "named_component_read": {
-						const slug = toolName.slice(4);
-						const kind = getComponent(slug) ? slug : slug.replaceAll("_", "-");
-						const inputId = String(toolArgs.id ?? "");
-						const def = getComponent(kind);
-						if (!def) {
-							result = { error: `unknown kind "${slug}" — call list_component_types` };
-							break;
-						}
-						// same id discipline as get_component: validate BEFORE any db round-trip
-						const id = kind === "issue" ? await resolveIssueId(inputId) : inputId;
-						if (kind !== "short-link" && !UUID_RE.test(id)) {
-							result = { error: kind === "issue" && issueNumber(inputId) !== null && !id
-								? `no issue ${inputId}`
-								: `"${inputId}" is not a valid ${kind} id (uuid expected${kind === "issue" ? " or ISS-<n> key" : "; short-link takes its slug"})` };
-							break;
-						}
-						const card = await resolveCard({ kind, id });
-						const links = await linksFor({ kind, id });
-						const rawRow = card.deleted ? null : ((await loadRow(def, id)) ?? null);
-						const row = rawRow ? rowForNamedRead(kind, rawRow) : null;
-						if (!card.deleted && card.title) noteRead(readSession, [`${kind}:${id}`, nameKey(kind, card.title)]);
+					// Advertised generated tools (get_<kind>, create_<kind>, update_<kind>) —
+					// the switch has no dynamic cases, so unmatched names route here: reads
+					// for get_*, writes for create_/update_*, anything else falls through to
+					// the unknown-tool error.
+					default: {
+						const isNamedRead = toolName.startsWith("get_");
+						const isNamedWrite = toolName.startsWith("create_") || toolName.startsWith("update_");
+						if (!isNamedRead && !isNamedWrite) return rpcError(id, -32601, `Unknown tool: ${toolName}`);
+						if (isNamedRead) {
+							const slug = toolName.slice(4);
+							const kind = getComponent(slug) ? slug : slug.replaceAll("_", "-");
+							const inputId = String(toolArgs.id ?? "");
+							const def = getComponent(kind);
+							if (!def) {
+								result = { error: `unknown kind "${slug}" — call list_component_types` };
+								break;
+							}
+							// same id discipline as get_component: validate BEFORE any db round-trip
+							const id = kind === "issue" ? await resolveIssueId(inputId) : inputId;
+							if (kind !== "short-link" && !UUID_RE.test(id)) {
+								result = { error: kind === "issue" && issueNumber(inputId) !== null && !id
+									? `no issue ${inputId}`
+									: `"${inputId}" is not a valid ${kind} id (uuid expected${kind === "issue" ? " or ISS-<n> key" : "; short-link takes its slug"})` };
+								break;
+							}
+							const card = await resolveCard({ kind, id });
+							const links = await linksFor({ kind, id });
+							const rawRow = card.deleted ? null : ((await loadRow(def, id)) ?? null);
+							const row = rawRow ? rowForNamedRead(kind, rawRow) : null;
+							if (!card.deleted && card.title) noteRead(readSession, [`${kind}:${id}`, nameKey(kind, card.title)]);
 							result = { card, row, links };
 							break;
 						}
-					// Named per-kind writes (create_<kind>/update_<kind>) — field whitelist
-					// lives in NAMED_WRITES (registry); per-kind validation lives here.
-					case "named_component_write": {
+						// Named per-kind writes (create_<kind>/update_<kind>) — field whitelist
+						// lives in NAMED_WRITES (registry); per-kind validation lives here.
 						const op: "create" | "update" = toolName.startsWith("create_") ? "create" : "update";
 						const slug = toolName.slice(7);
 						const kind = getComponent(slug) ? slug : slug.replaceAll("_", "-");
@@ -2348,14 +2352,14 @@ export async function POST(event: APIEvent) {
 							break;
 						}
 						// update_<kind>
-						const id = String(toolArgs.id ?? "");
-						const rows = (await db.select().from(def.table!).where(eq(tbl.id, id)).limit(1)) as unknown as Record<string, unknown>[];
+						const rowId = String(toolArgs.id ?? "");
+						const rows = (await db.select().from(def.table!).where(eq(tbl.id, rowId)).limit(1)) as unknown as Record<string, unknown>[];
 						const row = rows[0];
 						if (!row) {
 							result = { error: `${kind} id not found — search_components has ids` };
 							break;
 						}
-						const rg = requireRead(readSession, [`${kind}:${id}`, nameKey(kind, String(row.name ?? row.title ?? row.slug ?? ""))], `call get_${toolName.slice(7).replaceAll("-", "_")}, get_component, or search_components first`);
+						const rg = requireRead(readSession, [`${kind}:${rowId}`, nameKey(kind, String(row.name ?? row.title ?? row.slug ?? ""))], `call get_${toolName.slice(7).replaceAll("-", "_")}, get_component, or search_components first`);
 						if (!rg.ok) {
 							result = rg;
 							break;
@@ -2443,12 +2447,12 @@ export async function POST(event: APIEvent) {
 							break;
 						}
 						try {
-							await db.update(def.table!).set(patch as never).where(eq(tbl.id, id));
+							await db.update(def.table!).set(patch as never).where(eq(tbl.id, rowId));
 						} catch (e) {
 							result = { error: e instanceof Error && "code" in e && (e as { code?: string }).code === "23505" ? "that unique value already exists (e.g. the email belongs to a person)" : String(e instanceof Error ? e.message : e) };
 							break;
 						}
-						result = { id, kind, updated: Object.keys(patch) };
+						result = { id: rowId, kind, updated: Object.keys(patch) };
 						break;
 					}
 					case "get_component": {
@@ -3536,8 +3540,7 @@ export async function POST(event: APIEvent) {
 					result = { client_id: data?.client_id ?? clientId, updated: update, note: "redirect_uris replaced the whole list" };
 					break;
 				}
-					default:
-						return rpcError(id, -32601, `Unknown tool: ${toolName}`);
+					// (no trailing default: the generated-tool router above handles it)
 				}
 				return rpcResponse(id, {
 					content: [{ type: "text", text: JSON.stringify(result, null, 2) }],

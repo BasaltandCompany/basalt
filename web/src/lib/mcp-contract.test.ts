@@ -47,7 +47,12 @@ test("a named read is generated per registered kind and sensitive fields never r
 	expect(omit).toContain('meeting: ["transcriptJson"]');
 	const routeList = route.slice(route.indexOf('case "tools/list"'), route.indexOf('case "tools/call"'));
 	expect(routeList).toContain("[...TOOLS, ...namedReadTools(), ...namedWriteTools()]");
-	const nc = route.slice(route.indexOf('case "named_component_read"'), route.indexOf('case "get_component"'));
+	// the advertised get_<kind>/create_<kind>/update_<kind> names route through
+	// the default-block router (the switch has no dynamic cases)
+	const nc = route.slice(route.indexOf("const isNamedRead"), route.indexOf('case "get_component"'));
+	expect(nc).toContain('toolName.startsWith("get_")');
+	expect(nc).toContain('toolName.startsWith("create_") || toolName.startsWith("update_")');
+	expect(nc).toContain('Unknown tool: ${toolName}');
 	expect(nc).toContain("rowForNamedRead(kind, rawRow)");
 	expect(nc).toContain("await resolveIssueId(inputId)");
 	expect(nc).toContain('nameKey(kind, card.title)');
@@ -58,11 +63,11 @@ test("a named read is generated per registered kind and sensitive fields never r
 	const cardAt = nc.indexOf("resolveCard({ kind, id })");
 	expect(validateAt).toBeGreaterThan(-1);
 	expect(cardAt).toBeGreaterThan(validateAt);
-		expect(nc).toContain('`no issue ${inputId}`');
+	expect(nc).toContain('`no issue ${inputId}`');
 });
 
 test("contact create validates the company before inserting and commits member + membership atomically", () => {
-	const wt = route.slice(route.indexOf('case "named_component_write"'), route.indexOf('case "get_component"'));
+	const wt = route.slice(route.indexOf("const isNamedRead"), route.indexOf('case "get_component"'));
 	const contact = wt.slice(wt.indexOf('case "contact": {', wt.indexOf("op === \"create\"")), wt.indexOf('case "project": {', wt.indexOf("op === \"create\"")));
 	const companyCheckAt = contact.indexOf("company_id not found");
 	const insertAt = contact.indexOf("tx.insert(clientMembers)");
@@ -89,7 +94,7 @@ test("named writes exist only for the agreed kinds and stay inside their field w
 	expect(writes).not.toContain("activeScan");
 	expect(writes).not.toContain("templates");
 	expect(writes).not.toContain("clientVisible");
-	const wt = route.slice(route.indexOf('case "named_component_write"'), route.indexOf('case "get_component"'));
+	const wt = route.slice(route.indexOf("const isNamedRead"), route.indexOf('case "get_component"'));
 	// update path keeps the read-before-write gate and reports unique-violations
 	expect(wt).toContain("requireRead(readSession");
 	expect(wt).toContain("23505");
