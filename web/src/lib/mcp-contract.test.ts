@@ -347,6 +347,9 @@ test("named reads validate ids before queries, flag truncation, and carry per-ki
 	}
 	expect(nb).toContain("brainRide(p.name)");
 	expect(registry).toContain('company: "Rides the company brain');
+	// round-6 review: a generated get_<kind> never collides with a hand-written tool
+	expect(registry).toContain('const NAMED_READ_SKIP = new Set(["doc"])');
+	expect(registry).toContain("!NAMED_READ_SKIP.has(d.kind)");
 	// the query tool teaches what the brain IS with concrete example probes
 	const qd = toolDef(route, "query");
 	expect(qd).toContain("who owes what");

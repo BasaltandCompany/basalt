@@ -704,10 +704,15 @@ const READ_EXTRAS: Record<string, string> = {
 	prospect: "Rides the prospect's brain page: distilled brief + top facts when one exists.",
 	deliverable: "Rides the parent project's brain page: distilled brief + top facts when one exists.",
 };
+
+/** Kinds whose generated get_<kind> would collide with a hand-written tool —
+ *  the hand-written one is deeper (get_doc carries the markdown body and
+ *  version history a row-read can't) and stays. */
+const NAMED_READ_SKIP = new Set(["doc"]);
 /** One get_<kind> per registered kind, generated from the registry — adding a
  *  component exposes its named read for free (the registry is the map). */
 export function namedReadTools(): NamedReadTool[] {
-	return Object.values(COMPONENTS).map((d) => {
+	return Object.values(COMPONENTS).filter((d) => !NAMED_READ_SKIP.has(d.kind)).map((d) => {
 		const idDesc = d.kind === "issue" ? "row id (uuid) or its ISS-<n> key" : d.kind === "short-link" ? "its slug (e.g. promo-2026)" : UUID_HINT;
 		const omit = NAMED_READ_OMIT[d.kind]?.length ? ` Omits ${NAMED_READ_OMIT[d.kind]!.join(" and ")}.` : "";
 		const extra = READ_EXTRAS[d.kind];
