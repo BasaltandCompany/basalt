@@ -6,12 +6,17 @@ This codebase exists to run a consulting firm. Every business object in that fir
 
 1. **The registry is the map of the business.** `web/src/registry/registry.ts` defines every component in one file — kind, label, teaching description, status vocabulary, links. Read it first when you need to know what exists; it replaces paraphrasing the schema.
 2. **Adding a business object = `defineComponent()` + its own table + an admin route + registration in the registry.** Never bolt columns onto another component's table (videos were 9 columns on `outreach_prospects` before they were promoted — that was the anti-pattern). Never invent a new bespoke linking scheme.
-3. **Ownership vs reference.** Real FKs mean ownership and cascade deletes (project → company, video → prospect). Cross-references and mentions (`@[kind:id]` in docs, agent-created links) go in `entity_links` — a deleted target degrades to a "deleted" card, it never cascades. Existing FKs were NOT migrated into `entity_links`; `get_component`/`list_links` report both.
-4. **Before hand-rolling an MCP tool, check `list_component_types`** on `/api/brain-mcp`. Generic component tools (`get_component`, `search_components`, `link_components`, `list_links`, `create_video`) already cover the registry; new components get MCP presence for free from here on.
+3. **Ownership vs reference.** Real FKs mean ownership and cascade deletes (project → company, video → prospect). Cross-references and mentions (`@[kind:id]` in docs, agent-created links) go in `entity_links` — a deleted target degrades to a "deleted" card, it never cascades. Existing FKs were NOT migrated into `entity_links`; every kind's `get_<kind>` read and `list_links` report both.
+4. **Before hand-rolling an MCP tool, check `list_component_types`** on `/api/brain-mcp`. Every registered kind gets a named `get_<kind>` read plus a `create_/update_<kind>` where the registry whitelist allows one, on top of `search_components`/`link_components`/`list_links` — new components get MCP presence for free from here on.
 5. **State is public.** Every component exposes a card (title, status, subtitle, links) via `resolveCard`. Build views, mentions, and hover states on cards — not bespoke per-page queries.
 6. **Admin interactions are transactions.** Migrated surfaces render from the sync pool and write via `transact()` (`web/src/lib/sync/`, guide in `docs/transactional-ui.md`) — optimistic UI, durable queue, server reconciles. New admin surfaces follow the same pattern; query+revalidate is the legacy path.
 
 Deliberately NOT registered: the brain subsystem (`brain_pages`, `brain_facts`, …) keeps its own vocabulary (entity slugs). Unifying the two is a future, explicit decision.
+
+## Development workflow: the ISS loop
+
+Start every dev task from its `ISS-<n>` issue via the brain-mcp tools (keys resolve directly: `get_issue(id="ISS-<n>")`), resolve open questions with Collin, get the plan approved, then implement. After opening the `ISS-<n>` PR, wait on reviewer feedback with pi-pager and work every finding to a fix, a reasoned reply, or a resolved thread. The full loop lives in `.agents/skills/basalt-dev-loop/SKILL.md` — follow it rather than improvising the hand-off.
+
 
 ## Database migrations — always drizzle-kit, never hand-written SQL
 

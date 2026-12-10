@@ -13,6 +13,7 @@ import { and, eq, ilike, isNotNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { db } from "~/db";
 import { getRunStages } from "~/lib/funnels";
+import { issueNumber } from "~/lib/issue-key";
 import {
 	companies,
 	clientMembers,
@@ -34,6 +35,7 @@ import {
 	deliverables,
 	agentRuns,
 	issues,
+	ISSUE_STATUSES,
 	issueComments,
 	projectUpdates,
 	projectProofs,
@@ -322,7 +324,7 @@ const agentRun = defineComponent({
 // deliverables: deliverables are client-visible contract work shown in the
 // portal; issues are internal and never exposed there. projectId is a
 // reference (SET NULL on delete), so an issue survives its project. PRs link
-// via entity_links (ISS-<n> key, lib/github-prs.ts); get_component attaches
+// via entity_links (ISS-<n> key, lib/github-prs.ts); the issue read attaches
 // the comment thread as issue extras (same pattern as quote items).
 const issue = defineComponent({
 	kind: "issue",
@@ -337,6 +339,7 @@ const issue = defineComponent({
 			.join(" · ") || null,
 	status: {
 		get: (r) => r.status,
+		all: [...ISSUE_STATUSES],
 		labels: {
 			in_progress: "in progress",
 			in_review: "in review",
@@ -561,7 +564,7 @@ const funnelRun = defineComponent({
 });
 
 // Custom load: generic table load alone would hide the per-stage verdicts —
-// get_component on a run without this shows a header and zero companies.
+// a run read without this shows a header and zero companies.
 type FunnelItemRow = typeof funnelItems.$inferSelect & {
 	stageResults?: { stage: string; verdict: string; note: string | null; method: string; evidenceUrl: string | null; checkedAt: Date }[];
 	totalStages?: number | null;
@@ -665,6 +668,154 @@ export function getComponent(kind: string): AnyComponentDefinition | undefined {
 	return COMPONENTS[kind];
 }
 
+/** Row fields a named read never returns — secrets and oversized blobs. */
+export const NAMED_READ_OMIT: Record<string, readonly string[]> = {
+	// the token IS the guest upload link (its URL is /drop/<token>) and the
+	// wrapped DEK is key material — the row's purpose is metadata, not secrets
+	"secure-share": ["token", "wrappedDek"],
+	// meetings are documents rows; the transcript is a huge string the
+	// scalar projection alone would truncate mid-word — omit it entirely
+	meeting: ["transcriptJson"],
+};
+
+/** Apply the per-kind omit list to a raw row (no-op for most kinds). */
+export function rowForNamedRead(kind: string, row: Record<string, unknown>): Record<string, unknown> {
+	const omit = NAMED_READ_OMIT[kind];
+	if (!omit?.length) return row;
+	return Object.fromEntries(Object.entries(row).filter(([k]) => !omit.includes(k)));
+}
+
+export type NamedReadTool = {
+	name: string;
+	description: string;
+	inputSchema: { type: "object"; properties: Record<string, unknown>; required?: string[] };
+};
+
+const UUID_HINT = "row id (uuid, from search_components)";
+
+/** Per-kind payload notes — what a named read carries beyond the generic card/row/links shape. */
+const READ_EXTRAS: Record<string, string> = {
+	issue: "Returns the card, the FULL description (never truncated), and the comment thread; accepts an ISS-<n> key or uuid.",
+	quote: "Returns the card, the scalar row, the priced line items, and computed totals.",
+	"email-draft": "Returns the card, the scalar row, and the full draft body (the payload create_email_draft revisions need).",
+	company: "Rides the company brain: distilled brief, top facts, and open loops when a brain page exists — no separate query call needed.",
+	contact: "Rides the person's brain page: distilled brief + top facts when one exists.",
+	project: "Rides the project's brain page: distilled brief + top facts when one exists.",
+	prospect: "Rides the prospect's brain page: distilled brief + top facts when one exists.",
+	deliverable: "Rides the parent project's brain page: distilled brief + top facts when one exists.",
+};
+
+/** Kinds whose generated get_<kind> would collide with a hand-written tool —
+ *  the hand-written one is deeper (get_doc carries the markdown body and
+ *  version history a row-read can't) and stays. */
+const NAMED_READ_SKIP = new Set(["doc"]);
+/** One get_<kind> per registered kind, generated from the registry — adding a
+ *  component exposes its named read for free (the registry is the map). */
+export function namedReadTools(): NamedReadTool[] {
+	return Object.values(COMPONENTS).filter((d) => !NAMED_READ_SKIP.has(d.kind)).map((d) => {
+		const idDesc = d.kind === "issue" ? "row id (uuid) or its ISS-<n> key" : d.kind === "short-link" ? "its slug (e.g. promo-2026)" : UUID_HINT;
+		const omit = NAMED_READ_OMIT[d.kind]?.length ? ` Omits ${NAMED_READ_OMIT[d.kind]!.join(" and ")}.` : "";
+		const extra = READ_EXTRAS[d.kind];
+		return {
+			name: `get_${d.kind.replaceAll("-", "_")}`,
+			description: `One ${d.label} by id — ${d.description.slice(0, 180)}${omit} Payload: card, row (scalar subset, 200-char caps), links in both directions.${extra ? ` ${extra}` : ""} list_component_types maps every kind.`,
+			inputSchema: {
+				type: "object",
+				properties: {
+					id: { type: "string", description: idDesc },
+					chat_uuid: { type: "string", description: "your session id — scopes the read-before-write ledger" },
+				},
+				required: ["id"],
+			},
+		};
+	});
+}
+
+/** Named-write policy — which fields create_<kind>/update_<kind> may touch.
+ *  A kind absent here has NO agent write path: money (invoices, quotes are
+ *  already served by their own draft-only tools), client broadcasts, consent
+ *  workflows, externally owned rows (Gmail threads, webhook mirrors, reviewer
+ *  records), human decisions (users, secure shares, active scans, savings
+ *  ledger, private proof evidence). That absence IS the policy. */
+export const NAMED_WRITES: Record<string, { create?: readonly string[]; update?: readonly string[] }> = {
+	company: { create: ["name"], update: ["name", "aliases"] },
+	contact: { create: ["name", "email", "company_id"], update: ["name", "email", "is_active"] },
+	project: { create: ["name", "company_id", "engagement_type", "notes"], update: ["name", "status", "start_date", "end_date", "notes"] },
+	deliverable: { create: ["project_id", "title", "description"], update: ["title", "description", "status"] },
+	video: { update: ["title", "description"] },
+	campaign: { update: ["name", "description"] },
+	tech_asset: { create: ["company_id", "kind", "name", "cpe", "notes"], update: ["name", "cpe", "notes"] },
+};
+
+const WRITE_NOTES: Record<string, { create?: string; update?: string }> = {
+	company: { update: "aliases is comma-separated; empty clears it." },
+	contact: { create: "No invite email is sent — portal invites stay human-run.", update: "email must stay unique; is_active=false deactivates instead of deleting." },
+	project: { create: "engagement_type is retainer|hourly|project; pricing fields stay human-managed.", update: "status is active|paused|completed; pricing fields stay human-managed." },
+	deliverable: { create: "Appends to the project's deliverable list.", update: "status is planned|in_progress|review|completed|blocked." },
+	video: { update: "Watch telemetry and the prospect owner are server-owned — not editable here." },
+	campaign: { update: "Sequence templates live in set_campaign_templates; name/description only here." },
+	tech_asset: { create: "kind is repo|site|host; repos are owner/name, sites are http(s) URLs, cpe is hosts-only. Active scanning stays OFF — enabling it is a human decision on /admin/tech.", update: "name/cpe/notes only — kind, company, and the active-scan toggle are human-managed." },
+};
+
+const WRITE_FIELD_DESC: Record<string, string> = {
+	name: "display name (required on create)",
+	aliases: "comma-separated pseudonyms — empty clears",
+	email: "unique address, lowercased",
+	company_id: "companies id — search_components has ids",
+	project_id: "projects id — search_components has ids",
+	engagement_type: "retainer | hourly | project",
+	status: "per-kind status value (see the tool description)",
+	start_date: "YYYY-MM-DD",
+	end_date: "YYYY-MM-DD",
+	title: "display title",
+	description: "free text",
+	notes: "free text",
+	kind: "repo | site | host",
+	cpe: "CPE string — hosts only",
+	is_active: "false deactivates the profile",
+};
+
+/** create_<kind>/update_<kind> per NAMED_WRITES, generated from the registry.
+ *  Schema names are the policy names verbatim — the whitelist and the
+ *  advertised schema must never drift. */
+export function namedWriteTools(): NamedReadTool[] {
+	const tools: NamedReadTool[] = [];
+	for (const d of Object.values(COMPONENTS)) {
+		const spec = NAMED_WRITES[d.kind];
+		if (!spec) continue;
+		const toolName = d.kind.replaceAll("-", "_");
+		const notes = WRITE_NOTES[d.kind] ?? {};
+		if (spec.create) {
+			const required = spec.create.filter((f) => !["description", "notes", "cpe", "engagement_type"].includes(f));
+			tools.push({
+				name: `create_${toolName}`,
+				description: `Create one ${d.label}: ${spec.create.join(", ")}. ${notes.create ?? ""} Read it back with get_${toolName}.`.trim(),
+				inputSchema: {
+					type: "object",
+					properties: Object.fromEntries(spec.create.map((f) => [f, { type: f === "is_active" ? "boolean" : "string", description: WRITE_FIELD_DESC[f] }])),
+					required,
+				},
+			});
+		}
+		if (spec.update) {
+			tools.push({
+				name: `update_${toolName}`,
+				description: `Update one ${d.label}: ${spec.update.join(", ")} (unspecified fields unchanged). ${notes.update ?? ""} Read-before-write: call get_${toolName} (or search_components) first.`.trim(),
+				inputSchema: {
+					type: "object",
+					properties: {
+						id: { type: "string", description: UUID_HINT },
+						...Object.fromEntries(spec.update.map((f) => [f, { type: f === "is_active" ? "boolean" : "string", description: WRITE_FIELD_DESC[f] }])),
+						chat_uuid: { type: "string", description: "your session id — scopes the read-before-write ledger" },
+					},
+					required: ["id"],
+				},
+			});
+		}
+	}
+	return tools;
+}
+
 /** Discovery list: kinds, labels, teaching descriptions, status vocab. */
 export function listComponentTypes(): ComponentTypeSummary[] {
 	return Object.values(COMPONENTS).map((d) => ({
@@ -745,6 +896,14 @@ function cardFromRow(def: AnyComponentDefinition, row: Record<string, unknown>):
 export async function searchAll(q: string, limitPerKind = 5): Promise<{ hits: ComponentSearchHit[]; truncated: boolean }> {
 	const needle = `%${q.trim()}%`;
 	if (!q.trim()) return { hits: [], truncated: false };
+	// An issue key identifies one row, even when its title does not mention the key.
+	const number = issueNumber(q);
+	if (number !== null) {
+		const [row] = await db.select().from(issues).where(eq(issues.number, number)).limit(1);
+		if (!row) return { hits: [], truncated: false };
+		const { kind, id, title, subtitle, status, statusLabel } = cardFromRow(issue as AnyComponentDefinition, row);
+		return { hits: [{ kind, id, title, subtitle, status, statusLabel }], truncated: false };
+	}
 	const results = await Promise.all(
 		Object.values(COMPONENTS)
 			.filter((d) => d.table && d.search?.columns.length)

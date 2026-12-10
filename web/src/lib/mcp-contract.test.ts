@@ -5,6 +5,7 @@
 import { test, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { issueNumber } from "./issue-key";
 
 const root = join(import.meta.dir, "..", "..");
 const route = readFileSync(join(root, "src/routes/api/brain-mcp.ts"), "utf8");
@@ -15,6 +16,107 @@ const mentions = readFileSync(join(root, "src/lib/entity-links.ts"), "utf8");
 const workspace = readFileSync(join(root, "src/lib/brain/workspace-search.ts"), "utf8");
 const docsLib = readFileSync(join(root, "src/lib/docs.ts"), "utf8");
 const crdtLib = readFileSync(join(root, "src/lib/crdt-text-db.ts"), "utf8");
+
+test("ISS keys are exact positive integers, not prefix or unsafe-number matches", () => {
+	expect(issueNumber(" iss-6 ")).toBe(6);
+	expect(issueNumber("ISS-180")).toBe(180);
+	for (const bad of ["ISS-18x", "ISS-018", "ISS-0", "ISS--6", "ISS-6-foo", "ISS-9007199254740992"]) {
+		expect(issueNumber(bad)).toBeNull();
+	}
+});
+
+test("issue lookup preserves canonical UUIDs and returns its complete description", () => {
+	expect(registry).toContain("where(eq(issues.number, number))");
+	expect(registry).toContain("cardFromRow(issue as AnyComponentDefinition, row)");
+	const nr = route.slice(route.indexOf("const isNamedRead"), route.indexOf('case "get_person"'));
+	expect(nr).toContain("resolveIssueId(inputId)");
+	// the full-description exception lives in the shared projectRow
+	expect(route).toContain('kind === "issue" && k === "description"');
+	expect(registry).toContain("all: [...ISSUE_STATUSES]");
+	for (const tool of ["update_issue", "add_issue_comment"]) {
+		expect(route.slice(route.indexOf(`case "${tool}"`))).toContain("resolveIssueId(String(toolArgs.issue_id");
+	}
+});
+
+test("a named read is generated per registered kind and sensitive fields never ride a named read", () => {
+	const named = registry.slice(registry.indexOf("export function namedReadTools"), registry.indexOf("// ── Row loading + cards"));
+	expect(named).toContain('name: `get_${d.kind.replaceAll("-", "_")}`');
+	expect(named).toContain('d.kind === "issue" ? "row id (uuid) or its ISS-<n> key"');
+	expect(named).toContain('d.kind === "short-link" ? "its slug');
+	const omit = registry.slice(registry.indexOf("export const NAMED_READ_OMIT"), registry.indexOf("export type NamedReadTool"));
+	expect(omit).toContain('"secure-share": ["token", "wrappedDek"]');
+	expect(omit).toContain('meeting: ["transcriptJson"]');
+	const routeList = route.slice(route.indexOf('case "tools/list"'), route.indexOf('case "tools/call"'));
+	expect(routeList).toContain("[...TOOLS, ...namedReadTools(), ...namedWriteTools()]");
+	// the advertised get_<kind>/create_<kind>/update_<kind> names route through
+	// the default-block router (the switch has no dynamic cases)
+	const nc = route.slice(route.indexOf("const isNamedRead"), route.indexOf('case "get_person"'));
+	expect(nc).toContain('toolName.startsWith("get_")');
+	expect(nc).toContain('toolName.startsWith("create_") || toolName.startsWith("update_")');
+	expect(nc).toContain('Unknown tool: ${toolName}');
+	// named reads share the generic scalar projection (projectRow) +
+	// 200-char cap via projectRow (issue description rides untruncated)
+	expect(nc).toContain("projectRow(kind,");
+	expect(nc).toContain("truncated: true");
+	expect(route).toContain('Object.entries(rowForNamedRead(kind, rawRow))');
+	expect(route).toContain("await resolveIssueId(inputId)");
+	expect(nc).toContain('nameKey(kind, card.title)');
+	// PR review: named reads validate ids BEFORE any db round-trip (same
+	// discipline everywhere) — malformed uuids and missing ISS keys
+	// return the structured error, never a raw lookup
+	const validateAt = nc.indexOf("UUID_RE.test(id)");
+	const cardAt = nc.indexOf("resolveCard({ kind, id })");
+	expect(validateAt).toBeGreaterThan(-1);
+	expect(cardAt).toBeGreaterThan(validateAt);
+	expect(nc).toContain('`no issue ${inputId}`');
+});
+
+test("contact create validates the company before inserting and commits member + membership atomically", () => {
+	const wt = route.slice(route.indexOf("const isNamedRead"), route.indexOf('case "get_person"'));
+	const contact = wt.slice(wt.indexOf('case "contact": {', wt.indexOf("op === \"create\"")), wt.indexOf('case "project": {', wt.indexOf("op === \"create\"")));
+	const companyCheckAt = contact.indexOf("company_id not found");
+	const insertAt = contact.indexOf("tx.insert(clientMembers)");
+	expect(companyCheckAt).toBeGreaterThan(-1);
+	expect(insertAt).toBeGreaterThan(companyCheckAt);
+	expect(contact).toContain("db.transaction");
+	expect(contact).toContain("tx.insert(clientCompanyMembers)");
+	// round-5 review: uuid-format guards run BEFORE any query on the write paths
+	expect(wt.indexOf('foreignIdError = `${f} must be a uuid')).toBeGreaterThan(wt.indexOf("op === \"create\""));
+	const rowGuardAt = wt.indexOf("if (!UUID_RE.test(rowId))");
+	const rowSelectAt = wt.indexOf("db.select().from(def.table!)");
+	expect(rowGuardAt).toBeGreaterThan(-1);
+	expect(rowSelectAt).toBeGreaterThan(rowGuardAt);
+	expect(route.slice(route.indexOf('case "update_quote"'), route.indexOf("── Short links", route.indexOf('case "update_quote"')))).toContain("if (!UUID_RE.test(quoteId))");
+});
+
+test("named writes exist only for the agreed kinds and stay inside their field whitelist", () => {
+	const writes = registry.slice(registry.indexOf("export const NAMED_WRITES"), registry.indexOf("const WRITE_NOTES"));
+	// exact allow-list: scope creep here is a policy failure, not a refactor
+	for (const allowed of ["company", "contact", "project", "deliverable", "video", "campaign", "tech_asset"]) {
+		expect(writes).toContain(`${allowed}: {`);
+	}
+	for (const forbidden of ["invoice", "quote", "secure-share", "user", "proof", "project-update", "agent-run", "email-thread", "pull_request", "pr_review", "security_finding", "sequence-template", "meeting", "short-link", "funnel-run", "funnel-item", "tool", "issue", "techAsset", "company:"]) {
+		// forbidden kinds appear only in the comment text, never as policy keys —
+		// skip comment noise by checking the kind is not a key line
+		if (["company:"].includes(forbidden)) continue;
+		expect(writes.includes(`\n\t${forbidden}: {`)).toBe(false);
+	}
+	// destructive/decided-elsewhere fields are never whitelisted
+	expect(writes).not.toContain("url");
+	expect(writes).not.toContain("activeScan");
+	expect(writes).not.toContain("templates");
+	expect(writes).not.toContain("clientVisible");
+	const wt = route.slice(route.indexOf("const isNamedRead"), route.indexOf('case "get_person"'));
+	// update path keeps the read-before-write gate and reports unique-violations
+	expect(wt).toContain("requireRead(readSession");
+	expect(wt).toContain("23505");
+	// tech-asset create can never arm active scans (human decision on /admin/tech)
+	expect(wt).toContain("activeScan: false");
+	// create/update tool names come from the registry generator, not by hand
+	const gen = registry.slice(registry.indexOf("export function namedWriteTools"), registry.indexOf("/** Discovery list"));
+	expect(gen).toContain("`create_${toolName}`");
+	expect(gen).toContain("`update_${toolName}`");
+});
 
 /** Slice of `source` from the tool definition `name` to the next definition. */
 function toolDef(source: string, name: string): string {
@@ -29,7 +131,7 @@ const LEDGER_DESC = "scopes the read-before-write ledger";
 test("every ledger-gated read advertises chat_uuid (F1: same session read satisfies the write)", () => {
 	const reads = [
 		"list_outreach", "list_campaigns", "campaign_stats", "get_due_follow_ups",
-		"get_doc", "get_component", "search_components", "list_links", "list_quotes",
+		"get_doc", "search_components", "list_links", "list_quotes",
 		"funnel_stats", "list_funnel_items", "list_funnel_schedules", "add_funnel_items",
 		"list_oauth_apps",
 	];
@@ -226,10 +328,38 @@ test("tools/list advertises readOnly annotations for genuinely read-only tools (
 	}
 });
 
-test("get_component rejects malformed uuids before the query and reports row truncation (F3/F8)", () => {
-	const gc = route.slice(route.indexOf('case "get_component"'), route.indexOf('case "get_person"'));
-	expect(gc).toContain("is not a valid");
-	expect(gc).toContain("rowTruncated");
-	expect(gc).toContain("signatureText: rawRow.signatureText");
-	expect(gc).toContain("attachment_id: a.attachmentId");
+test("named reads validate ids before queries, flag truncation, and carry per-kind payloads (F3/F8)", () => {
+	const nb = route.slice(route.indexOf("const isNamedRead"), route.indexOf('case "get_person"'));
+	expect(nb).toContain("is not a valid");
+	expect(nb).toContain("truncated: true");
+	// quote payload: priced items + totals ride the named read
+	expect(nb).toContain("computeQuoteTotals(items)");
+	// email-draft payload: the full body rides the read (revise gate needs it)
+	expect(nb).toContain("signatureText: rawRow.signatureText");
+	// issue payload: the comment thread rides the read
+	expect(nb).toContain("issueComments");
+	// company payload: the brain rides the read (brief + facts + open loops)
+	expect(nb).toContain("await brainRide(String(rawRow?.name ?? card.title");
+	expect(nb).toContain('brainOpenLoops.status, "open"');
+	// the brain rides people, projects, prospects, and deliverables too
+	for (const k of ["contact", "project", "prospect", "deliverable"]) {
+		expect(nb).toContain(`if (kind === "${k}"`);
+	}
+	expect(nb).toContain("brainRide(p.name)");
+	expect(registry).toContain('company: "Rides the company brain');
+	// round-6 review: a generated get_<kind> never collides with a hand-written tool
+	expect(registry).toContain('const NAMED_READ_SKIP = new Set(["doc"])');
+	expect(registry).toContain("!NAMED_READ_SKIP.has(d.kind)");
+	// the query tool teaches what the brain IS with concrete example probes
+	const qd = toolDef(route, "query");
+	expect(qd).toContain("who owes what");
+	expect(qd).toContain("Examples:");
+	// server instructions put the brain ahead of client-facing work
+	expect(route).toContain("pull it BEFORE planning any client-facing work");
+	// get_component is gone — a stale call degrades to the unknown-kind error,
+	// never a silent resurrect through the get_* router
+	expect(nb).toContain('unknown kind "${slug}" — call list_component_types');
+	// attachment ids stay reachable via get_person (F8)
+	const gp = route.slice(route.indexOf('case "get_person"'), route.indexOf('case "get_email_attachment"'));
+	expect(gp).toContain("recent_email: d.messages");
 });
