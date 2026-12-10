@@ -3,6 +3,7 @@ import { redirect } from "@solidjs/web";
 import { eq, and, gte, lte, desc, sql } from "drizzle-orm";
 import { getTableColumns } from "drizzle-orm";
 import { getCurrentUser, signIn } from "./session";
+import { requireAdmin } from "./admin-session";
 import { supabaseAdmin, supabaseService } from "./supabase";
 import { db } from "~/db";
 import {
@@ -92,12 +93,7 @@ export const adminResetPasswordAction = formAction(async (formData: FormData) =>
 	throw redirect("/admin");
 }, "admin-reset-password");
 
-// ── Auth guard ────────────────────────────────────────────────────
-
-async function requireAdmin() {
-	const user = await getCurrentUser();
-	if (!user) throw redirect("/admin/login");
-}
+// ── Auth guard (shared; role-based — see lib/admin-session.ts) ─────────
 
 // ── Projects ──────────────────────────────────────────────────────
 

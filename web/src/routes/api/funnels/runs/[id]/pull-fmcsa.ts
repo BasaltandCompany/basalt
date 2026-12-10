@@ -11,7 +11,7 @@ function json(body: unknown, status = 200) {
 }
 
 export const POST = async (event: APIEvent) => {
-	if (!(await (event.request))) return json({ error: "Unauthorized" }, 401);
+	if (!(await funnelAuthed(event.request))) return json({ error: "Unauthorized" }, 401);
 	const info = await getRunStages(event.params!.id);
 	if (!info) return json({ error: "Run not found" }, 404);
 	if (info.run.status !== "open") return json({ error: "Run is closed — reopen by creating a new run" }, 400);

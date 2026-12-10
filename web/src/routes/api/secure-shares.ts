@@ -7,14 +7,14 @@ import { db } from "~/db";
 import { projects, secureShareItems, secureShares } from "~/db/schema";
 import { randomHex } from "~/lib/crypto";
 import { newWrappedDek } from "~/lib/secure-share";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 
 function json(body: unknown, status = 200) {
 	return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
 export async function GET() {
-	if ((await getAuthedClient()) === null) return json({ error: "Unauthorized" }, 401);
+	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
 	const [shares, projectList] = await Promise.all([
 		db
 			.select({
@@ -40,7 +40,7 @@ export async function GET() {
 }
 
 export async function POST(event: APIEvent) {
-	if ((await getAuthedClient()) === null) return json({ error: "Unauthorized" }, 401);
+	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
 	const body = (await event.request.json().catch(() => ({}))) as {
 		title?: string;
 		note?: string;

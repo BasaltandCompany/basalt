@@ -1,13 +1,13 @@
 import type { APIEvent } from "filesystem-routing/api";
 import { redirect } from "@solidjs/web";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { makeGithubAuthState } from "~/lib/github-prs";
 
 // Kicks off the "Link GitHub account" flow: admin-only → GitHub authorize
 // URL with an HMAC state. GitHub redirects back to /admin/github/link
 // (this URL must match the App's registered callback URL).
 export const GET = async (event: APIEvent) => {
-	if (!(await getAuthedClient())) redirect("/admin/login");
+	if (!(await isAdminSession())) redirect("/admin/login");
 	const clientId = process.env.GITHUB_APP_CLIENT_ID;
 	const secret = process.env.GITHUB_WEBHOOK_SECRET;
 	if (!clientId || !secret) {

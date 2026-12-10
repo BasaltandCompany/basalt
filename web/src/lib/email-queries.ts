@@ -1,9 +1,8 @@
 import { query, formAction, revalidate } from "@solidjs/router";
-import { redirect } from "@solidjs/web";
 import { and, asc, desc, eq, isNotNull, isNull, ne } from "drizzle-orm";
 import { db } from "~/db";
 import { emailOutbox } from "~/db/schema";
-import { getAuthedClient } from "~/lib/session";
+import { requireAdmin } from "~/lib/admin-session";
 import {
 	getPrimaryAccount,
 	listInbox,
@@ -16,10 +15,6 @@ import {
 import { sendOutboxDraft } from "~/lib/email-outbox";
 
 
-async function requireAdmin() {
-	const supabase = await getAuthedClient();
-	if (!supabase) throw redirect("/admin/login");
-}
 
 async function requireAccount() {
 	const account = await getPrimaryAccount();

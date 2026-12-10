@@ -1,12 +1,12 @@
 import { and, inArray, isNull } from "drizzle-orm";
 import type { APIEvent } from "filesystem-routing/api";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { db } from "~/db";
 import { emailOutbox } from "~/db/schema";
 
 /** GET /api/email/drafts — open drafts in the outbox. */
 export const GET = async () => {
-	if (!(await getAuthedClient())) {
+	if (!(await isAdminSession())) {
 		return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
 	}
 	// draft + failed, never scheduled: sendAt set = lives in the Outbox only
@@ -20,7 +20,7 @@ export const GET = async () => {
 
 /** POST /api/email/drafts — manual compose. */
 export const POST = async (event: APIEvent) => {
-	if (!(await getAuthedClient())) {
+	if (!(await isAdminSession())) {
 		return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
 	}
 	const body = (await event.request.json().catch(() => ({}))) as Record<string, string | undefined>;

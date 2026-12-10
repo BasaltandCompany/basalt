@@ -1,6 +1,6 @@
 import type { APIEvent } from "filesystem-routing/api";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { getClient } from "~/lib/client-session";
 import { db } from "~/db";
 import { companies, docs, quotes, quoteItems, quoteSignatures, clientCompanyMembers } from "~/db/schema";
@@ -21,8 +21,9 @@ export const GET = async (event: APIEvent) => {
 		.limit(1);
 	if (!row) return new Response("Not found", { status: 404 });
 
-	const admin = await getAuthedClient();
-	let allowed = Boolean(admin);
+	// Admin = role on the Supabase account, not mere session: consent-page
+	// cookies (any portal member) must fall through to the membership check.
+	let allowed = await isAdminSession();
 	if (!allowed) {
 		const member = await getClient();
 		if (member) {

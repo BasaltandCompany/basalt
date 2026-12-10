@@ -3,8 +3,8 @@
 // registry imports it), and session.ts → @solidjs/start/http is
 // server-only — start 2.2.3's boundary check fails the client build on it.
 import { checkApiKey } from "~/lib/api-key";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 
 export async function funnelAuthed(request: Request) {
-	return (await checkApiKey(request)) || (await getAuthedClient()) !== null;
+	return (await checkApiKey(request)) || (await isAdminSession());
 }

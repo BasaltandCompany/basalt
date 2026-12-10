@@ -1,12 +1,12 @@
 import type { APIEvent } from "filesystem-routing/api";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { resolveCard } from "~/registry/registry";
 
 /** One component card — admin-session guarded. Backs mention chip labels +
  *  hover popovers in the doc editor. Deleted targets return a deleted card
  *  (never 404) so dangling mentions degrade instead of breaking. */
 export async function GET(event: APIEvent) {
-	if (!(await getAuthedClient())) return Response.json({ error: "Unauthorized" }, { status: 401 });
+	if (!(await isAdminSession())) return Response.json({ error: "Unauthorized" }, { status: 401 });
 	const url = new URL(event.request.url);
 	const kind = url.searchParams.get("kind") ?? "";
 	const id = url.searchParams.get("id") ?? "";

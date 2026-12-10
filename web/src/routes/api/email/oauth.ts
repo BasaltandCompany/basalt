@@ -1,5 +1,5 @@
 import type { APIEvent } from "filesystem-routing/api";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { accessTokenForRefresh, exchangeCode, oauthUrl } from "~/lib/gmail";
 import { db } from "~/db";
 import { emailAccounts } from "~/db/schema";
@@ -23,7 +23,7 @@ function to(location: string): Response {
 }
 
 export const GET = async (event: APIEvent) => {
-	if (!(await getAuthedClient())) return to("/admin/login");
+	if (!(await isAdminSession())) return to("/admin/login");
 	const url = new URL(event.request.url);
 	const callbackUri = redirectUri(event);
 

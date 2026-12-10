@@ -10,14 +10,14 @@ import { secureShareItems, secureShares } from "~/db/schema";
 import { supabaseService } from "~/lib/supabase";
 import { decryptBytes, decryptFromBase64, SECURE_SHARE_BUCKET, unwrapDek } from "~/lib/secure-share";
 import { fromBase64Bytes } from "~/lib/crypto";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 
 function json(body: unknown, status = 200) {
 	return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
 export async function GET(event: APIEvent) {
-	if ((await getAuthedClient()) === null) return json({ error: "Unauthorized" }, 401);
+	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
 	const id = event.params!.itemId ?? "";
 	const format = new URL(event.request.url).searchParams.get("format");
 

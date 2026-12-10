@@ -3,7 +3,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { hashKey } from "~/lib/crypto";
 import { db } from "~/db";
 import { apiKeys, brainJobs } from "~/db/schema";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { startCycle } from "~/lib/brain/cycle-runner";
 
 /**
@@ -31,8 +31,8 @@ function json(body: unknown, status = 200) {
 }
 
 async function authorize(request: Request): Promise<boolean> {
-	// dashboard session (admin page buttons)
-	if (await getAuthedClient()) return true;
+	// dashboard session — admin role, not bare session (consent-page cookies)
+	if (await isAdminSession()) return true;
 	const secret = process.env.CRON_SECRET;
 	const header = request.headers.get("x-cron-secret");
 	if (secret && header && header === secret) return true;

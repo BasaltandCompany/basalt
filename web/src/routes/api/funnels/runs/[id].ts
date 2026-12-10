@@ -14,7 +14,7 @@ function json(body: unknown, status = 200) {
 }
 
 export const GET = async (event: APIEvent) => {
-	if (!(await (event.request))) return json({ error: "Unauthorized" }, 401);
+	if (!(await funnelAuthed(event.request))) return json({ error: "Unauthorized" }, 401);
 	await ensureIcpFunnel(); // sync stage-definition changes (e.g. new stages)
 	const info = await getRunStages(event.params!.id);
 	if (!info) return json({ error: "Run not found" }, 404);
@@ -41,7 +41,7 @@ export const GET = async (event: APIEvent) => {
 };
 
 export const POST = async (event: APIEvent) => {
-	if (!(await (event.request))) return json({ error: "Unauthorized" }, 401);
+	if (!(await funnelAuthed(event.request))) return json({ error: "Unauthorized" }, 401);
 	const body = (await event.request.json().catch(() => ({}))) as { action?: string; note?: string; source?: string };
 	if (body.action === "close") {
 		await db.update(funnelRuns).set({ status: "closed", closedAt: new Date() }).where(eq(funnelRuns.id, event.params!.id));

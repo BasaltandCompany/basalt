@@ -1,6 +1,6 @@
 import type { APIEvent } from "filesystem-routing/api";
 import { eq, inArray, sql } from "drizzle-orm";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { db } from "~/db";
 import { emailOutbox } from "~/db/schema";
 import { sendOutboxDraft, saveDraftBody, scheduleOutboxDraft, unscheduleOutboxDraft } from "~/lib/email-outbox";
@@ -21,7 +21,7 @@ function json(body: unknown, status = 200) {
 }
 
 export const GET = async (event: APIEvent) => {
-	if (!(await getAuthedClient())) return json({ error: "Unauthorized" }, 401);
+	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
 	const url = new URL(event.request.url);
 	if (url.searchParams.has("versions")) {
 		return json({ versions: await listTextVersions("email_draft", event.params!.id) });
@@ -36,7 +36,7 @@ export const GET = async (event: APIEvent) => {
 };
 
 export const PUT = async (event: APIEvent) => {
-	if (!(await getAuthedClient())) return json({ error: "Unauthorized" }, 401);
+	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
 	const body = (await event.request.json().catch(() => ({}))) as Record<string, string | undefined>;
 	let version: number | null = null;
 	if (body.body !== undefined) {
@@ -78,7 +78,7 @@ export const PUT = async (event: APIEvent) => {
 };
 
 export const POST = async (event: APIEvent) => {
-	if (!(await getAuthedClient())) return json({ error: "Unauthorized" }, 401);
+	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
 	const body = (await event.request.json().catch(() => ({}))) as {
 		op?: string;
 		body?: string;

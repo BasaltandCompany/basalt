@@ -9,11 +9,12 @@ import {
 	brainTakes,
 } from "~/db/schema";
 import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 
 async function requireAdmin() {
-	const supabase = await getAuthedClient();
-	if (!supabase) throw new Error("Unauthorized");
-	return supabase;
+	// Role, not session — consent-page cookies authenticate any Supabase user.
+	if (!(await isAdminSession())) throw new Error("Unauthorized");
+	return getAuthedClient();
 }
 
 export const getBrainStatsQuery = query(async () => {

@@ -1,5 +1,5 @@
 import type { APIEvent } from "filesystem-routing/api";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { findUnsubscribe, getPrimaryAccount, performUnsubscribe, setThreadArchived } from "~/lib/gmail";
 
 /**
@@ -7,7 +7,7 @@ import { findUnsubscribe, getPrimaryAccount, performUnsubscribe, setThreadArchiv
  * POST /api/email/threads/:id/unsubscribe → fire the unsubscribe + archive the thread
  */
 async function guard(event: APIEvent) {
-	if (!(await getAuthedClient())) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
+	if (!(await isAdminSession())) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
 	const account = await getPrimaryAccount();
 	if (!account) return new Response(JSON.stringify({ error: "NO_ACCOUNT: connect Gmail first" }), { status: 400 });
 	return account;

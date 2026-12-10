@@ -1,6 +1,6 @@
 import type { APIEvent } from "filesystem-routing/api";
 import { supabaseService } from "~/lib/supabase";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { db } from "~/db";
 import { documents } from "~/db/schema";
 import type { DocumentType } from "~/db/schema";
@@ -26,7 +26,7 @@ export async function POST(event: APIEvent) {
 	// Auth via session helper. DB writes go through Drizzle, not the Supabase
 	// JS client — migrations grant no privileges to `authenticated`, so
 	// PostgREST inserts fail with "permission denied for schema public".
-	if (!(await getAuthedClient())) {
+	if (!(await isAdminSession())) {
 		return new Response("Unauthorized", { status: 401 });
 	}
 

@@ -1,5 +1,5 @@
 import type { APIEvent } from "filesystem-routing/api";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { getDoc } from "~/lib/docs";
 import { renderDocx, renderPdf } from "~/lib/doc-export";
 import { mentionTitles } from "~/lib/mention-render";
@@ -9,7 +9,7 @@ import { mentionTitles } from "~/lib/mention-render";
  *  Markdown tables become real tables; `<!-- pagebreak -->` becomes a real
  *  page break in both formats. */
 export const GET = async (event: APIEvent) => {
-	if (!(await getAuthedClient())) return new Response("Unauthorized", { status: 401 });
+	if (!(await isAdminSession())) return new Response("Unauthorized", { status: 401 });
 	const format = new URL(event.request.url).searchParams.get("format") ?? "";
 	const doc = await getDoc(event.params!.id);
 	if (!doc) return new Response("Not found", { status: 404 });

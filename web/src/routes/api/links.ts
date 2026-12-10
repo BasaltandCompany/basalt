@@ -8,7 +8,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "~/db";
 import { docs, shortLinks } from "~/db/schema";
 import { randomKey, SLUG_RE, TARGET_RE } from "~/lib/short-links";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -27,7 +27,7 @@ async function validDocId(docId: string): Promise<boolean> {
 }
 
 export const GET = async () => {
-	if ((await getAuthedClient()) === null) return json({ error: "Unauthorized" }, 401);
+	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
 	const [links, attachable] = await Promise.all([
 		db
 			.select({
@@ -53,7 +53,7 @@ export const GET = async () => {
 };
 
 export const POST = async (event: APIEvent) => {
-	if ((await getAuthedClient()) === null) return json({ error: "Unauthorized" }, 401);
+	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
 	const body = (await event.request.json().catch(() => ({}))) as { target?: string; docId?: string | null };
 	const target = (body.target ?? "").trim();
 	if (!TARGET_RE.test(target)) return json({ error: "Target must be an http(s) URL" }, 400);
@@ -76,7 +76,7 @@ export const POST = async (event: APIEvent) => {
 };
 
 export const PATCH = async (event: APIEvent) => {
-	if ((await getAuthedClient()) === null) return json({ error: "Unauthorized" }, 401);
+	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
 	const body = (await event.request.json().catch(() => ({}))) as {
 		slug?: string;
 		target?: string;
@@ -97,7 +97,7 @@ export const PATCH = async (event: APIEvent) => {
 };
 
 export const DELETE = async (event: APIEvent) => {
-	if ((await getAuthedClient()) === null) return json({ error: "Unauthorized" }, 401);
+	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
 	const slug = new URL(event.request.url).searchParams.get("slug") ?? "";
 	if (!SLUG_RE.test(slug)) return json({ error: "Missing or invalid slug" }, 400);
 	await db.delete(shortLinks).where(eq(shortLinks.slug, slug));

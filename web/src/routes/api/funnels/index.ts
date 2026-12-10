@@ -13,7 +13,7 @@ function json(body: unknown, status = 200) {
 }
 
 export const GET = async (event: APIEvent) => {
-	if (!(await (event.request))) return json({ error: "Unauthorized" }, 401);
+	if (!(await funnelAuthed(event.request))) return json({ error: "Unauthorized" }, 401);
 	await ensureIcpFunnel();
 	const [funnelRows, runRows] = await Promise.all([
 		db.select().from(funnels).orderBy(funnels.createdAt),
@@ -43,7 +43,7 @@ export const GET = async (event: APIEvent) => {
 };
 
 export const POST = async (event: APIEvent) => {
-	if (!(await (event.request))) return json({ error: "Unauthorized" }, 401);
+	if (!(await funnelAuthed(event.request))) return json({ error: "Unauthorized" }, 401);
 	const body = (await event.request.json().catch(() => ({}))) as { funnelId?: string; source?: string; note?: string };
 	if (!body.funnelId) return json({ error: "funnelId required" }, 400);
 	const [funnel] = await db.select({ id: funnels.id }).from(funnels).where(eq(funnels.id, body.funnelId)).limit(1);

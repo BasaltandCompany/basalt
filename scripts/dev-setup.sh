@@ -231,6 +231,15 @@ curl -s -o /dev/null -m 10 -X POST "$API_URL/auth/v1/signup" \
 	-H "apikey: $ANON" -H "Content-Type: application/json" \
 	-d '{"email":"admin@madcactus.org","password":"cactus-local-dev"}' || true
 
+# Admin ROLE on the dev admin — every admin surface gates on app_metadata.role
+# (requireAdmin, ISS-181), and signup cannot set app_metadata. Idempotent.
+# NOTE: -d postgres — auth.users lives in supabase's own DB, not madcactus.
+docker exec -i "$SB_DB" psql -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+update auth.users
+set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role":"admin"}'::jsonb
+where email = 'admin@madcactus.org';
+SQL
+
 cat <<TIP
 
 Dev environment ready — this checkout has its own isolated stack.

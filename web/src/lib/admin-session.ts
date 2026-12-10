@@ -1,7 +1,7 @@
-// Server-only: admin vs portal discriminator for the engine endpoints
-// (/api/tx, /api/sync). Lives apart from lib/session.ts because that module
-// is client-reachable (logout lazy-imports it) and must never pull ~/db —
-// the client vite build cannot resolve bun's postgres driver.
+// Server-only: admin vs portal discriminator. Lives apart from lib/session.ts
+// because that module is client-reachable (logout lazy-imports it) and must
+// never pull ~/db — the client vite build cannot resolve bun's postgres driver.
+import { redirect } from "@solidjs/web";
 import { getAuthedClient } from "./session";
 
 /** Admin = the Supabase account itself carries the role: `app_metadata.role
@@ -14,4 +14,14 @@ export async function isAdminSession(): Promise<boolean> {
 	if (!supabase) return false;
 	const { data } = await supabase.auth.getUser();
 	return data.user?.app_metadata?.role === "admin";
+}
+
+/** Route/action guard: admin role required. Authenticated non-admins go home
+ *  instead of /admin/login — re-signing in there with the same (non-admin)
+ *  account would just loop. */
+export async function requireAdmin(): Promise<void> {
+	if (!(await isAdminSession())) {
+		const authed = (await getAuthedClient()) !== null;
+		throw redirect(authed ? "/" : "/admin/login");
+	}
 }
