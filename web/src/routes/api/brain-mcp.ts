@@ -276,6 +276,19 @@ function projectRow(kind: string, rawRow: Record<string, unknown> | null): { row
 	return { row, truncated };
 }
 
+/** Brain ride-along — the distilled brief + top facts for a name-derived
+ *  entity slug (gbrain pattern: context follows the entity, cited back to the
+ *  brain page). Null when no brain page exists yet. */
+async function brainRide(name: string): Promise<{ slug: string; brief: string; facts: string[] } | null> {
+	if (!name.trim()) return null;
+	const { brainPages } = await import("~/db/schema");
+	const s = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+	const [page] = await db.select().from(brainPages).where(eq(brainPages.slug, s)).limit(1);
+	if (!page) return null;
+	const facts = await entityFacts(s);
+	return { slug: s, brief: String(page.compiledTruth ?? "").slice(0, 1500), facts: facts.map((f) => f.fact).slice(0, 10) };
+}
+
 // ── Tool definitions ───────────────────────────────────────────────
 
 const TOOLS = [
@@ -2268,20 +2281,37 @@ export async function POST(event: APIEvent) {
 									if (kind === "company") {
 										// the brain rides the company: agents get distilled knowledge
 										// (brief, facts, open loops) in the same call they were making anyway
-										const { brainPages } = await import("~/db/schema");
-										const name = String(rawRow?.name ?? card.title ?? "");
-										const brainSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-										const [page] = await db.select().from(brainPages).where(eq(brainPages.slug, brainSlug)).limit(1);
-										if (page) {
-											const [facts, loops] = await Promise.all([
-												entityFacts(brainSlug),
-												db.select({ loop_type: brainOpenLoops.loopType, summary: brainOpenLoops.summary, due_at: brainOpenLoops.dueAt })
-													.from(brainOpenLoops)
-													.where(and(eq(brainOpenLoops.companyId, id), eq(brainOpenLoops.status, "open")))
-													.orderBy(desc(brainOpenLoops.openedAt))
-													.limit(10),
-											]);
-											extras.brain = { slug: brainSlug, brief: page.compiledTruth, facts: facts.map((f) => f.fact).slice(0, 15), open_loops: loops };
+										const ride = await brainRide(String(rawRow?.name ?? card.title ?? ""));
+										if (ride) {
+											const loops = await db
+												.select({ loop_type: brainOpenLoops.loopType, summary: brainOpenLoops.summary, due_at: brainOpenLoops.dueAt })
+												.from(brainOpenLoops)
+												.where(and(eq(brainOpenLoops.companyId, id), eq(brainOpenLoops.status, "open")))
+												.orderBy(desc(brainOpenLoops.openedAt))
+												.limit(10);
+											extras.brain = { ...ride, open_loops: loops };
+										}
+									}
+									// the brain rides people, projects, prospects, and deliverables too:
+									// relevant context lands in the call the agent was making anyway,
+									// instead of a separate brain query it may never think to make
+									if (kind === "contact" && rawRow?.name) {
+										const ride = await brainRide(String(rawRow.name));
+										if (ride) extras.brain = ride;
+									}
+									if (kind === "project" && rawRow?.name) {
+										const ride = await brainRide(String(rawRow.name));
+										if (ride) extras.brain = ride;
+									}
+									if (kind === "prospect" && rawRow?.company) {
+										const ride = await brainRide(String(rawRow.company));
+										if (ride) extras.brain = ride;
+									}
+									if (kind === "deliverable" && rawRow?.projectId) {
+										const [p] = await db.select({ name: projects.name }).from(projects).where(eq(projects.id, String(rawRow.projectId))).limit(1);
+										if (p) {
+											const ride = await brainRide(p.name);
+											if (ride) extras.brain = ride;
 										}
 									}
 							}

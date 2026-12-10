@@ -339,8 +339,14 @@ test("named reads validate ids before queries, flag truncation, and carry per-ki
 	// issue payload: the comment thread rides the read
 	expect(nb).toContain("issueComments");
 	// company payload: the brain rides the read (brief + facts + open loops)
-	expect(nb).toContain("extras.brain = { slug: brainSlug, brief: page.compiledTruth");
+	expect(nb).toContain("await brainRide(String(rawRow?.name ?? card.title");
 	expect(nb).toContain('brainOpenLoops.status, "open"');
+	// the brain rides people, projects, prospects, and deliverables too
+	for (const k of ["contact", "project", "prospect", "deliverable"]) {
+		expect(nb).toContain(`if (kind === "${k}"`);
+	}
+	expect(nb).toContain("brainRide(p.name)");
+	expect(registry).toContain('company: "Rides the company brain');
 	// the query tool teaches what the brain IS with concrete example probes
 	const qd = toolDef(route, "query");
 	expect(qd).toContain("who owes what");

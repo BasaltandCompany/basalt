@@ -699,6 +699,10 @@ const READ_EXTRAS: Record<string, string> = {
 	quote: "Returns the card, the scalar row, the priced line items, and computed totals.",
 	"email-draft": "Returns the card, the scalar row, and the full draft body (the payload create_email_draft revisions need).",
 	company: "Rides the company brain: distilled brief, top facts, and open loops when a brain page exists — no separate query call needed.",
+	contact: "Rides the person's brain page: distilled brief + top facts when one exists.",
+	project: "Rides the project's brain page: distilled brief + top facts when one exists.",
+	prospect: "Rides the prospect's brain page: distilled brief + top facts when one exists.",
+	deliverable: "Rides the parent project's brain page: distilled brief + top facts when one exists.",
 };
 /** One get_<kind> per registered kind, generated from the registry — adding a
  *  component exposes its named read for free (the registry is the map). */
