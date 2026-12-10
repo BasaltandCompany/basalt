@@ -80,6 +80,13 @@ test("contact create validates the company before inserting and commits member +
 	expect(insertAt).toBeGreaterThan(companyCheckAt);
 	expect(contact).toContain("db.transaction");
 	expect(contact).toContain("tx.insert(clientCompanyMembers)");
+	// round-5 review: uuid-format guards run BEFORE any query on the write paths
+	expect(wt.indexOf('foreignIdError = `${f} must be a uuid')).toBeGreaterThan(wt.indexOf("op === \"create\""));
+	const rowGuardAt = wt.indexOf("if (!UUID_RE.test(rowId))");
+	const rowSelectAt = wt.indexOf("db.select().from(def.table!)");
+	expect(rowGuardAt).toBeGreaterThan(-1);
+	expect(rowSelectAt).toBeGreaterThan(rowGuardAt);
+	expect(route.slice(route.indexOf('case "update_quote"'), route.indexOf("── Short links", route.indexOf('case "update_quote"')))).toContain("if (!UUID_RE.test(quoteId))");
 });
 
 test("named writes exist only for the agreed kinds and stay inside their field whitelist", () => {

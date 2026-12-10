@@ -2314,6 +2314,18 @@ export async function POST(event: APIEvent) {
 								result = { error: `${requiredMissing.join(", ")} ${requiredMissing.length === 1 ? "is" : "are"} required` };
 								break;
 							}
+							// foreign-id args hit uuid columns — validate format before any query
+							let foreignIdError: string | null = null;
+							for (const f of ["company_id", "project_id"]) {
+								if (toolArgs[f] !== undefined && toolArgs[f] !== "" && !UUID_RE.test(String(toolArgs[f]))) {
+									foreignIdError = `${f} must be a uuid — search_components has ids`;
+									break;
+								}
+							}
+							if (foreignIdError) {
+								result = { error: foreignIdError };
+								break;
+							}
 							let createdId: string | null = null;
 							let createName: string | null = null;
 							try {
@@ -2416,6 +2428,10 @@ export async function POST(event: APIEvent) {
 						}
 						// update_<kind>
 						const rowId = String(toolArgs.id ?? "");
+						if (!UUID_RE.test(rowId)) {
+							result = { error: `"${rowId}" is not a valid ${kind} id (uuid expected)` };
+							break;
+						}
 						const rows = (await db.select().from(def.table!).where(eq(tbl.id, rowId)).limit(1)) as unknown as Record<string, unknown>[];
 						const row = rows[0];
 						if (!row) {
@@ -2966,6 +2982,10 @@ export async function POST(event: APIEvent) {
 					}
 					case "update_quote": {
 						const quoteId = String(toolArgs.quote_id ?? "");
+						if (!UUID_RE.test(quoteId)) {
+							result = { error: '"quote_id" is not a valid quote id (uuid expected — get_quote/list_quotes have ids)' };
+							break;
+						}
 						const [q] = await db.select().from(quotes).where(eq(quotes.id, quoteId)).limit(1);
 						if (!q) {
 							result = { error: "quote_id not found" };
