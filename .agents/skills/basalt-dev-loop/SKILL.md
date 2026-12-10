@@ -6,7 +6,7 @@ description: Basalt development workflow from an ISS-<n> issue — pull the issu
 
 ## 1. Pull the issue first
 
-`get_issue(id="ISS-<n>")` (or `get_component(kind="issue", id="ISS-<n>")`) — the ISS key resolves directly, and the read returns the full description, comments, and links. State the goal and its constraints in one sentence before touching code; that sentence is the step's completion criterion.
+`get_issue(id="ISS-<n>")` — the ISS key resolves directly, and the read returns the full description, comments, and links. State the goal and its constraints in one sentence before touching code; that sentence is the step's completion criterion.
 
 ## 2. Resolve unknowns before planning
 

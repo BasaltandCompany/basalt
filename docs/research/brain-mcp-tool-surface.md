@@ -2,7 +2,7 @@
 
 Written 2026-12-09 during ISS-180 (PR #287). Purpose: for every tool on `POST /api/brain-mcp`, say **when an agent would use it and why**, flag what was removed or simplified in ISS-180, and park the remaining simplification candidates so future passes are deliberate decisions, not drift.
 
-Ground rule (Collin, ISS-180 review): **specific named tools beat generic parameterized ones.** A transcript line `get_issue(id="ISS-180")` is auditable at a glance; `get_component(kind="issue", id="<uuid>")` takes parsing. Renames that make the surface legible are the point. The generic path exists only for kind-as-data flows.
+Ground rule (Collin, ISS-180 review): **specific named tools beat generic parameterized ones.** A transcript line `get_issue(id="ISS-180")` is auditable at a glance; `get_component(kind="issue", id="<uuid>")` takes parsing. Renames that make the surface legible are the point — the generic read is gone entirely; when the kind arrives as data (a search hit, a link card), the agent maps it mechanically to the named read (kind `email-thread` → `get_email_thread`), which `list_component_types` teaches.
 
 ## Removed in ISS-180
 
