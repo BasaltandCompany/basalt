@@ -28,9 +28,10 @@ test("ISS keys are exact positive integers, not prefix or unsafe-number matches"
 test("issue lookup preserves canonical UUIDs and returns its complete description", () => {
 	expect(registry).toContain("where(eq(issues.number, number))");
 	expect(registry).toContain("cardFromRow(issue as AnyComponentDefinition, row)");
-	const gc = route.slice(route.indexOf('case "get_component"'), route.indexOf('case "get_person"'));
-	expect(gc).toContain("resolveIssueId(inputId)");
-	expect(gc).toContain('kind === "issue" && k === "description"');
+	const nr = route.slice(route.indexOf("const isNamedRead"), route.indexOf('case "get_person"'));
+	expect(nr).toContain("resolveIssueId(inputId)");
+	// the full-description exception lives in the shared projectRow
+	expect(route).toContain('kind === "issue" && k === "description"');
 	expect(registry).toContain("all: [...ISSUE_STATUSES]");
 	for (const tool of ["update_issue", "add_issue_comment"]) {
 		expect(route.slice(route.indexOf(`case "${tool}"`))).toContain("resolveIssueId(String(toolArgs.issue_id");
@@ -49,11 +50,11 @@ test("a named read is generated per registered kind and sensitive fields never r
 	expect(routeList).toContain("[...TOOLS, ...namedReadTools(), ...namedWriteTools()]");
 	// the advertised get_<kind>/create_<kind>/update_<kind> names route through
 	// the default-block router (the switch has no dynamic cases)
-	const nc = route.slice(route.indexOf("const isNamedRead"), route.indexOf('case "get_component"'));
+	const nc = route.slice(route.indexOf("const isNamedRead"), route.indexOf('case "get_person"'));
 	expect(nc).toContain('toolName.startsWith("get_")');
 	expect(nc).toContain('toolName.startsWith("create_") || toolName.startsWith("update_")');
 	expect(nc).toContain('Unknown tool: ${toolName}');
-	// PR review round 3: named reads share get_component's scalar projection +
+	// named reads share the generic scalar projection (projectRow) +
 	// 200-char cap via projectRow (issue description rides untruncated)
 	expect(nc).toContain("projectRow(kind,");
 	expect(nc).toContain("truncated: true");
@@ -61,7 +62,7 @@ test("a named read is generated per registered kind and sensitive fields never r
 	expect(route).toContain("await resolveIssueId(inputId)");
 	expect(nc).toContain('nameKey(kind, card.title)');
 	// PR review: named reads validate ids BEFORE any db round-trip (same
-	// discipline as get_component) — malformed uuids and missing ISS keys
+	// discipline everywhere) — malformed uuids and missing ISS keys
 	// return the structured error, never a raw lookup
 	const validateAt = nc.indexOf("UUID_RE.test(id)");
 	const cardAt = nc.indexOf("resolveCard({ kind, id })");
@@ -71,7 +72,7 @@ test("a named read is generated per registered kind and sensitive fields never r
 });
 
 test("contact create validates the company before inserting and commits member + membership atomically", () => {
-	const wt = route.slice(route.indexOf("const isNamedRead"), route.indexOf('case "get_component"'));
+	const wt = route.slice(route.indexOf("const isNamedRead"), route.indexOf('case "get_person"'));
 	const contact = wt.slice(wt.indexOf('case "contact": {', wt.indexOf("op === \"create\"")), wt.indexOf('case "project": {', wt.indexOf("op === \"create\"")));
 	const companyCheckAt = contact.indexOf("company_id not found");
 	const insertAt = contact.indexOf("tx.insert(clientMembers)");
@@ -98,7 +99,7 @@ test("named writes exist only for the agreed kinds and stay inside their field w
 	expect(writes).not.toContain("activeScan");
 	expect(writes).not.toContain("templates");
 	expect(writes).not.toContain("clientVisible");
-	const wt = route.slice(route.indexOf("const isNamedRead"), route.indexOf('case "get_component"'));
+	const wt = route.slice(route.indexOf("const isNamedRead"), route.indexOf('case "get_person"'));
 	// update path keeps the read-before-write gate and reports unique-violations
 	expect(wt).toContain("requireRead(readSession");
 	expect(wt).toContain("23505");
@@ -123,7 +124,7 @@ const LEDGER_DESC = "scopes the read-before-write ledger";
 test("every ledger-gated read advertises chat_uuid (F1: same session read satisfies the write)", () => {
 	const reads = [
 		"list_outreach", "list_campaigns", "campaign_stats", "get_due_follow_ups",
-		"get_doc", "get_component", "search_components", "list_links", "list_quotes",
+		"get_doc", "search_components", "list_links", "list_quotes",
 		"funnel_stats", "list_funnel_items", "list_funnel_schedules", "add_funnel_items",
 		"list_oauth_apps",
 	];
@@ -320,10 +321,20 @@ test("tools/list advertises readOnly annotations for genuinely read-only tools (
 	}
 });
 
-test("get_component rejects malformed uuids before the query and reports row truncation (F3/F8)", () => {
-	const gc = route.slice(route.indexOf('case "get_component"'), route.indexOf('case "get_person"'));
-	expect(gc).toContain("is not a valid");
-	expect(gc).toContain("rowTruncated");
-	expect(gc).toContain("signatureText: rawRow.signatureText");
-	expect(gc).toContain("attachment_id: a.attachmentId");
+test("named reads validate ids before queries, flag truncation, and carry per-kind payloads (F3/F8)", () => {
+	const nb = route.slice(route.indexOf("const isNamedRead"), route.indexOf('case "get_person"'));
+	expect(nb).toContain("is not a valid");
+	expect(nb).toContain("truncated: true");
+	// quote payload: priced items + totals ride the named read
+	expect(nb).toContain("computeQuoteTotals(items)");
+	// email-draft payload: the full body rides the read (revise gate needs it)
+	expect(nb).toContain("signatureText: rawRow.signatureText");
+	// issue payload: the comment thread rides the read
+	expect(nb).toContain("issueComments");
+	// get_component is gone — a stale call degrades to the unknown-kind error,
+	// never a silent resurrect through the get_* router
+	expect(nb).toContain('unknown kind "${slug}" — call list_component_types');
+	// attachment ids stay reachable via get_person (F8)
+	const gp = route.slice(route.indexOf('case "get_person"'), route.indexOf('case "get_email_attachment"'));
+	expect(gp).toContain("recent_email: d.messages");
 });

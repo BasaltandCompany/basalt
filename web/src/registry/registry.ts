@@ -324,7 +324,7 @@ const agentRun = defineComponent({
 // deliverables: deliverables are client-visible contract work shown in the
 // portal; issues are internal and never exposed there. projectId is a
 // reference (SET NULL on delete), so an issue survives its project. PRs link
-// via entity_links (ISS-<n> key, lib/github-prs.ts); get_component attaches
+// via entity_links (ISS-<n> key, lib/github-prs.ts); the issue read attaches
 // the comment thread as issue extras (same pattern as quote items).
 const issue = defineComponent({
 	kind: "issue",
@@ -564,7 +564,7 @@ const funnelRun = defineComponent({
 });
 
 // Custom load: generic table load alone would hide the per-stage verdicts —
-// get_component on a run without this shows a header and zero companies.
+// a run read without this shows a header and zero companies.
 type FunnelItemRow = typeof funnelItems.$inferSelect & {
 	stageResults?: { stage: string; verdict: string; note: string | null; method: string; evidenceUrl: string | null; checkedAt: Date }[];
 	totalStages?: number | null;
@@ -691,16 +691,24 @@ export type NamedReadTool = {
 	inputSchema: { type: "object"; properties: Record<string, unknown>; required?: string[] };
 };
 
-const UUID_HINT = "row id (uuid, from search_components/get_component)";
+const UUID_HINT = "row id (uuid, from search_components)";
+
+/** Per-kind payload notes — what a named read carries beyond the generic card/row/links shape. */
+const READ_EXTRAS: Record<string, string> = {
+	issue: "Returns the card, the FULL description (never truncated), and the comment thread; accepts an ISS-<n> key or uuid.",
+	quote: "Returns the card, the scalar row, the priced line items, and computed totals.",
+	"email-draft": "Returns the card, the scalar row, and the full draft body (the payload create_email_draft revisions need).",
+};
 /** One get_<kind> per registered kind, generated from the registry — adding a
  *  component exposes its named read for free (the registry is the map). */
 export function namedReadTools(): NamedReadTool[] {
 	return Object.values(COMPONENTS).map((d) => {
 		const idDesc = d.kind === "issue" ? "row id (uuid) or its ISS-<n> key" : d.kind === "short-link" ? "its slug (e.g. promo-2026)" : UUID_HINT;
 		const omit = NAMED_READ_OMIT[d.kind]?.length ? ` Omits ${NAMED_READ_OMIT[d.kind]!.join(" and ")}.` : "";
+		const extra = READ_EXTRAS[d.kind];
 		return {
 			name: `get_${d.kind.replaceAll("-", "_")}`,
-			description: `One ${d.label} by id — ${d.description.slice(0, 180)}${omit} Companion to get_component (same payload shape: card, row, links); use list_component_types to see every kind.`,
+			description: `One ${d.label} by id — ${d.description.slice(0, 180)}${omit} Payload: card, row (scalar subset, 200-char caps), links in both directions.${extra ? ` ${extra}` : ""} list_component_types maps every kind.`,
 			inputSchema: {
 				type: "object",
 				properties: {
@@ -782,7 +790,7 @@ export function namedWriteTools(): NamedReadTool[] {
 		if (spec.update) {
 			tools.push({
 				name: `update_${toolName}`,
-				description: `Update one ${d.label}: ${spec.update.join(", ")} (unspecified fields unchanged). ${notes.update ?? ""} Read-before-write: call get_${toolName} (or get_component/search_components) first.`.trim(),
+				description: `Update one ${d.label}: ${spec.update.join(", ")} (unspecified fields unchanged). ${notes.update ?? ""} Read-before-write: call get_${toolName} (or search_components) first.`.trim(),
 				inputSchema: {
 					type: "object",
 					properties: {

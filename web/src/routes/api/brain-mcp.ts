@@ -254,9 +254,10 @@ async function resolveIssueId(id: string): Promise<string> {
 	return row?.id ?? "";
 }
 
-/** Scalar-only row projection shared by get_component and the named reads:
- *  strings cap at 200 chars (truncated flags when the cap bit), except the
- *  issue description which is the payload agents reason over. */
+/** Scalar-only row projection shared by every component read (named reads and
+ *  the remaining generic paths): strings cap at 200 chars (truncated flags when
+ *  the cap bit), except the issue description which is the payload agents
+ *  reason over. */
 function projectRow(kind: string, rawRow: Record<string, unknown> | null): { row: Record<string, unknown> | null; truncated: boolean } {
 	if (!rawRow) return { row: null, truncated: false };
 	let truncated = false;
@@ -357,7 +358,7 @@ const TOOLS = [
 	{
 		name: "set_outreach_brain",
 		description:
-			'Create or update an outreach prospect\'s brain wiring. Matches by company (case-insensitive; creates the prospect if unknown). Set brain_url (e.g. https://<name>.madcactus.org) and brain_activity_key (the brain\'s ACTIVITY_KEY) so the dashboard can pull /activity. Set video_url to the CAP share link once the outreach video is recorded (the dashboard then serves the tracked /v/:id email link). Omit brain_activity_key / video_url to leave them unchanged. Omit stage to leave it unchanged; stages: ' + OUTREACH_STAGES.join(" → ") + ". The ICP fit fields are research facts (region, revenue_band, tech_team). ai_interest fills ONLY from observed behavior (gate fired → high; click without return → some; sequence ended silent → none) — never guess it. icpApproved is UI-only: the human approves fit. Read-before-write gate: updating an EXISTING prospect requires a prior list_outreach or get_component(kind=\"prospect\") read this session; creating a new prospect is unrestricted (chat_uuid scopes the ledger).",
+			'Create or update an outreach prospect\'s brain wiring. Matches by company (case-insensitive; creates the prospect if unknown). Set brain_url (e.g. https://<name>.madcactus.org) and brain_activity_key (the brain\'s ACTIVITY_KEY) so the dashboard can pull /activity. Set video_url to the CAP share link once the outreach video is recorded (the dashboard then serves the tracked /v/:id email link). Omit brain_activity_key / video_url to leave them unchanged. Omit stage to leave it unchanged; stages: ' + OUTREACH_STAGES.join(" → ") + ". The ICP fit fields are research facts (region, revenue_band, tech_team). ai_interest fills ONLY from observed behavior (gate fired → high; click without return → some; sequence ended silent → none) — never guess it. icpApproved is UI-only: the human approves fit. Read-before-write gate: updating an EXISTING prospect requires a prior list_outreach or get_prospect read this session; creating a new prospect is unrestricted (chat_uuid scopes the ledger).",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -744,7 +745,7 @@ lessons_reviewed: { type: "boolean", description: "true = you called get_voice_l
 	{
 		name: "create_email_draft",
 		description:
-			"Create an email for Collin to review in the dashboard Drafts tab. Read get_voice_lessons FIRST and pre-check with lint_voice_text (surface=email). HARD GATE: any avoid-violation REJECTS the call before anything is saved — fix the flagged text and resubmit; nothing lands until it's clean. First write attempt auto-no's: the call bounces with the top voice lessons ranked for YOUR text — apply them, then resubmit with lessons_applied=true. To revise a draft you already created, pass its draft_id (same fields) instead of creating a new one. NEVER hand-write a sign-off (Thanks,/Best,/— Collin) at the end of the body — the footer/signature is appended at send time from the signature field, and a hand-written one lands doubled above it; end the body on your last content line. The human sends by default; pass send_at (ISO) to schedule auto-send via the outbox ticker — the voice gate applies either way. Pass chat_uuid = your session id for provenance. Attachments: pass absolute server-local file paths; each caps at 20MB, total at ~24MB (Gmail's send limit). Read-before-write gate: revising via draft_id requires a prior get_component(kind=\"email-draft\", id) read — it returns the full draft (complete body) — new drafts are unrestricted (chat_uuid scopes the ledger).",
+			"Create an email for Collin to review in the dashboard Drafts tab. Read get_voice_lessons FIRST and pre-check with lint_voice_text (surface=email). HARD GATE: any avoid-violation REJECTS the call before anything is saved — fix the flagged text and resubmit; nothing lands until it's clean. First write attempt auto-no's: the call bounces with the top voice lessons ranked for YOUR text — apply them, then resubmit with lessons_applied=true. To revise a draft you already created, pass its draft_id (same fields) instead of creating a new one. NEVER hand-write a sign-off (Thanks,/Best,/— Collin) at the end of the body — the footer/signature is appended at send time from the signature field, and a hand-written one lands doubled above it; end the body on your last content line. The human sends by default; pass send_at (ISO) to schedule auto-send via the outbox ticker — the voice gate applies either way. Pass chat_uuid = your session id for provenance. Attachments: pass absolute server-local file paths; each caps at 20MB, total at ~24MB (Gmail's send limit). Read-before-write gate: revising via draft_id requires a prior get_email_draft(id) read — it returns the full draft (complete body) — new drafts are unrestricted (chat_uuid scopes the ledger).",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -771,22 +772,8 @@ chat_uuid: { type: "string" },
 	{
 		name: "list_component_types",
 		description:
-		"THE MAP OF THE BUSINESS. Every first-class component (company, contact, project, doc, email-thread, email-draft, campaign, prospect, video, meeting, short-link, invoice, deliverable, issue, quote) with a teaching description of what it IS. Call this before hand-rolling any tool or query — components are addressable as {kind, id} everywhere: get_component, search_components, link_components, @[kind:id] mentions in docs.",
+		"THE MAP OF THE BUSINESS. Every first-class component with a teaching description of what it IS. Call this before hand-rolling any tool or query — every kind has a get_<kind> read (get_issue, get_company, get_quote, …), and components are addressable as {kind, id} in search_components, link_components, and @[kind:id] mentions in docs.",
 		inputSchema: { type: "object", properties: {} },
-	},
-	{
-		name: "get_component",
-		description:
-			"Card + row + links for one component (kind, id from list_component_types/search_components). Links include BOTH directions of entity_links AND declared FK ownership (project→company, video→prospect, …) — backlinks are complete without any agent effort.",
-		inputSchema: {
-			type: "object",
-			properties: {
-				kind: { type: "string", description: "component kind — list_component_types" },
-				id: { type: "string", description: "row id (uuid, or slug for short-link)" },
-				chat_uuid: { type: "string", description: "your session id — scopes the read-before-write ledger" },
-			},
-			required: ["kind", "id"],
-		},
 	},
 	{
 		name: "get_person",
@@ -796,14 +783,14 @@ chat_uuid: { type: "string" },
 			type: "object",
 			properties: {
 				name: { type: "string", description: "person name or an email address — fuzzy over contact names, exact over addresses" },
-				id: { type: "string", description: "contact uuid (from search_components/get_component)" },
+				id: { type: "string", description: "contact uuid (from search_components)" },
 			},
 		},
 	},
 	{
 		name: "get_email_attachment",
 		description:
-			"Fetch an email attachment's BYTES on demand — sync stores metadata only (nothing on disk), so this is the one path to the content. Pass message_id + attachment_id from get_person recent_email or get_component('contact'). Returns base64 content + filename/size/type. Use it when you actually need the file (a signed PDF, a spreadsheet).",
+			"Fetch an email attachment's BYTES on demand — sync stores metadata only (nothing on disk), so this is the one path to the content. Pass message_id + attachment_id from get_person recent_email. Returns base64 content + filename/size/type. Use it when you actually need the file (a signed PDF, a spreadsheet).",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -816,7 +803,7 @@ chat_uuid: { type: "string" },
 	{
 		name: "search_components",
 		description:
-			"Search every registered component at once (titles, subtitles, searchable columns). Returns kind+id+title hits — feed ids into get_component. workspace-search stays for raw brain retrieval; this is the component-level finder.",
+			"Search every registered component at once (titles, subtitles, searchable columns). Returns kind+id+title hits — feed each id into its kind's get_<kind> read (list_component_types names them). workspace-search stays for raw brain retrieval; this is the component-level finder.",
 		inputSchema: {
 			type: "object",
 			properties: { q: { type: "string" }, chat_uuid: { type: "string", description: "your session id — scopes the read-before-write ledger" } },
@@ -826,7 +813,7 @@ chat_uuid: { type: "string" },
 	{
 		name: "link_components",
 		description:
-			"Cross-reference two components (from → to). Ownership NEVER goes here — real FKs own rows; this records references/mentions (e.g. video relates-to prospect, doc mentions company). Idempotent. Read-before-write gate: get_component on BOTH endpoints first — search_components and list_links hits also register (chat_uuid scopes the ledger).",
+			"Cross-reference two components (from → to). Ownership NEVER goes here — real FKs own rows; this records references/mentions (e.g. video relates-to prospect, doc mentions company). Idempotent. Read-before-write gate: read BOTH endpoints first (their get_<kind> read, search_components, or list_links hits also register — chat_uuid scopes the ledger).",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -890,7 +877,7 @@ chat_uuid: { type: "string" },
 	{
 		name: "update_issue",
 		description:
-			"Update an internal issue: title, description, status, priority, assignee, project. Read-before-write: get_component(kind='issue', id) first. done/canceled are terminal — pass reopen=true to move them back to todo. The admin board updates live.",
+			"Update an internal issue: title, description, status, priority, assignee, project. Read-before-write: get_issue(id) first (ISS-<n> keys work). done/canceled are terminal — pass reopen=true to move them back to todo. The admin board updates live.",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -909,7 +896,7 @@ chat_uuid: { type: "string" },
 	{
 		name: "add_issue_comment",
 		description:
-			"Post a progress comment on an internal issue — the activity thread Collin reads in /admin/issues. Use instead of silent status churn: say what happened. Read-before-write: get_component(kind='issue', id) first.",
+			"Post a progress comment on an internal issue — the activity thread Collin reads in /admin/issues. Use instead of silent status churn: say what happened. Read-before-write: get_issue(id) first (ISS-<n> keys work).",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -1307,7 +1294,7 @@ export async function POST(event: APIEvent) {
 				"query", "get_entity", "list_open_loops", "get_brain_cycle", "search_workspace", "get_recent_activity",
 				"list_clients", "list_outreach", "list_campaigns", "campaign_stats", "get_due_follow_ups",
 				"get_voice_lessons", "lint_voice_text", "lint_voice_check", "list_docs", "get_doc", "list_doc_versions", "get_doc_diff",
-				"list_short_links", "list_emails", "get_email", "list_component_types", "get_component", "get_person",
+				"list_short_links", "list_emails", "get_email", "list_component_types", "get_person",
 				"get_email_attachment", "search_components", "list_links", "list_quotes", "project_actuals",
 				"funnel_stats", "list_funnel_items", "list_funnel_schedules", "list_oauth_apps",
 			]);
@@ -1342,7 +1329,7 @@ export async function POST(event: APIEvent) {
 							const company = exact ?? (matches.length === 1 ? matches[0] : null);
 							if (!company) {
 								result = matches.length
-									? { error: `"${needle}" is ambiguous — pass the exact name or use get_component on one of these company ids`, matches }
+									? { error: `"${needle}" is ambiguous — pass the exact name or use get_company on one of these company ids`, matches }
 									: { error: `no client matching "${toolArgs.client}" — call list_clients` };
 								break;
 							}
@@ -1459,7 +1446,7 @@ export async function POST(event: APIEvent) {
 							.where(ilike(outreachProspects.company, company))
 							.limit(1);
 						if (existing) {
-							const rg = requireRead(readSession, [nameKey("prospect", company), `prospect:${existing.id}`], 'call list_outreach, or get_component(kind="prospect")');
+							const rg = requireRead(readSession, [nameKey("prospect", company), `prospect:${existing.id}`], "call list_outreach, or get_prospect");
 							if (!rg.ok) {
 								result = rg;
 								break;
@@ -1901,7 +1888,7 @@ export async function POST(event: APIEvent) {
 						break;
 					}
 					case "write_doc": {
-						const rg = requireRead(readSession, `doc:${String(toolArgs.doc_id ?? "")}`, 'call get_doc(doc_id) — or get_component(kind="doc")');
+							const rg = requireRead(readSession, `doc:${String(toolArgs.doc_id ?? "")}`, "call get_doc(doc_id) first");
 						if (!rg.ok) {
 							result = rg;
 							break;
@@ -2108,7 +2095,7 @@ export async function POST(event: APIEvent) {
 								? [String(toolArgs.attachments)]
 								: undefined;
 						if (toolArgs.draft_id) {
-							const rg = requireRead(readSession, `email-draft:${String(toolArgs.draft_id)}`, 'call get_component(kind="email-draft", id=draft_id) first — or just create a new draft');
+								const rg = requireRead(readSession, `email-draft:${String(toolArgs.draft_id)}`, "call get_email_draft(id=draft_id) first — or just create a new draft");
 							if (!rg.ok) {
 								result = rg;
 								break;
@@ -2231,7 +2218,7 @@ export async function POST(event: APIEvent) {
 								result = { error: `unknown kind "${slug}" — call list_component_types` };
 								break;
 							}
-							// same id discipline as get_component: validate BEFORE any db round-trip
+							// same id discipline as every component read: validate BEFORE any db round-trip
 							const id = kind === "issue" ? await resolveIssueId(inputId) : inputId;
 							if (kind !== "short-link" && !UUID_RE.test(id)) {
 								result = { error: kind === "issue" && issueNumber(inputId) !== null && !id
@@ -2243,8 +2230,44 @@ export async function POST(event: APIEvent) {
 							const links = await linksFor({ kind, id });
 							const rawRow = card.deleted ? null : ((await loadRow(def, id)) ?? null);
 							const { row, truncated: rowTruncated } = projectRow(kind, rawRow);
+							// per-kind payload extras — the substance each named read carries
+							// (quote items, full draft body, issue comments)
+							const extras: Record<string, unknown> = {};
+							if (!card.deleted) {
+								if (kind === "quote") {
+									const items = await db.select().from(quoteItems).where(eq(quoteItems.quoteId, id)).orderBy(quoteItems.sortOrder);
+									extras.totals = computeQuoteTotals(items);
+									extras.items = items.map((i) => ({ group: i.group, name: i.name, detail: i.detail, hours: i.hours, rate: i.unitRate, amount: i.hours * i.unitRate }));
+								}
+								if (kind === "email-draft" && rawRow) {
+									// the body IS the payload — a 200-char preview dead-ends every
+									// create_email_draft(draft_id) revision; full editable fields ride
+									// alongside the truncated generic row
+									extras.draft = {
+										to: rawRow.toEmail,
+										cc: rawRow.ccEmail,
+										bcc: rawRow.bccEmail,
+										subject: rawRow.subject,
+										body: rawRow.body,
+										status: rawRow.status,
+										sendAt: rawRow.sendAt,
+										signature: rawRow.signature,
+										// the revise tool tells agents to preserve signature_text — the
+										// read must actually carry it (F8)
+										signatureText: rawRow.signatureText,
+										threadId: rawRow.threadId,
+										campaignCompanyId: rawRow.campaignCompanyId,
+										campaignStep: rawRow.campaignStep,
+										attachments: rawRow.attachments,
+									};
+								}
+								if (kind === "issue") {
+									const comments = await db.select().from(issueComments).where(eq(issueComments.issueId, id)).orderBy(issueComments.createdAt);
+									extras.comments = comments.map((c) => ({ author: c.author, body: c.body, date: c.createdAt }));
+								}
+							}
 							if (!card.deleted && card.title) noteRead(readSession, [`${kind}:${id}`, nameKey(kind, card.title)]);
-							result = { card, row, ...(rowTruncated ? { truncated: true } : {}), links };
+							result = { card, row, ...(rowTruncated ? { truncated: true } : {}), ...extras, links };
 							break;
 						}
 						// Named per-kind writes (create_<kind>/update_<kind>) — field whitelist
@@ -2380,7 +2403,7 @@ export async function POST(event: APIEvent) {
 							result = { error: `${kind} id not found — search_components has ids` };
 							break;
 						}
-						const rg = requireRead(readSession, [`${kind}:${rowId}`, nameKey(kind, String(row.name ?? row.title ?? row.slug ?? ""))], `call get_${toolName.slice(7).replaceAll("-", "_")}, get_component, or search_components first`);
+						const rg = requireRead(readSession, [`${kind}:${rowId}`, nameKey(kind, String(row.name ?? row.title ?? row.slug ?? ""))], `call get_${toolName.slice(7).replaceAll("-", "_")} or search_components first`);
 						if (!rg.ok) {
 							result = rg;
 							break;
@@ -2476,114 +2499,6 @@ export async function POST(event: APIEvent) {
 						result = { id: rowId, kind, updated: Object.keys(patch) };
 						break;
 					}
-					case "get_component": {
-						const kind = String(toolArgs.kind ?? "");
-						const inputId = String(toolArgs.id ?? "");
-						const id = kind === "issue" ? await resolveIssueId(inputId) : inputId;
-						const def = getComponent(kind);
-						if (!def) {
-							result = { error: `unknown kind "${kind}" — call list_component_types` };
-							break;
-						}
-						// uuid-keyed kinds: reject a malformed id before it reaches postgres
-						// (a bad id used to leak raw SQL in the error). short-link is slug-keyed.
-						if (kind !== "short-link" && !UUID_RE.test(id)) {
-							result = { error: issueNumber(inputId) !== null && kind === "issue" && !id
-								? `no issue ${inputId}`
-								: `"${inputId}" is not a valid ${kind} id (uuid expected${kind === "issue" ? " or ISS-<n> key" : "; short-link takes its slug"})` };
-							break;
-						}
-						const card = await resolveCard({ kind, id });
-						const links = await linksFor({ kind, id });
-						if (!card.deleted && card.title) noteRead(readSession, [`${kind}:${id}`, nameKey(kind, card.title)]);
-						const rawRow = card.deleted ? null : ((await loadRow(def, id)) ?? null);
-						// row subset: scalars only, long strings truncated (bodies never dump)
-						// — `truncated` says when the 200-char cap bit, so callers never
-						// mistake a preview for the whole value (F8)
-						let rowTruncated = false;
-						const row = rawRow ? Object.fromEntries(
-							Object.entries(rawRow).filter(([, v]) => ["string", "number", "boolean"].includes(typeof v))
-								.map(([k, v]) => {
-									if (kind === "issue" && k === "description") return [k, v];
-									if (typeof v === "string" && v.length > 200) {
-										rowTruncated = true;
-										return [k, v.slice(0, 200) + "..."];
-									}
-									return [k, v];
-								}),
-						) : null;
-						// quotes: the priced lines ARE the payload — row is scalars-only by design,
-						// so attach a compact items + totals view
-						let quoteExtras: Record<string, unknown> = {};
-						if (kind === "quote" && !card.deleted) {
-							const items = await db.select().from(quoteItems).where(eq(quoteItems.quoteId, id)).orderBy(quoteItems.sortOrder);
-							quoteExtras = {
-								totals: computeQuoteTotals(items),
-								items: items.map((i) => ({ group: i.group, name: i.name, detail: i.detail, hours: i.hours, rate: i.unitRate, amount: i.hours * i.unitRate })),
-							};
-						}
-						// people: the row is scalars-only — attach the person view (addresses,
-						// orgs, outreach, recent email, brain page) so one get_component call
-						// answers "who is this and what's our history"
-						let personExtras: Record<string, unknown> = {};
-						if (kind === "contact" && !card.deleted) {
-							const d = await getPersonDossier(id);
-							if (d) {
-								personExtras = {
-									person: {
-										emails: d.addresses,
-										companies: d.companies.map((c) => c.name),
-										projects: d.projects.map((p) => ({ name: p.name, status: p.status })),
-										outreach: d.prospects.map((p) => ({ company: p.company, stage: p.stage })),
-										quotes: d.quotes.map((q) => ({ title: q.title, status: q.status })),
-											recent_email: d.messages.slice(0, 10).map((m) => ({
-												id: m.id,
-												subject: m.subject,
-												from: m.fromEmail,
-												sent: m.isSent,
-												date: m.date,
-												// full ids so get_email_attachment is reachable from this path (F8)
-												attachments: m.attachments.map((a) => ({ filename: a.filename, attachment_id: a.attachmentId })),
-											})),
-										brain_page: d.brain
-											? { slug: d.brain.slug, facts: d.brain.facts.slice(0, 10).map((f) => f.fact) }
-											: null,
-									},
-								};
-							}
-						}
-						// email drafts: the body IS the payload — revising via create_email_draft(draft_id)
-						// is gated on reading the draft first, so a 200-char preview dead-ends every edit.
-						// Full editable fields ride alongside the truncated generic row (same pattern as
-						// quote items / person dossier).
-						const draftExtras = kind === "email-draft" && rawRow ? {
-							draft: {
-								to: rawRow.toEmail,
-								cc: rawRow.ccEmail,
-								bcc: rawRow.bccEmail,
-								subject: rawRow.subject,
-								body: rawRow.body,
-								status: rawRow.status,
-								sendAt: rawRow.sendAt,
-								signature: rawRow.signature,
-								// the revise tool tells agents to preserve signature_text — the
-								// read must actually carry it (F8)
-								signatureText: rawRow.signatureText,
-								threadId: rawRow.threadId,
-								campaignCompanyId: rawRow.campaignCompanyId,
-								campaignStep: rawRow.campaignStep,
-								attachments: rawRow.attachments,
-							},
-						} : {};
-						// issues: the comment thread IS the payload — attach it (quote items pattern)
-						let issueExtras: Record<string, unknown> = {};
-						if (kind === "issue" && !card.deleted) {
-							const comments = await db.select().from(issueComments).where(eq(issueComments.issueId, id)).orderBy(issueComments.createdAt);
-							issueExtras = { comments: comments.map((c) => ({ author: c.author, body: c.body, date: c.createdAt })) };
-						}
-						result = { card, row, ...(rowTruncated ? { truncated: true } : {}), ...quoteExtras, ...personExtras, ...draftExtras, ...issueExtras, links };
-						break;
-					}
 					case "get_person": {
 						let memberId = toolArgs.id ? String(toolArgs.id) : "";
 						if (!memberId && toolArgs.name) {
@@ -2666,7 +2581,7 @@ export async function POST(event: APIEvent) {
 						try {
 							const meta = row.attachments.find((a) => a.attachmentId === attachmentId);
 							if (!meta) {
-								result = { error: `attachment ${attachmentId} is not on message ${messageId} — get_person/get_component have the current attachment ids` };
+									result = { error: `attachment ${attachmentId} is not on message ${messageId} — get_person has the current attachment ids` };
 								break;
 							}
 							const att = await fetchAttachment(account, row.gmailId, attachmentId);
@@ -2690,7 +2605,7 @@ export async function POST(event: APIEvent) {
 					case "link_components": {
 						const fromRef = { kind: String(toolArgs.from_kind ?? ""), id: String(toolArgs.from_id ?? "") };
 						const toRef = { kind: String(toolArgs.to_kind ?? ""), id: String(toolArgs.to_id ?? "") };
-						const hint = "call get_component on BOTH endpoints (or search_components / list_links)";
+								const hint = "read BOTH endpoints first (their get_<kind> read, search_components, or list_links)";
 						const rgFrom = requireRead(readSession, `${fromRef.kind}:${fromRef.id}`, hint);
 						if (!rgFrom.ok) {
 							result = rgFrom;
@@ -2821,7 +2736,7 @@ export async function POST(event: APIEvent) {
 							result = { error: "issue_id not found — search_components kind=issue has ids" };
 							break;
 						}
-						const rg = requireRead(readSession, [`issue:${issueId}`, nameKey("issue", row.title)], 'call get_component(kind="issue", id) or search_components first');
+							const rg = requireRead(readSession, [`issue:${issueId}`, nameKey("issue", row.title)], "call get_issue(id) or search_components first");
 						if (!rg.ok) {
 							result = rg;
 							break;
@@ -2903,7 +2818,7 @@ export async function POST(event: APIEvent) {
 							result = { error: "issue_id not found — search_components kind=issue has ids" };
 							break;
 						}
-						const rg = requireRead(readSession, [`issue:${issueId}`, nameKey("issue", row.title)], 'call get_component(kind="issue", id) first');
+							const rg = requireRead(readSession, [`issue:${issueId}`, nameKey("issue", row.title)], "call get_issue(id) first");
 						if (!rg.ok) {
 							result = rg;
 							break;
@@ -3041,7 +2956,7 @@ export async function POST(event: APIEvent) {
 							result = { error: `quote is ${q.status} — immutable via MCP once sent. Collin edits sent quotes in the dashboard.` };
 							break;
 						}
-						const rg = requireRead(readSession, [`quote:${quoteId}`, nameKey("quote", q.title)], 'call get_component(kind="quote", id) or list_quotes first');
+							const rg = requireRead(readSession, [`quote:${quoteId}`, nameKey("quote", q.title)], "call get_quote(id) or list_quotes first");
 						if (!rg.ok) {
 							result = rg;
 							break;
@@ -3063,7 +2978,7 @@ export async function POST(event: APIEvent) {
 						if (Array.isArray(toolArgs.items)) {
 							newItems = (toolArgs.items as Record<string, unknown>[]).map((raw, i) => parseQuoteItem(raw, i));
 							if (newItems.length === 0) {
-								result = { error: "items[] cannot be empty — use get_component/list_quotes to inspect instead" };
+									result = { error: "items[] cannot be empty — use get_quote/list_quotes to inspect instead" };
 								break;
 							}
 							const itemError = validateQuoteItems(newItems);
