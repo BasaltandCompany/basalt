@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "~/db";
 import { clientCompanyMembers } from "~/db/schema";
 import { getClient } from "~/lib/client-session";
-import { getCurrentUser } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { supabaseService } from "~/lib/supabase";
 import { reportPathAllowed } from "~/lib/security-reports";
 
@@ -16,9 +16,10 @@ export async function GET(event: APIEvent) {
 	const path = url.searchParams.get("path");
 	const download = url.searchParams.get("download");
 	if (!path) return new Response("Missing path", { status: 400 });
-	// Admins preview any client's report; clients are scoped to their own companies.
-	const user = await getCurrentUser();
-	if (!user) {
+	// Admins preview any client's report — ROLE, not bare session (consent-page
+	// cookies are valid sessions); clients are scoped to their own companies.
+	const isAdmin = await isAdminSession();
+	if (!isAdmin) {
 		const member = await getClient();
 		if (!member) return new Response("Unauthorized", { status: 401 });
 		const memberships = await db

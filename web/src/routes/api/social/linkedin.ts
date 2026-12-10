@@ -1,5 +1,5 @@
 import type { APIEvent } from "filesystem-routing/api";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { authUrl, externalOrigin, linkedInStatus } from "~/lib/social";
 import { randomHex } from "~/lib/crypto";
 
@@ -14,7 +14,7 @@ function json(body: unknown, status = 200) {
 }
 
 export const GET = async (event: APIEvent) => {
-	if ((await getAuthedClient()) === null) return json({ error: "Unauthorized" }, 401);
+	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
 	const url = new URL(event.request.url);
 
 	if (!url.searchParams.has("start")) return json(await linkedInStatus());
@@ -30,7 +30,7 @@ export const GET = async (event: APIEvent) => {
 };
 
 export const POST = async (event: APIEvent) => {
-	if ((await getAuthedClient()) === null) return json({ error: "Unauthorized" }, 401);
+	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
 	const { disconnectLinkedIn } = await import("~/lib/social");
 	await disconnectLinkedIn();
 	return json({ ok: true, connected: false });

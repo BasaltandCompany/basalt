@@ -1,5 +1,5 @@
 import type { APIEvent } from "filesystem-routing/api";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { tick } from "~/lib/scheduler";
 
 /**
@@ -20,6 +20,6 @@ export const POST = async (event: APIEvent) => {
 	const secret = process.env.CRON_SECRET;
 	const header = event.request.headers.get("x-cron-secret");
 	const bySecret = Boolean(secret) && header === secret;
-	if (!bySecret && (await getAuthedClient()) === null) return json({ error: "Unauthorized" }, 401);
+	if (!bySecret && !(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
 	return json({ ok: true, ...(await tick()) });
 };

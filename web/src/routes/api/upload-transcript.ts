@@ -1,7 +1,7 @@
 import type { APIEvent } from "filesystem-routing/api";
 import { $ } from "bun";
 import { supabaseService } from "~/lib/supabase";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { checkApiKey } from "~/lib/api-key";
 import { db } from "~/db";
 import { documents } from "~/db/schema";
@@ -20,7 +20,7 @@ export async function POST(event: APIEvent) {
 		if (!(await checkApiKey(request))) {
 			return json({ error: "Invalid API key" }, 401);
 		}
-	} else if (!(await getAuthedClient())) {
+	} else if (!(await isAdminSession())) {
 		return new Response("Unauthorized", { status: 401 });
 	}
 

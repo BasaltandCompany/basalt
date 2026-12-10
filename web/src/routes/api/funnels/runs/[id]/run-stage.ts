@@ -10,7 +10,7 @@ function json(body: unknown, status = 200) {
 }
 
 export const POST = async (event: APIEvent) => {
-	if (!(await (event.request))) return json({ error: "Unauthorized" }, 401);
+	if (!(await funnelAuthed(event.request))) return json({ error: "Unauthorized" }, 401);
 	const body = (await event.request.json().catch(() => ({}))) as { stage?: string; limit?: number };
 	const r = await runStageBatch(event.params!.id, body.stage ?? "", body.limit ?? 50);
 	if (!r.ok) return json({ error: r.error }, 400);

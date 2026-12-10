@@ -7,6 +7,7 @@ import { ensureSavedSearches } from "~/lib/saved-searches";
 import { dateOrNull } from "./queries";
 import { UUID_RE } from "~/lib/uuid";
 import { getAuthedClient, getCurrentUser } from "./session";
+import { requireAdmin } from "./admin-session";
 import { exchangeGithubCode, verifyGithubAuthState } from "./github-prs";
 import { supabaseService } from "./supabase";
 import { db } from "~/db";
@@ -87,10 +88,7 @@ import type { QuoteStatus } from "~/db/schema";
 
 // ── Auth guard ────────────────────────────────────────────────────
 
-export async function requireAdmin() {
-	const supabase = await getAuthedClient();
-	if (!supabase) throw redirect("/admin/login");
-}
+export { requireAdmin };
 
 // ── Companies ─────────────────────────────────────────────────────
 

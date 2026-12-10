@@ -11,7 +11,7 @@ import { db } from "~/db";
 import { funnels, type FunnelStage } from "~/db/schema";
 
 export const POST = async (event: APIEvent) => {
-	if (!(await (event.request))) return Response.json({ error: "Unauthorized" }, { status: 401 });
+	if (!(await funnelAuthed(event.request))) return Response.json({ error: "Unauthorized" }, { status: 401 });
 	const body = (await event.request.json().catch(() => ({}))) as {
 		key?: string;
 		params?: Record<string, number>;

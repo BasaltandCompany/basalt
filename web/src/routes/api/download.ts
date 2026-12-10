@@ -2,7 +2,7 @@ import type { APIEvent } from "filesystem-routing/api";
 import { and, eq } from "drizzle-orm";
 import { db } from "~/db";
 import { clientCompanyMembers, projects } from "~/db/schema";
-import { getCurrentUser } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { getClient } from "~/lib/client-session";
 import { supabaseService } from "~/lib/supabase";
 
@@ -10,7 +10,9 @@ import { supabaseService } from "~/lib/supabase";
 export async function GET(event: APIEvent) {
 	const path = new URL(event.request.url).searchParams.get("path");
 	if (!path || path.split("/").some((part) => part === "." || part === "..")) return new Response("Invalid path", { status: 400 });
-	if (await getCurrentUser()) return redirectToSignedUrl(path);
+	// Admin = role on the account, not bare session — consent-page cookies
+	// must fall through to the membership-scoped branch below.
+	if (await isAdminSession()) return redirectToSignedUrl(path);
 	const member = await getClient();
 	const projectId = path.split("/")[0];
 	if (!member || !/^[0-9a-f-]{36}$/i.test(projectId)) return new Response("Unauthorized", { status: 401 });

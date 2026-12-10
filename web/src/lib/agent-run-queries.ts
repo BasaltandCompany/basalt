@@ -1,15 +1,11 @@
 import { query, formAction, revalidate } from "@solidjs/router";
-import { redirect } from "@solidjs/web";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "~/db";
 import { agentRuns, deliverables, entityLinks, issues, projects } from "~/db/schema";
 import { totals } from "~/lib/agent-runs";
-import { getCurrentUser } from "~/lib/session";
+import { requireAdmin } from "~/lib/admin-session";
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
-async function requireAdmin() {
-	if (!(await getCurrentUser())) throw redirect("/admin/login");
-}
 
 export const getAgentRunsQuery = query(async () => {
 	"use server";

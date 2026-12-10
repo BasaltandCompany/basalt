@@ -1,11 +1,11 @@
 import type { APIEvent } from "filesystem-routing/api";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { exchangeCode, externalOrigin } from "~/lib/social";
 
 /** OAuth callback — exchanges the code, stores tokens, redirects to the docs
  *  list. State cookie must match what ?start=1 set (CSRF). */
 export const GET = async (event: APIEvent) => {
-	if ((await getAuthedClient()) === null) return new Response("Unauthorized", { status: 401 });
+	if (!(await isAdminSession())) return new Response("Unauthorized", { status: 401 });
 	const url = new URL(event.request.url);
 	const code = url.searchParams.get("code");
 	const state = url.searchParams.get("state");

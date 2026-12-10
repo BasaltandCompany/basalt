@@ -1,12 +1,12 @@
 import type { APIEvent } from "filesystem-routing/api";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { getPrimaryAccount, setThreadArchived, setThreadUnread, setThreadSpam, threadWithMessages, trashThread } from "~/lib/gmail";
 
 /**
  * GET /api/email/threads/:id → { thread, messages } for the reading pane.
  */
 export const GET = async (event: APIEvent) => {
-	if (!(await getAuthedClient())) {
+	if (!(await isAdminSession())) {
 		return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
 	}
 	const account = await getPrimaryAccount();
@@ -23,7 +23,7 @@ export const GET = async (event: APIEvent) => {
  * Mirrors macro's e / shift+e / u / shift+u.
  */
 export const POST = async (event: APIEvent) => {
-	if (!(await getAuthedClient())) {
+	if (!(await isAdminSession())) {
 		return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
 	}
 	const account = await getPrimaryAccount();

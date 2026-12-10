@@ -2,15 +2,11 @@ import { query, formAction, revalidate } from "@solidjs/router";
 import { redirect } from "@solidjs/web";
 import { db } from "~/db";
 import { brainFacts, brainRequests, docs, newsletterEvents, shortLinks } from "~/db/schema";
-import { getAuthedClient } from "~/lib/session";
+import { requireAdmin } from "~/lib/admin-session";
 import { eq, desc, sql } from "drizzle-orm";
 import { factHash } from "~/lib/brain/core";
 import { seedNewsletterAppendix } from "~/lib/docs";
 
-async function requireAdmin() {
-	const supabase = await getAuthedClient();
-	if (!supabase) throw redirect("/admin/login");
-}
 
 export const getDocsQuery = query(async () => {
 	"use server";

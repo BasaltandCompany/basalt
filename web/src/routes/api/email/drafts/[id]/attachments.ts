@@ -1,5 +1,5 @@
 import type { APIEvent } from "filesystem-routing/api";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { attachBytes, removeOutboxAttachment } from "~/lib/email-outbox";
 
 /**
@@ -14,7 +14,7 @@ function json(body: unknown, status = 200) {
 }
 
 export const POST = async (event: APIEvent) => {
-	if (!(await getAuthedClient())) return json({ error: "Unauthorized" }, 401);
+	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
 	const form = await event.request.formData();
 	const file = form.get("file") as File | null;
 	if (!file) return json({ error: "file required" }, 400);
@@ -28,7 +28,7 @@ export const POST = async (event: APIEvent) => {
 };
 
 export const DELETE = async (event: APIEvent) => {
-	if (!(await getAuthedClient())) return json({ error: "Unauthorized" }, 401);
+	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
 	const path = new URL(event.request.url).searchParams.get("path");
 	if (!path) return json({ error: "path required" }, 400);
 	const ok = await removeOutboxAttachment(event.params!.id, path);

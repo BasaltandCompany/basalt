@@ -3,16 +3,13 @@ import { getRequestEvent, redirect } from "@solidjs/web";
 import { and, desc, eq, getTableColumns, isNotNull } from "drizzle-orm";
 import { db } from "~/db";
 import { clientCompanyMembers, companies, projects, projectProofs } from "~/db/schema";
-import { getCurrentUser } from "./session";
+import { requireAdmin } from "./admin-session";
 import { getClient } from "./client-session";
 import { publicProofCopy, publicationError, reviewInputError, type PublicationScope } from "./proof";
 import { externalOrigin } from "./social";
 import { portalLoginUrl } from "./portal-return";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-async function requireAdmin() {
-	if (!(await getCurrentUser())) throw redirect("/admin/login");
-}
 function sameOrigin() {
 	const request = getRequestEvent()?.request;
 	return !!request && request.headers.get("origin") === externalOrigin(request);

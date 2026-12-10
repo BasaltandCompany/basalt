@@ -12,7 +12,6 @@ import { runAuditLane } from "~/lib/reviewer/audit";
 import { claimEvent, headChangedOnEdit, mirrorEligibleFor, prLanesRun } from "~/lib/reviewer/pr-events";
 import { markStopped1h, maybeFixConflict, runFixLane } from "~/lib/reviewer/steward";
 import { runDeepLane, stopFixFor } from "~/lib/reviewer/sandbox";
-import { getAuthedClient } from "~/lib/session";
 
 // Basalt Reviewer GitHub App webhook (moved from BasaltandCompany/reviewer —
 // the Fly app is gone; this is the only receiver now). Setup: webhook URL

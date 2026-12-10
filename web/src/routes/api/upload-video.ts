@@ -1,6 +1,6 @@
 import type { APIEvent } from "filesystem-routing/api";
 import { supabaseService } from "~/lib/supabase";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 
 // Video files for outreach watch pages (/v/[id]). Bucket + per-file cap are
 // ensured here (idempotent) instead of a hand-written migration — AGENTS.md
@@ -32,7 +32,7 @@ async function ensureBucket() {
  *  If the video library or watch traffic outgrows that, move to a Fly
  *  volume or Bunny Stream; route shape stays the same. */
 export async function POST(event: APIEvent) {
-	if (!(await getAuthedClient())) {
+	if (!(await isAdminSession())) {
 		return new Response("Unauthorized", { status: 401 });
 	}
 

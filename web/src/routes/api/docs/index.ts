@@ -1,5 +1,5 @@
 import type { APIEvent } from "filesystem-routing/api";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { createDoc, listDocs } from "~/lib/docs";
 
 /**
@@ -8,7 +8,7 @@ import { createDoc, listDocs } from "~/lib/docs";
  * POST /api/docs  { title, kind?, genre? } → doc
  */
 async function requireAdmin() {
-	return (await getAuthedClient()) !== null;
+	return isAdminSession();
 }
 
 function json(body: unknown, status = 200) {

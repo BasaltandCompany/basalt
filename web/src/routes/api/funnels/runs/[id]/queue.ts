@@ -5,7 +5,7 @@ import { getQueue } from "~/lib/funnels";
 import { funnelAuthed } from "~/lib/funnel-auth";
 
 export const GET = async (event: APIEvent) => {
-	if (!(await (event.request))) {
+	if (!(await funnelAuthed(event.request))) {
 		return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: { "Content-Type": "application/json" } });
 	}
 	const stage = new URL(event.request.url).searchParams.get("stage") ?? "";

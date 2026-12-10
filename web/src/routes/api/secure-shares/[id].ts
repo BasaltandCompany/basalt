@@ -8,14 +8,14 @@ import { db } from "~/db";
 import { projects, secureShareItems, secureShares } from "~/db/schema";
 import { supabaseService } from "~/lib/supabase";
 import { SECURE_SHARE_BUCKET } from "~/lib/secure-share";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 
 function json(body: unknown, status = 200) {
 	return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
 export async function GET(event: APIEvent) {
-	if ((await getAuthedClient()) === null) return json({ error: "Unauthorized" }, 401);
+	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
 	const id = event.params!.id ?? "";
 	const [share] = await db
 		.select({
@@ -49,7 +49,7 @@ export async function GET(event: APIEvent) {
 }
 
 export async function PATCH(event: APIEvent) {
-	if ((await getAuthedClient()) === null) return json({ error: "Unauthorized" }, 401);
+	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
 	const id = event.params!.id ?? "";
 	const body = (await event.request.json().catch(() => ({}))) as { status?: string };
 	if (body.status !== "open" && body.status !== "closed") return json({ error: "status must be open or closed" }, 400);
@@ -58,7 +58,7 @@ export async function PATCH(event: APIEvent) {
 }
 
 export async function DELETE(event: APIEvent) {
-	if ((await getAuthedClient()) === null) return json({ error: "Unauthorized" }, 401);
+	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
 	const id = event.params!.id ?? "";
 	const paths = (
 		await db.select({ storagePath: secureShareItems.storagePath }).from(secureShareItems).where(eq(secureShareItems.shareId, id))

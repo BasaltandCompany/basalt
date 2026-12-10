@@ -9,7 +9,7 @@ import { db } from "~/db";
 import { funnelStageResults } from "~/db/schema";
 
 export const POST = async (event: APIEvent) => {
-	if (!(await (event.request))) {
+	if (!(await funnelAuthed(event.request))) {
 		return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: { "Content-Type": "application/json" } });
 	}
 	const deleted = await db.delete(funnelStageResults).where(eq(funnelStageResults.id, event.params!.id)).returning({ id: funnelStageResults.id });

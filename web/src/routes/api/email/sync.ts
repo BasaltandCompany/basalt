@@ -1,9 +1,9 @@
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import { getPrimaryAccount, syncAccount } from "~/lib/gmail";
 
 /** POST /api/email/sync — pull latest threads into the dashboard. */
 export const POST = async () => {
-	if (!(await getAuthedClient())) {
+	if (!(await isAdminSession())) {
 		return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
 	}
 	const account = await getPrimaryAccount();

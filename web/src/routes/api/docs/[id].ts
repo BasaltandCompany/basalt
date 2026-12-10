@@ -1,5 +1,5 @@
 import type { APIEvent } from "filesystem-routing/api";
-import { getAuthedClient } from "~/lib/session";
+import { isAdminSession } from "~/lib/admin-session";
 import {
 	renameDoc,
 	createDoc,
@@ -30,7 +30,7 @@ import {
  * DELETE /api/docs/:id → { ok }  (hard-deletes the doc + version history)
  */
 async function requireAdmin() {
-	return (await getAuthedClient()) !== null;
+	return isAdminSession();
 }
 
 function json(body: unknown, status = 200) {
