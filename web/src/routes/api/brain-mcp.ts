@@ -282,7 +282,7 @@ const TOOLS = [
 	{
 		name: "query",
 		description:
-			"CALL THIS FIRST in every session. Search the company brain: distilled entity pages, facts, conclusions, and open loops (who owes what, unanswered threads). Prefer this over re-deriving context from raw records.",
+			"Search the company brain — the distilled memory of our clients and our own work: entity pages (what we know about a company), facts (verified specifics with confidence), takes (conclusions with weight), and open loops (who owes what, unanswered threads, with due dates). CALL THIS whenever a task touches a client or past work — before outreach, quotes, project planning, or writing to a client: one query beats re-deriving context from raw records. Examples: 'what do we know about Customs Data Lock', 'who owes us a reply', 'what did we promise CDL last quarter'. The response reports freshness; refreshing is explicit via run_brain_cycle. If it returns little, try get_entity(<company>) for the full dossier or search_components for specific records.",
 		inputSchema: {
 			type: "object",
 			properties: { query: { type: "string" } },
@@ -1281,7 +1281,7 @@ export async function POST(event: APIEvent) {
 				capabilities: { tools: { listChanged: false } },
 				serverInfo: { name: "madcactus-brain", version: "1.0.0" },
 				instructions:
-					"Quotes are DRAFT-ONLY via MCP: create_quote/update_quote make drafts; Collin sends from the dashboard and clients sign in the portal. Before drafting any quote, call project_actuals on similar past projects to calibrate (hours vs what was quoted). If any tool here fails, misleads you, or could work better in any way, leave feedback via the feedback MCP server (Collin reads every entry) instead of silently working around it.",
+					"The company brain is the firm's distilled memory (query/get_entity): pull it BEFORE planning any client-facing work — outreach, quotes, projects, client email — so you act on what we already know, and so open loops (who owes what) shape the plan. Quotes are DRAFT-ONLY via MCP: create_quote/update_quote make drafts; Collin sends from the dashboard and clients sign in the portal. Before drafting any quote, call project_actuals on similar past projects to calibrate (hours vs what was quoted). If any tool here fails, misleads you, or could work better in any way, leave feedback via the feedback MCP server (Collin reads every entry) instead of silently working around it.",
 			});
 
 		case "notifications/initialized":
@@ -2261,10 +2261,29 @@ export async function POST(event: APIEvent) {
 										attachments: rawRow.attachments,
 									};
 								}
-								if (kind === "issue") {
-									const comments = await db.select().from(issueComments).where(eq(issueComments.issueId, id)).orderBy(issueComments.createdAt);
-									extras.comments = comments.map((c) => ({ author: c.author, body: c.body, date: c.createdAt }));
-								}
+									if (kind === "issue") {
+										const comments = await db.select().from(issueComments).where(eq(issueComments.issueId, id)).orderBy(issueComments.createdAt);
+										extras.comments = comments.map((c) => ({ author: c.author, body: c.body, date: c.createdAt }));
+									}
+									if (kind === "company") {
+										// the brain rides the company: agents get distilled knowledge
+										// (brief, facts, open loops) in the same call they were making anyway
+										const { brainPages } = await import("~/db/schema");
+										const name = String(rawRow?.name ?? card.title ?? "");
+										const brainSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+										const [page] = await db.select().from(brainPages).where(eq(brainPages.slug, brainSlug)).limit(1);
+										if (page) {
+											const [facts, loops] = await Promise.all([
+												entityFacts(brainSlug),
+												db.select({ loop_type: brainOpenLoops.loopType, summary: brainOpenLoops.summary, due_at: brainOpenLoops.dueAt })
+													.from(brainOpenLoops)
+													.where(and(eq(brainOpenLoops.companyId, id), eq(brainOpenLoops.status, "open")))
+													.orderBy(desc(brainOpenLoops.openedAt))
+													.limit(10),
+											]);
+											extras.brain = { slug: brainSlug, brief: page.compiledTruth, facts: facts.map((f) => f.fact).slice(0, 15), open_loops: loops };
+										}
+									}
 							}
 							if (!card.deleted && card.title) noteRead(readSession, [`${kind}:${id}`, nameKey(kind, card.title)]);
 							result = { card, row, ...(rowTruncated ? { truncated: true } : {}), ...extras, links };

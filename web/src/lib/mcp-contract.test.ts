@@ -331,6 +331,15 @@ test("named reads validate ids before queries, flag truncation, and carry per-ki
 	expect(nb).toContain("signatureText: rawRow.signatureText");
 	// issue payload: the comment thread rides the read
 	expect(nb).toContain("issueComments");
+	// company payload: the brain rides the read (brief + facts + open loops)
+	expect(nb).toContain("extras.brain = { slug: brainSlug, brief: page.compiledTruth");
+	expect(nb).toContain('brainOpenLoops.status, "open"');
+	// the query tool teaches what the brain IS with concrete example probes
+	const qd = toolDef(route, "query");
+	expect(qd).toContain("who owes what");
+	expect(qd).toContain("Examples:");
+	// server instructions put the brain ahead of client-facing work
+	expect(route).toContain("pull it BEFORE planning any client-facing work");
 	// get_component is gone — a stale call degrades to the unknown-kind error,
 	// never a silent resurrect through the get_* router
 	expect(nb).toContain('unknown kind "${slug}" — call list_component_types');
