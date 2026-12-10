@@ -1,5 +1,6 @@
 import type { APIEvent } from "filesystem-routing/api";
 import { isAdminSession } from "~/lib/admin-session";
+import { getAuthedClient } from "~/lib/session";
 import { accessTokenForRefresh, exchangeCode, oauthUrl } from "~/lib/gmail";
 import { db } from "~/db";
 import { emailAccounts } from "~/db/schema";
@@ -23,7 +24,8 @@ function to(location: string): Response {
 }
 
 export const GET = async (event: APIEvent) => {
-	if (!(await isAdminSession())) return to("/admin/login");
+	// Role check: authed non-admins go home — /admin/login would loop them.
+	if (!(await isAdminSession())) return to((await getAuthedClient()) ? "/" : "/admin/login");
 	const url = new URL(event.request.url);
 	const callbackUri = redirectUri(event);
 

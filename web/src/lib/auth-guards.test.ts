@@ -21,6 +21,10 @@ function tsFiles(dir: string): string[] {
 const BARE_SESSION_ALLOWLIST = [
 	// By-design dual audience: portal installers matched by email to client_members.
 	"routes/api/reviewer/install.ts",
+	// getAuthedClient() only picks the redirect target for authed non-admins;
+	// the gate itself is isAdminSession().
+	"routes/api/email/oauth.ts",
+	"routes/api/github/authorize.ts",
 ];
 
 describe("auth guards (ISS-181)", () => {
@@ -40,19 +44,17 @@ describe("auth guards (ISS-181)", () => {
 	});
 
 	test("every requireAdmin definition roles through admin-session (no session-only copies)", () => {
-		const libDir = join(import.meta.dir);
-		const offenders = readdirSync(libDir)
-			.filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
-			.flatMap((f) => {
-				const src = readFileSync(join(libDir, f), "utf8");
-				if (!/function requireAdmin/.test(src)) return [];
-				// ok: re-export/import from admin-session, or a role check in the body
-				const ok =
-					src.includes('from "./admin-session"') ||
-					src.includes('from "~/lib/admin-session"') ||
-					/function requireAdmin[\s\S]{0,400}?isAdminSession\(\)/.test(src);
-				return ok ? [] : [f];
-			});
+		// recursive: session-only copies could hide in subdirectories (lib/brain/…)
+		const offenders = tsFiles(import.meta.dir).flatMap((p) => {
+			const src = readFileSync(p, "utf8");
+			if (!/function requireAdmin/.test(src)) return [];
+			// ok: re-export/import from admin-session, or a role check in the body
+			const ok =
+				src.includes('from "./admin-session"') ||
+				src.includes('from "~/lib/admin-session"') ||
+				/function requireAdmin[\s\S]{0,400}?isAdminSession\(\)/.test(src);
+			return ok ? [] : [p.slice(p.indexOf("src/lib"))];
+		});
 		expect(offenders.join("\n")).toBe("");
 	});
 });
