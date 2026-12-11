@@ -1,10 +1,12 @@
 import { query, formAction, revalidate } from "@solidjs/router";
 import { redirect } from "@solidjs/web";
-import { eq, and, desc, asc, inArray, isNull, isNotNull, ilike, gt, gte, lte, notInArray, or, sql } from "drizzle-orm";
+import { eq, and, desc, asc, inArray, isNull, isNotNull, ilike, gt, gte, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import { getTableColumns } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { acceptanceImportNote, importQuoteDeliverables } from "~/lib/quote-import";
 import { ensureSavedSearches } from "~/lib/saved-searches";
 import { dateOrNull } from "./queries";
+import { validateParentLink } from "./issue-parents";
 import { UUID_RE } from "~/lib/uuid";
 import { getAuthedClient, getCurrentUser } from "./session";
 import { requireAdmin } from "./admin-session";
@@ -601,10 +603,12 @@ export const deleteDeliverableAction = formAction(async (formData: FormData) => 
 export const getIssuesQuery = query(async () => {
 	"use server";
 	await requireAdmin();
+	const parentIssue = alias(issues, "parent_issue");
 	const rows = await db
-		.select({ ...getTableColumns(issues), projectName: projects.name })
+		.select({ ...getTableColumns(issues), projectName: projects.name, parentNumber: parentIssue.number })
 		.from(issues)
 		.leftJoin(projects, eq(projects.id, issues.projectId))
+		.leftJoin(parentIssue, eq(parentIssue.id, issues.parentIssueId))
 		.orderBy(desc(issues.updatedAt));
 	if (rows.length === 0) return [];
 	const commentCounts = await db
@@ -633,14 +637,16 @@ export const getIssuesQuery = query(async () => {
 export const getIssueQuery = query(async (issueId: string) => {
 	"use server";
 	await requireAdmin();
+	const parentIssue = alias(issues, "parent_issue");
 	const [issue] = await db
-		.select({ ...getTableColumns(issues), projectName: projects.name })
+		.select({ ...getTableColumns(issues), projectName: projects.name, parentNumber: parentIssue.number, parentTitle: parentIssue.title })
 		.from(issues)
 		.leftJoin(projects, eq(projects.id, issues.projectId))
+		.leftJoin(parentIssue, eq(parentIssue.id, issues.parentIssueId))
 		.where(eq(issues.id, issueId))
 		.limit(1);
 	if (!issue) return null;
-	const [comments, prs, events] = await Promise.all([
+	const [comments, prs, events, children] = await Promise.all([
 		db.select().from(issueComments).where(eq(issueComments.issueId, issueId)).orderBy(asc(issueComments.createdAt)),
 		db
 			.select({
@@ -662,9 +668,28 @@ export const getIssueQuery = query(async (issueId: string) => {
 				),
 			),
 		db.select().from(issueEvents).where(eq(issueEvents.issueId, issueId)).orderBy(asc(issueEvents.createdAt)),
+		// sub-issues (ISS-187) — the parent's rollup rides the same query
+		db
+			.select({ id: issues.id, number: issues.number, title: issues.title, status: issues.status, priority: issues.priority })
+			.from(issues)
+			.where(eq(issues.parentIssueId, issueId))
+			.orderBy(asc(issues.number)),
 	]);
-	return { ...issue, comments, prs, events };
+	return { ...issue, comments, prs, events, children };
 }, "admin-issue");
+
+// Attach-existing candidates for the sub-issue picker (ISS-187): standalone
+// issues only (depth 1), excluding the one being viewed.
+export const getSubIssueCandidatesQuery = query(async (excludeId: string) => {
+	"use server";
+	await requireAdmin();
+	return db
+		.select({ id: issues.id, number: issues.number, title: issues.title, status: issues.status })
+		.from(issues)
+		.where(and(isNull(issues.parentIssueId), ne(issues.id, excludeId)))
+		.orderBy(desc(issues.number))
+		.limit(200);
+}, "sub-issue-candidates");
 
 export const createIssueAction = formAction(async (formData: FormData) => {
 	"use server";
@@ -672,6 +697,13 @@ export const createIssueAction = formAction(async (formData: FormData) => {
 	const title = String(formData.get("title") || "").trim();
 	if (!title) return { error: "Title is required" };
 	const projectId = String(formData.get("project_id") || "");
+	// sub-issues (ISS-187): validate the parent BEFORE insert — depth-1 rule
+	// lives in validateParentLink (parent exists, isn't itself a sub-issue)
+	const parentIssueId = String(formData.get("parent_issue_id") || "");
+	if (parentIssueId) {
+		const error = await validateParentLink(crypto.randomUUID(), parentIssueId);
+		if (error) return { error };
+	}
 	const status = String(formData.get("status") || "backlog") as IssueStatus;
 	const user = await getCurrentUser();
 	const [row] = await db
@@ -683,6 +715,7 @@ export const createIssueAction = formAction(async (formData: FormData) => {
 			priority: Number(formData.get("priority") ?? 0) || 0,
 			assignee: String(formData.get("assignee") || "") || null,
 			...(projectId ? { projectId } : {}),
+			...(parentIssueId ? { parentIssueId } : {}),
 			createdBy: user?.email ?? null,
 		})
 		.returning({ id: issues.id });
