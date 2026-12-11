@@ -2787,34 +2787,49 @@ export async function POST(event: APIEvent) {
 								}
 								projectId = p.id;
 							}
-							// sub-issues (ISS-187): resolve ISS-<n> keys, then the depth-1 rule
+							// sub-issues (ISS-187): resolve ISS-<n> keys first; the depth-1 rule runs
+							// inside the insert transaction below so the parent row is FOR
+							// UPDATE-locked across validate + write (no check-then-write race)
 							let parentIssueId: string | null = null;
 							if (toolArgs.parent_issue_id) {
-								const pid = await resolveIssueId(String(toolArgs.parent_issue_id));
-								if (!UUID_RE.test(pid)) {
+								parentIssueId = await resolveIssueId(String(toolArgs.parent_issue_id));
+								if (!UUID_RE.test(parentIssueId)) {
 									result = { error: "parent_issue_id must be a UUID or an existing ISS-<n> key" };
 									break;
 								}
-								const perr = await validateParentLink(crypto.randomUUID(), pid);
-								if (perr) {
-									result = { error: perr };
-									break;
-								}
-								parentIssueId = pid;
 							}
-						const [row] = await db
-							.insert(issues)
-							.values({
+							const values = {
 								title,
 								description: toolArgs.description ? String(toolArgs.description) : "",
 								status: status as (typeof ISSUE_STATUSES)[number],
 								priority,
 								assignee: toolArgs.assignee ? String(toolArgs.assignee) : null,
-									projectId,
-									parentIssueId,
-									createdBy: "agent",
-							})
-							.returning();
+								projectId,
+								parentIssueId,
+								createdBy: "agent" as const,
+							};
+							let row: typeof issues.$inferSelect;
+							if (parentIssueId) {
+								const outcome = await db.transaction(async (tx) => {
+									const perr = await validateParentLink(crypto.randomUUID(), parentIssueId, tx as unknown as typeof db);
+									if (perr) return { error: perr };
+									const inserted = (await tx.insert(issues).values(values).returning())[0];
+									if (!inserted) return { error: "insert returned no row" };
+									return { inserted };
+								});
+								if ("error" in outcome) {
+									result = { error: outcome.error };
+									break;
+								}
+								row = outcome.inserted;
+							} else {
+								const inserted = (await db.insert(issues).values(values).returning())[0];
+								if (!inserted) {
+									result = { error: "insert returned no row" };
+									break;
+								}
+								row = inserted;
+							}
 						await logIssueEvents([{ issueId: row.id, actor: "agent", type: "created" }]);
 						noteRead(readSession, [`issue:${row.id}`, nameKey("issue", row.title)]);
 						result = {
@@ -2861,22 +2876,19 @@ export async function POST(event: APIEvent) {
 								patch.projectId = p.id;
 							}
 						}
-						// sub-issues (ISS-187): ''/null detaches; a value must pass the depth-1 rule
+						// sub-issues (ISS-187): ''/null detaches; a value is validated inside the
+						// update transaction below (endpoint rows FOR UPDATE-locked across
+						// validate + write — no check-then-write race)
+						let pendingParentId: string | null = null;
 						if (toolArgs.parent_issue_id !== undefined) {
 							if (toolArgs.parent_issue_id === null || toolArgs.parent_issue_id === "") {
 								patch.parentIssueId = null;
 							} else {
-								const pid = await resolveIssueId(String(toolArgs.parent_issue_id));
-								if (!UUID_RE.test(pid)) {
+								pendingParentId = await resolveIssueId(String(toolArgs.parent_issue_id));
+								if (!UUID_RE.test(pendingParentId)) {
 									result = { error: "parent_issue_id must be a UUID, an existing ISS-<n> key, or null to detach" };
 									break;
 								}
-								const perr = await validateParentLink(issueId, pid);
-								if (perr) {
-									result = { error: perr };
-									break;
-								}
-								patch.parentIssueId = pid;
 							}
 						}
 						if (toolArgs.priority !== undefined) {
@@ -2899,11 +2911,35 @@ export async function POST(event: APIEvent) {
 							}
 							patch.status = st;
 						}
-						if (!Object.keys(patch).length) {
-								result = { error: "nothing to update — pass title/description/status/priority/assignee/project_id/parent_issue_id" };
+						// an attach-only call keeps patch empty until the tx sets parentIssueId —
+						// count pendingParentId or it would wrongly report "nothing to update"
+						if (!Object.keys(patch).length && !pendingParentId) {
+							result = { error: "nothing to update — pass title/description/status/priority/assignee/project_id/parent_issue_id" };
 							break;
 						}
-						const [updated] = await db.update(issues).set(patch).where(eq(issues.id, issueId)).returning();
+						let updated: typeof issues.$inferSelect;
+						if (pendingParentId) {
+							const outcome = await db.transaction(async (tx) => {
+								const perr = await validateParentLink(issueId, pendingParentId, tx as unknown as typeof db);
+								if (perr) return { error: perr };
+								patch.parentIssueId = pendingParentId;
+								const u = (await tx.update(issues).set(patch).where(eq(issues.id, issueId)).returning())[0];
+								if (!u) return { error: "update returned no row" };
+								return { updated: u };
+							});
+							if ("error" in outcome) {
+								result = { error: outcome.error };
+								break;
+							}
+							updated = outcome.updated;
+						} else {
+							const u = (await db.update(issues).set(patch).where(eq(issues.id, issueId)).returning())[0];
+							if (!u) {
+								result = { error: "update returned no row" };
+								break;
+							}
+							updated = u;
+						}
 						await logIssueEvents(
 							(["status", "priority", "assignee"] as const).flatMap((field) => {
 								const to = patch[field];
