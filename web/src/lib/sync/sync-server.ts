@@ -14,6 +14,7 @@ import { db } from "~/db";
 import { campaignCompanies, campaigns, clientMemberEmails, clientMembers, companies, docs, emailOutbox, emailThreads, funnelRuns, ISSUE_STATUSES, issues, OUTREACH_STAGES, outreachProspects, projectStatus, projects, projectProofs, quoteItems, quotes, REVIEWER_FINDING_STATUSES, SECURITY_FINDING_STATUSES, secureShares, apiKeys, agentRuns, timeEntries, securityFindings, reviewerFindings, users, savedSearches, sequenceTemplates, tools, videos } from "~/db/schema";
 import { PROOF_FIELDS, proofFieldError } from "~/lib/proof";
 import { logIssueEvents } from "~/lib/issue-events";
+import { validateParentLink } from "~/lib/issue-parents";
 
 export type WireTx = {
 	id: string;
@@ -42,7 +43,7 @@ export const SYNC_KINDS: Record<string, { table: PgTable; whitelist: readonly st
 	},
 	issue: {
 		table: issues,
-		whitelist: ["status", "priority", "assignee", "title", "description", "projectId"],
+		whitelist: ["status", "priority", "assignee", "title", "description", "projectId", "parentIssueId"],
 	},
 	"funnel-run": { table: funnelRuns, whitelist: ["source", "status", "note", "closedAt"] },
 	campaign: { table: campaigns, whitelist: ["name", "description", "templates"] },
@@ -146,6 +147,10 @@ export function validateTx(input: unknown): string | null {
 			const priority = changes.priority?.to;
 			if (priority !== undefined && (typeof priority !== "number" || !Number.isInteger(priority) || priority < 0 || priority > 4))
 				return `priority must be 0-4: ${String(priority)}`;
+			const parent = changes.parentIssueId?.to;
+			if (parent !== undefined && parent !== null && (typeof parent !== "string" || !UUID_RE.test(parent)))
+				return `parentIssueId must be a uuid: ${String(parent)}`;
+			if (parent === tx.rowId) return "an issue cannot be its own parent";
 		}
 		if (tx.kind === "funnel-run") {
 			const status = changes.status?.to;
@@ -350,6 +355,19 @@ export async function applyTxs(
 			// biome-ignore lint/suspicious/noExplicitAny: generic registry tables —
 			// drizzle's column access on PgTable needs the cast
 			const table = SYNC_KINDS[tx.kind].table as any;
+			// depth-1 sub-issues (ISS-187): a tx that sets parentIssueId must pass
+			// the shared parent rule — parent exists, isn't self, isn't a sub-issue.
+			// Shape checks live in validateTx; this is the db-bound half.
+			if (tx.kind === "issue") {
+				const parent = tx.op === "update" ? tx.changes?.parentIssueId?.to : (tx.row as Record<string, unknown> | undefined)?.parentIssueId;
+				if (parent != null) {
+					const error = await validateParentLink(tx.rowId, String(parent), txdb as unknown as typeof db);
+					if (error) {
+						results.push({ id: tx.id, ok: false, error });
+						continue;
+					}
+				}
+			}
 			if (tx.op === "update") {
 				const set: Record<string, unknown> = {};
 				for (const [field, change] of Object.entries(tx.changes ?? {})) set[field] = change.to;
