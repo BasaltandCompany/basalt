@@ -4,6 +4,9 @@ This file is the version-controlled source for the Orca automation "linkedin mes
 10:00am America/Indiana/Indianapolis). The automation's prompt must match this file. Created
 disabled — enable only after the DRAFT-mode dry-run passes (drafts in
 `outreach/linkedin/MESSAGES.md` reviewed by Collin, zero messages sent).
+Canonical copy lives in the basalt repo; the RUNTIME copy this automation reads lives in
+/Users/collinpfeifer/orca/projects/manufacturing-outreach/outreach/ — keep them in sync when the
+prompt changes (PR in basalt first, then copy over).
 
 One full pass, then stop. Run `date` first; use today's real date everywhere. You send the
 INITIAL LinkedIn message only. If anyone replies, Collin takes over — you never send a second
