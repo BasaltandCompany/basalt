@@ -74,6 +74,13 @@ export default function Issues() {
 	);
 	type IssueRow = Issue & { projectName: string | null; parentNumber: number | null; commentCount: number; prCount: number };
 	const list = () => (poolSeeded("issue") ? poolRows<IssueRow>("issue") : issues() ?? []);
+	// pool rows carry parentIssueId but not the query-only parentNumber join —
+	// resolve the ↳ chip through the pool's own id→number map
+	const parentNumberOf = (issue: IssueRow): number | null => {
+		if (issue.parentNumber) return issue.parentNumber;
+		if (!issue.parentIssueId) return null;
+		return poolRows<IssueRow>("issue").find((r) => r.id === issue.parentIssueId)?.number ?? null;
+	};
 	const [view, setView] = createSignal<string>("all");
 	const filtered = () => {
 		const all = list();
@@ -302,9 +309,9 @@ export default function Issues() {
 												<span class="mono muted" style={{ "font-size": "12px", flex: "none" }}>
 													ISS-{issue.number}
 												</span>
-												<Show when={issue.parentNumber}>
+												<Show when={parentNumberOf(issue)}>
 													<span class="mono muted" style={{ "font-size": "11px", flex: "none" }} title="Sub-issue of this parent">
-														↳ ISS-{issue.parentNumber}
+														↳ ISS-{parentNumberOf(issue)}
 													</span>
 												</Show>
 																<a href={`/admin/issues/${issue.id}`} style={{ "font-weight": "500", flex: "1 1 120px", "min-width": "120px" }}>

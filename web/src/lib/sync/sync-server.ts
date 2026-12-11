@@ -355,6 +355,19 @@ export async function applyTxs(
 			// biome-ignore lint/suspicious/noExplicitAny: generic registry tables —
 			// drizzle's column access on PgTable needs the cast
 			const table = SYNC_KINDS[tx.kind].table as any;
+			// depth-1 sub-issues (ISS-187): a tx that sets parentIssueId must pass
+			// the shared parent rule — parent exists, isn't self, isn't a sub-issue.
+			// Shape checks live in validateTx; this is the db-bound half.
+			if (tx.kind === "issue") {
+				const parent = tx.op === "update" ? tx.changes?.parentIssueId?.to : (tx.row as Record<string, unknown> | undefined)?.parentIssueId;
+				if (parent != null) {
+					const error = await validateParentLink(tx.rowId, String(parent));
+					if (error) {
+						results.push({ id: tx.id, ok: false, error });
+						continue;
+					}
+				}
+			}
 			if (tx.op === "update") {
 				const set: Record<string, unknown> = {};
 				for (const [field, change] of Object.entries(tx.changes ?? {})) set[field] = change.to;
