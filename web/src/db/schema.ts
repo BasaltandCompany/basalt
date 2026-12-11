@@ -17,6 +17,7 @@ import {
 	jsonb,
 	real,
 	date,
+	type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { sql, eq } from "drizzle-orm";
 
@@ -938,6 +939,13 @@ export const issues = pgTable(
 		projectId: uuid("project_id").references(() => projects.id, {
 			onDelete: "set null",
 		}),
+		// one-level sub-issues (ISS-187): a sub-issue cannot itself be a parent
+		// (depth-1 enforced in app code, see lib/issue-parents.ts), which makes
+		// cycles structurally impossible. Deleting a parent promotes children to
+		// standalone issues — never destroys trackable work.
+		parentIssueId: uuid("parent_issue_id").references((): AnyPgColumn => issues.id, {
+			onDelete: "set null",
+		}),
 		createdAt: timestamp("created_at").notNull().defaultNow(),
 		updatedAt: timestamp("updated_at")
 			.notNull()
@@ -946,6 +954,7 @@ export const issues = pgTable(
 	},
 	(t) => [
 		index("idx_issues_project").on(t.projectId),
+		index("idx_issues_parent").on(t.parentIssueId),
 		index("idx_issues_status").on(t.status),
 	],
 // Internal tracker (admin + MCP only): enableRLS with no policies = default
