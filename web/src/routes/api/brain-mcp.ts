@@ -8,6 +8,7 @@ import { brainQuery, entityFacts } from "~/lib/brain/search";
 import { brainJobs, docs, shortLinks, quotes, quoteItems, clientMembers, clientMemberEmails, emailMessages, emailThreads, emailAccounts } from "~/db/schema";
 import { issues, issueComments, ISSUE_STATUSES, projects, clientCompanyMembers, techAssets, deliverables } from "~/db/schema";
 import { logIssueEvents } from "~/lib/issue-events";
+import { validateParentLink } from "~/lib/issue-parents";
 import { getPersonDossier } from "~/lib/people";
 import { fetchAttachment } from "~/lib/gmail";
 import { computeQuoteTotals } from "~/lib/quotes";
@@ -883,6 +884,7 @@ chat_uuid: { type: "string" },
 				priority: { type: "number", enum: [0, 1, 2, 3, 4], description: "0=none, 1=urgent, 2=high, 3=medium, 4=low" },
 				assignee: { type: "string", description: "'collin' or 'agent:<name>'" },
 				project_id: { type: "string", description: "optional projects id to attach" },
+				parent_issue_id: { type: "string", description: "optional parent issue (uuid or ISS-<n> key) — creates this issue as its sub-issue (one level deep; a sub-issue can't itself be a parent)" },
 			},
 			required: ["title"],
 		},
@@ -890,7 +892,7 @@ chat_uuid: { type: "string" },
 	{
 		name: "update_issue",
 		description:
-			"Update an internal issue: title, description, status, priority, assignee, project. Read-before-write: get_issue(id) first (ISS-<n> keys work). done/canceled are terminal — pass reopen=true to move them back to todo. The admin board updates live.",
+			"Update an internal issue: title, description, status, priority, assignee, project, parent (sub-issue attach/detach). Read-before-write: get_issue(id) first (ISS-<n> keys work). done/canceled are terminal — pass reopen=true to move them back to todo. The admin board updates live.",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -901,6 +903,7 @@ chat_uuid: { type: "string" },
 				priority: { type: "number", enum: [0, 1, 2, 3, 4], description: "0=none, 1=urgent, 2=high, 3=medium, 4=low" },
 				assignee: { type: "string" },
 				project_id: { type: "string", description: "pass '' or null to detach" },
+				parent_issue_id: { type: "string", description: "parent issue (uuid or ISS-<n> key); pass '' or null to detach. Rejected if the parent is itself a sub-issue — no nesting." },
 				reopen: { type: "boolean", description: "required to move done/canceled → todo" },
 			},
 			required: ["issue_id"],
@@ -2277,6 +2280,23 @@ export async function POST(event: APIEvent) {
 									if (kind === "issue") {
 										const comments = await db.select().from(issueComments).where(eq(issueComments.issueId, id)).orderBy(issueComments.createdAt);
 										extras.comments = comments.map((c) => ({ author: c.author, body: c.body, date: c.createdAt }));
+										// sub-issues (ISS-187): the tree rides the read — children + parent
+										// land in the same call, no extra query needed
+										const children = await db
+											.select({ id: issues.id, number: issues.number, title: issues.title, status: issues.status })
+											.from(issues)
+											.where(eq(issues.parentIssueId, id))
+											.orderBy(issues.number);
+										extras.children = children.map((c) => ({ id: c.id, key: `ISS-${c.number}`, title: c.title, status: c.status }));
+										const rawIssue = rawRow as { parentIssueId?: string | null } | null;
+										if (rawIssue?.parentIssueId) {
+											const [p] = await db
+												.select({ id: issues.id, number: issues.number, title: issues.title, status: issues.status })
+												.from(issues)
+												.where(eq(issues.id, rawIssue.parentIssueId))
+												.limit(1);
+											if (p) extras.parent = { id: p.id, key: `ISS-${p.number}`, title: p.title, status: p.status };
+										}
 									}
 									if (kind === "company") {
 										// the brain rides the company: agents get distilled knowledge
@@ -2758,15 +2778,30 @@ export async function POST(event: APIEvent) {
 							result = { error: "priority must be 0-4 (0=none, 1=urgent, 2=high, 3=medium, 4=low)" };
 							break;
 						}
-						let projectId: string | null = null;
-						if (toolArgs.project_id) {
-							const [p] = await db.select({ id: projects.id }).from(projects).where(eq(projects.id, String(toolArgs.project_id))).limit(1);
-							if (!p) {
-								result = { error: "project_id not found — search_components kind=project has ids" };
-								break;
+							let projectId: string | null = null;
+							if (toolArgs.project_id) {
+								const [p] = await db.select({ id: projects.id }).from(projects).where(eq(projects.id, String(toolArgs.project_id))).limit(1);
+								if (!p) {
+									result = { error: "project_id not found — search_components kind=project has ids" };
+									break;
+								}
+								projectId = p.id;
 							}
-							projectId = p.id;
-						}
+							// sub-issues (ISS-187): resolve ISS-<n> keys, then the depth-1 rule
+							let parentIssueId: string | null = null;
+							if (toolArgs.parent_issue_id) {
+								const pid = await resolveIssueId(String(toolArgs.parent_issue_id));
+								if (!UUID_RE.test(pid)) {
+									result = { error: "parent_issue_id must be a UUID or an existing ISS-<n> key" };
+									break;
+								}
+								const perr = await validateParentLink(crypto.randomUUID(), pid);
+								if (perr) {
+									result = { error: perr };
+									break;
+								}
+								parentIssueId = pid;
+							}
 						const [row] = await db
 							.insert(issues)
 							.values({
@@ -2775,8 +2810,9 @@ export async function POST(event: APIEvent) {
 								status: status as (typeof ISSUE_STATUSES)[number],
 								priority,
 								assignee: toolArgs.assignee ? String(toolArgs.assignee) : null,
-								projectId,
-								createdBy: "agent",
+									projectId,
+									parentIssueId,
+									createdBy: "agent",
 							})
 							.returning();
 						await logIssueEvents([{ issueId: row.id, actor: "agent", type: "created" }]);
@@ -2825,6 +2861,24 @@ export async function POST(event: APIEvent) {
 								patch.projectId = p.id;
 							}
 						}
+						// sub-issues (ISS-187): ''/null detaches; a value must pass the depth-1 rule
+						if (toolArgs.parent_issue_id !== undefined) {
+							if (toolArgs.parent_issue_id === null || toolArgs.parent_issue_id === "") {
+								patch.parentIssueId = null;
+							} else {
+								const pid = await resolveIssueId(String(toolArgs.parent_issue_id));
+								if (!UUID_RE.test(pid)) {
+									result = { error: "parent_issue_id must be a UUID, an existing ISS-<n> key, or null to detach" };
+									break;
+								}
+								const perr = await validateParentLink(issueId, pid);
+								if (perr) {
+									result = { error: perr };
+									break;
+								}
+								patch.parentIssueId = pid;
+							}
+						}
 						if (toolArgs.priority !== undefined) {
 							const pr = Number(toolArgs.priority);
 							if (!Number.isInteger(pr) || pr < 0 || pr > 4) {
@@ -2846,7 +2900,7 @@ export async function POST(event: APIEvent) {
 							patch.status = st;
 						}
 						if (!Object.keys(patch).length) {
-							result = { error: "nothing to update — pass title/description/status/priority/assignee/project_id" };
+								result = { error: "nothing to update — pass title/description/status/priority/assignee/project_id/parent_issue_id" };
 							break;
 						}
 						const [updated] = await db.update(issues).set(patch).where(eq(issues.id, issueId)).returning();

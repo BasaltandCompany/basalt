@@ -639,7 +639,7 @@ export const getIssueQuery = query(async (issueId: string) => {
 	await requireAdmin();
 	const parentIssue = alias(issues, "parent_issue");
 	const [issue] = await db
-		.select({ ...getTableColumns(issues), projectName: projects.name, parentNumber: parentIssue.number, parentTitle: parentIssue.title })
+		.select({ ...getTableColumns(issues), projectName: projects.name, parentId: parentIssue.id, parentNumber: parentIssue.number, parentTitle: parentIssue.title })
 		.from(issues)
 		.leftJoin(projects, eq(projects.id, issues.projectId))
 		.leftJoin(parentIssue, eq(parentIssue.id, issues.parentIssueId))
