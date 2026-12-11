@@ -17,16 +17,25 @@ test("depth-1 rule: parent must be looked up and must not already be a sub-issue
 	// the parent lookup precedes the nesting check, and the nesting check reads
 	// parentIssueId — together they make cycles structurally impossible
 	const lookup = source.indexOf("from(issues)");
-	const nesting = source.indexOf("already a sub-issue");
+	const nesting = source.indexOf('return "parent is already a sub-issue');
 	const notFound = source.indexOf("parent issue not found");
 	expect(lookup).toBeGreaterThan(-1);
 	expect(nesting).toBeGreaterThan(lookup);
 	expect(notFound).toBeGreaterThan(lookup);
 	expect(source).toContain("parent.parentIssueId");
+	// child-side half (review 6306879589): an issue that already has children
+	// can't become a sub-issue — that would nest its children at depth 2
+	const childCheck = source.indexOf("issue has sub-issues");
+	expect(childCheck).toBeGreaterThan(nesting);
+	expect(source).toContain("eq(issues.parentIssueId, childId)");
+	// FOR UPDATE on the parent row: a concurrent link can't flip a passed
+	// check into depth-2 before the transaction commits
+	expect(source).toContain('.for("update")');
+	expect(source).toContain("exec: DbExec = db");
 });
 
-test("valid link shape returns null only after both checks pass", () => {
-	// the function's only null return comes after the parent fetch — no early
-	// null that would skip the depth-1 guard
+test("valid link shape returns null only after all checks pass", () => {
+	// the function's only null return comes after both the parent fetch and
+	// the child-side fetch — no early null that would skip a depth-1 guard
 	expect(source.match(/return null/g)?.length).toBe(1);
 });

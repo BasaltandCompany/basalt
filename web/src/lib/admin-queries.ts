@@ -686,7 +686,13 @@ export const getSubIssueCandidatesQuery = query(async (excludeId: string) => {
 	return db
 		.select({ id: issues.id, number: issues.number, title: issues.title, status: issues.status })
 		.from(issues)
-		.where(and(isNull(issues.parentIssueId), ne(issues.id, excludeId)))
+		.where(and(
+			isNull(issues.parentIssueId),
+			ne(issues.id, excludeId),
+			// depth-1 both halves: an issue that already has children can't become
+			// a sub-issue either (its children would nest at depth 2)
+			sql`not exists (select 1 from issues sub where sub.parent_issue_id = ${issues.id})`,
+		))
 		.orderBy(desc(issues.number))
 		.limit(200);
 }, "sub-issue-candidates");
@@ -701,6 +707,9 @@ export const createIssueAction = formAction(async (formData: FormData) => {
 	// lives in validateParentLink (parent exists, isn't itself a sub-issue)
 	const parentIssueId = String(formData.get("parent_issue_id") || "");
 	if (parentIssueId) {
+		// uuid-shape before the db sees it — a malformed value would otherwise
+		// surface as an unhandled Postgres error (500) instead of a validation message
+		if (!UUID_RE.test(parentIssueId)) return { error: "parent_issue_id must be a uuid" };
 		const error = await validateParentLink(crypto.randomUUID(), parentIssueId);
 		if (error) return { error };
 	}

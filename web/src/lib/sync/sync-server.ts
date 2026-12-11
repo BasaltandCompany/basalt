@@ -361,7 +361,7 @@ export async function applyTxs(
 			if (tx.kind === "issue") {
 				const parent = tx.op === "update" ? tx.changes?.parentIssueId?.to : (tx.row as Record<string, unknown> | undefined)?.parentIssueId;
 				if (parent != null) {
-					const error = await validateParentLink(tx.rowId, String(parent));
+					const error = await validateParentLink(tx.rowId, String(parent), txdb as unknown as typeof db);
 					if (error) {
 						results.push({ id: tx.id, ok: false, error });
 						continue;
