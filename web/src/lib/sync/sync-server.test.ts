@@ -144,6 +144,11 @@ describe("validateTx", () => {
 		expect(validateTx({ ...ok, kind: "issue", changes: { status: { from: "backlog", to: "exploded" } } })).toMatch(/unknown status/);
 		expect(validateTx({ ...ok, kind: "issue", changes: { priority: { from: 0, to: 9 } } })).toMatch(/priority must be 0-4/);
 		expect(validateTx({ ...ok, kind: "issue", changes: { priority: { from: 0, to: 2.5 } } })).toMatch(/priority must be 0-4/);
+		const PARENT = "6c0a1bb4-2cd6-4f34-8e9a-4b5e4b6f1a77";
+		expect(validateTx({ ...ok, kind: "issue", changes: { parentIssueId: { from: null, to: PARENT } } })).toBeNull();
+		expect(validateTx({ ...ok, kind: "issue", changes: { parentIssueId: { from: PARENT, to: null } } })).toBeNull(); // detach
+		expect(validateTx({ ...ok, kind: "issue", changes: { parentIssueId: { from: null, to: "not-a-uuid" } } })).toMatch(/parentIssueId must be a uuid/);
+		expect(validateTx({ ...ok, kind: "issue", changes: { parentIssueId: { from: null, to: ok.rowId } } })).toMatch(/cannot be its own parent/);
 	});
 
 	test("proof txs cannot forge client responses, permission, or publication", () => {

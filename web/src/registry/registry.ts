@@ -330,7 +330,7 @@ const issue = defineComponent({
 	kind: "issue",
 	label: "Issue",
 	description:
-		"An internal work item in the Linear-lite tracker (backlog → todo → in_progress → in_review → blocked/done). Agents and Collin create/move/comment via MCP + /admin/issues. NOT client-visible (that's a deliverable). ISS-<n> in a branch/PR title links the GitHub PR and moves status; optionally references a project.",
+		"An internal work item in the Linear-lite tracker (backlog → todo → in_progress → in_review → blocked/done). Agents and Collin create/move/comment via MCP + /admin/issues. NOT client-visible (that's a deliverable). ISS-<n> in a branch/PR title links the GitHub PR and moves status; optionally references a project. Issues nest one level: parent_issue_id makes an issue a sub-issue of another (a sub-issue can't itself be a parent).",
 	table: issues,
 	title: (r) => r.title,
 	subtitle: (r) =>
@@ -347,7 +347,12 @@ const issue = defineComponent({
 	},
 	adminPath: (r) => `/admin/issues/${r.id}`,
 	search: { columns: [issues.title, issues.description, issues.assignee] },
-	ownerLinks: [{ key: "projectId", column: issues.projectId, kind: "project" }],
+	// parentIssueId is a self-FK: linksFor surfaces it as the sub-issue's owner
+	// AND as the parent's children (the "parent card rolls up its children" rule).
+	ownerLinks: [
+		{ key: "projectId", column: issues.projectId, kind: "project" },
+		{ key: "parentIssueId", column: issues.parentIssueId, kind: "issue" },
+	],
 });
 
 // Internal dashboard users — the issue-assignee vocabulary (Collin + agents).
@@ -979,7 +984,7 @@ export async function linksFor(ref: EntityRef): Promise<ComponentLinks> {
 	const children: ComponentLinks["children"] = [];
 	await Promise.all(
 		Object.values(COMPONENTS)
-			.filter((d) => d !== def && d.table && d.ownerLinks?.some((l) => l.kind === ref.kind))
+			.filter((d) => d.table && d.ownerLinks?.some((l) => l.kind === ref.kind)) // self-FKs allowed (issue.parentIssueId)
 			.map(async (d) => {
 				for (const link of d.ownerLinks!.filter((l) => l.kind === ref.kind)) {
 					// biome-ignore lint/suspicious/noExplicitAny: heterogeneous registry table

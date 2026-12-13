@@ -363,3 +363,26 @@ test("named reads validate ids before queries, flag truncation, and carry per-ki
 	const gp = route.slice(route.indexOf('case "get_person"'), route.indexOf('case "get_email_attachment"'));
 	expect(gp).toContain("recent_email: d.messages");
 });
+
+test("sub-issues (ISS-187): create/update_issue carry parent_issue_id through the depth-1 gate", () => {
+	const ci = toolDef(route, "create_issue");
+	expect(ci).toContain("parent_issue_id");
+	expect(ci).toContain("one level deep");
+	const ui = toolDef(route, "update_issue");
+	expect(ui).toContain("parent_issue_id");
+	expect(ui).toContain("detach");
+	// both write paths run the shared depth-1 validator BEFORE touching the row
+	const createCase = route.slice(route.indexOf('case "create_issue"'), route.indexOf('case "update_issue"'));
+	expect(createCase).toContain("validateParentLink");
+	const updateCase = route.slice(route.indexOf('case "update_issue"'), route.indexOf('case "add_issue_comment"'));
+	expect(updateCase.indexOf("validateParentLink")).toBeGreaterThan(updateCase.indexOf("parent_issue_id"));
+	// ''/null detaches — same vocabulary as project_id
+	expect(updateCase).toContain('toolArgs.parent_issue_id === null || toolArgs.parent_issue_id === ""');
+	// get_issue rides the tree: children + parent in the same read
+	expect(route).toContain("extras.children");
+	expect(route).toContain("extras.parent");
+	// the sync tx path (admin UI) enforces the same rule server-side
+	const sync = readFileSync(join(root, "src/lib/sync/sync-server.ts"), "utf8");
+	expect(sync).toContain('"parentIssueId"');
+	expect(sync).toContain("validateParentLink");
+});

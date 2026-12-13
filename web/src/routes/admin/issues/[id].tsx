@@ -4,7 +4,7 @@ import { useAction, useParams, revalidate } from "@solidjs/router";
 
 import Layout from "~/components/Layout";
 import ConfirmButton from "~/components/ConfirmButton";
-import { createIssueCommentAction, deleteIssueAction, getIssueQuery, getProjectsForSelectQuery, getUsersQuery } from "~/lib/admin-queries";
+import { createIssueCommentAction, createIssueAction, deleteIssueAction, getIssueQuery, getProjectsForSelectQuery, getSubIssueCandidatesQuery, getUsersQuery } from "~/lib/admin-queries";
 import { getUserQuery } from "~/lib/queries";
 import { Button, Card } from "@basaltac/ui";
 import SelectField from "~/components/select-field";
@@ -17,6 +17,10 @@ import { ISSUE_STATUSES, type Issue } from "~/db/schema";
 
 type IssueRow = Issue & {
 	projectName: string | null;
+	parentNumber: number | null;
+	parentId: string | null;
+	parentTitle: string | null;
+	children: { id: string; number: number; title: string; status: string; priority: number }[];
 	comments: { author: string; body: string; createdAt: Date }[];
 	prs: { repo: string; number: number; title: string; state: string; merged: boolean; url: string }[];
 	events: { actor: string | null; type: string; fromValue: string | null; toValue: string | null; createdAt: Date }[];
@@ -78,6 +82,7 @@ export default function IssueDetail() {
 	const issue = createMemo(() => getIssueQuery(params.id!), { deferStream: true });
 	const postComment = useAction(createIssueCommentAction);
 	const deleteIssue = useAction(deleteIssueAction);
+	const createIssue = useAction(createIssueAction);
 	const [comment, setComment] = createSignal("");
 	const [posting, setPosting] = createSignal(false);
 	// inline edit modes for the title/description on the left (Linear-style)
@@ -127,6 +132,52 @@ export default function IssueDetail() {
 		const fd = new FormData();
 		fd.set(key, String(value ?? ""));
 		return fd;
+	}
+
+	// ── Sub-issues (ISS-187) ──────────────────────────────────────────
+	const candidates = createMemo(() => getSubIssueCandidatesQuery(params.id!), { deferStream: true });
+	const [childTitle, setChildTitle] = createSignal("");
+	// drives SelectField's reset — "" re-renders the placeholder after an attach
+	const [attachValue, setAttachValue] = createSignal("");
+
+	async function afterChildChange() {
+		await revalidate(getIssueQuery.key);
+		await revalidate(getSubIssueCandidatesQuery.key);
+	}
+
+	// attach/detach ride the tx API (whitelisted parentIssueId); the child row
+	// isn't in this page's pool, so revalidate both queries after
+	async function attachChild(childId: string) {
+		if (!childId || !params.id) return;
+		await transact({ kind: "issue", rowId: childId, patch: { parentIssueId: params.id }, label: "Attach sub-issue" });
+		await afterChildChange();
+	}
+
+	async function detachChild(childId: string) {
+		await transact({ kind: "issue", rowId: childId, patch: { parentIssueId: null }, label: "Detach sub-issue" });
+		await afterChildChange();
+	}
+
+	async function deleteChild(childId: string) {
+		const fd = new FormData();
+		fd.set("id", childId);
+		const res = await deleteIssue(fd);
+		if (!res?.error) await afterChildChange();
+		return res;
+	}
+
+	async function createChild(e: SubmitEvent) {
+		e.preventDefault();
+		const title = childTitle().trim();
+		if (!title || !params.id) return;
+		const fd = new FormData();
+		fd.set("title", title);
+		fd.set("parent_issue_id", params.id);
+		const res = await createIssue(fd);
+		if (!res?.error) {
+			setChildTitle("");
+			await afterChildChange();
+		}
 	}
 
 
@@ -187,7 +238,17 @@ export default function IssueDetail() {
 </Show>
 										</div>
 										<div class="page-subtitle" style={{ display: "flex", "align-items": "center", gap: "10px", "flex-wrap": "wrap" }}>
-											<span class="mono muted" style={{ "font-size": "13px" }}>ISS-{i().number}</span>
+												<span class="mono muted" style={{ "font-size": "13px" }}>ISS-{i().number}</span>
+												<Show when={i().parentIssueId && loaded().parentId}>
+													<a
+														href={`/admin/issues/${loaded().parentId}`}
+														class="badge badge-paused"
+														title={loaded().parentTitle ?? ""}
+														style={{ "font-size": "12px", "text-transform": "none" }}
+													>
+														↳ sub-issue of ISS-{loaded().parentNumber}
+													</a>
+												</Show>
 											<span style={{ display: "inline-flex", "align-items": "center", gap: "4px" }} title="Click to change status">
 												<StatusDot status={() => i().status} />
 												<SelectField
@@ -289,7 +350,69 @@ export default function IssueDetail() {
 												</div>
 											</Show>
 
-											<div class="section-heading">Activity</div>
+												{/* Sub-issues (ISS-187) — rollup is display-only; the parent never auto-closes */}
+												<div class="section-heading">
+													Sub-issues
+													<Show when={loaded().children.length > 0}>
+														{" "}({loaded().children.filter((c) => c.status === "done" || c.status === "canceled").length}/{loaded().children.length} done)
+													</Show>
+												</div>
+												<Show when={loaded().children.length > 0}>
+													<div style={{ "margin-bottom": "12px" }}>
+														<For each={loaded().children}>
+															{(child) => (
+																<div style={{ display: "flex", "align-items": "center", gap: "8px", "margin-bottom": "4px", "font-size": "13px" }}>
+																	<StatusDot status={() => child.status} />
+																	<a href={`/admin/issues/${child.id}`} class="mono muted" style={{ "font-size": "12px", flex: "none" }}>ISS-{child.number}</a>
+																	<a href={`/admin/issues/${child.id}`} style={{ flex: "1", "min-width": "0", overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap" }}>{child.title}</a>
+																	<PriorityIcon priority={() => child.priority} />
+																	<button
+																		type="button"
+																		class="muted"
+																		title="Detach — becomes a standalone issue"
+																		style={{ background: "transparent", border: "none", cursor: "pointer", "font-size": "12px", padding: "0 4px" }}
+																		onClick={() => void detachChild(child.id)}
+																	>
+																		Detach
+																	</button>
+																	<ConfirmButton
+																		label="Delete"
+																		danger
+																		style={{ "font-size": "12px", padding: "2px 8px" }}
+																		onConfirm={() => deleteChild(child.id)}
+																	/>
+																</div>
+															)}
+														</For>
+													</div>
+												</Show>
+												<div style={{ display: "flex", gap: "6px", "align-items": "center", "margin-bottom": "24px", "flex-wrap": "wrap" }}>
+													<form style={{ display: "flex", gap: "6px", flex: "1", "min-width": "220px" }} onSubmit={createChild}>
+														<input
+															type="text"
+															placeholder="New sub-issue title…"
+															value={childTitle()}
+															onInput={(e) => setChildTitle(e.currentTarget.value)}
+															style={{ flex: "1", padding: "6px 10px", "font-size": "13px", background: "transparent", border: "1px solid var(--border)", "border-radius": "8px", color: "var(--foreground)" }}
+														/>
+														<Button size="sm" type="submit" disabled={!childTitle().trim()}>Add</Button>
+													</form>
+													<SelectField
+														aria-label="Attach existing issue as sub-issue"
+														class="chip-trigger"
+														value={attachValue()}
+														options={() => [
+															{ value: "", label: "Attach existing…" },
+															...(candidates() ?? []).map((c) => ({ value: c.id, label: `ISS-${c.number} — ${c.title.slice(0, 60)}` })),
+														]}
+														onChange={async (v) => {
+															setAttachValue("");
+															if (v) await attachChild(v);
+														}}
+													/>
+												</div>
+
+												<div class="section-heading">Activity</div>
 											<Show
 												when={activity().length > 0}
 												fallback={<p class="muted" style={{ "margin-bottom": "16px" }}>No activity yet.</p>}
