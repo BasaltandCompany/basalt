@@ -746,6 +746,8 @@ export const createIssueAction = formAction(async (formData: FormData) => {
 		const error = await validateParentLink(crypto.randomUUID(), parentRid);
 		if (error) return { error };
 	}
+	const projectRid = projectId ? await resolveId("project", projectId) : null;
+	if (projectId && !projectRid) return { error: "project_id must be a valid project id" };
 	const status = String(formData.get("status") || "backlog") as IssueStatus;
 	const user = await getCurrentUser();
 	const [row] = await db
@@ -756,7 +758,7 @@ export const createIssueAction = formAction(async (formData: FormData) => {
 			status,
 			priority: Number(formData.get("priority") ?? 0) || 0,
 			assignee: String(formData.get("assignee") || "") || null,
-			...(projectId ? { projectId } : {}),
+			...(projectRid ? { projectId: projectRid } : {}),
 			...(parentRid ? { parentIssueId: parentRid } : {}),
 			createdBy: user?.email ?? null,
 		})
