@@ -907,7 +907,7 @@ export const saveMeetingDraftAction = formAction(async (formData: FormData) => {
 	await requireAdmin();
 	const id = String(formData.get("id"));
 	const rid = await resolveId("meeting", id);
-	if (!rid) return { success: "Draft saved." };
+	if (!rid) return { error: "Draft not found." };
 	const title = String(formData.get("title") || "Untitled Transcript");
 	const blocks = parseBlocks(String(formData.get("blocks_json")));
 	await db
@@ -1971,14 +1971,15 @@ export const updateQuoteMetaAction = formAction(async (formData: FormData) => {
 	}
 	if (formData.has("project_id")) {
 		const projectId = String(formData.get("project_id") || "") || null;
-			const projectRid = projectId ? await resolveId("project", projectId) : null;
-			const [project] = projectRid
-				? await db
-						.select({ companyId: projects.companyId })
-						.from(projects)
-						.where(eq(projects.id, projectRid))
-						.limit(1)
-				: [];
+		// empty = clear the project: no lookup, no company check
+		const projectRid = projectId ? await resolveId("project", projectId) : null;
+		if (projectId && !projectRid) return { error: "Project not found." };
+		if (projectRid) {
+			const [project] = await db
+				.select({ companyId: projects.companyId })
+				.from(projects)
+				.where(eq(projects.id, projectRid))
+				.limit(1);
 			const [quote] = await db
 				.select({ companyId: quotes.companyId })
 				.from(quotes)
@@ -1987,7 +1988,8 @@ export const updateQuoteMetaAction = formAction(async (formData: FormData) => {
 			if (!project || !quote || project.companyId !== quote.companyId) {
 				return { error: "Quote belongs to a different company." };
 			}
-		values.projectId = projectRid ?? null;
+		}
+		values.projectId = projectRid;
 	}
 	if (formData.has("valid_days")) values.validDays = Number(formData.get("valid_days")) || 30;
 	if (formData.has("quoted_cap_hours")) {

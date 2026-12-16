@@ -115,23 +115,25 @@ export const syncEmailAction = formAction(async () => {
 }, "syncEmail");
 
 export const archiveEmailAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
 	const account = await requireAccount();
-	await setThreadArchived(account, (await resolveId("email-thread", String(formData.get("threadId")))) ?? "", formData.get("archived") !== "true");
+	const threadRid = await resolveId("email-thread", String(formData.get("threadId")));
+	if (!threadRid) return { ok: false, error: "Thread not found." };
+	await setThreadArchived(account, threadRid, formData.get("archived") !== "true");
 	return { ok: true };
 }, "archiveEmail");
 
 export const unreadEmailAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
 	const account = await requireAccount();
-	await setThreadUnread(account, (await resolveId("email-thread", String(formData.get("threadId")))) ?? "", formData.get("unread") === "true");
+	const threadRid = await resolveId("email-thread", String(formData.get("threadId")));
+	if (!threadRid) return { ok: false, error: "Thread not found." };
+	await setThreadUnread(account, threadRid, formData.get("unread") === "true");
 	return { ok: true };
 }, "unreadEmail");
 
 export const sendDraftAction = formAction(async (formData: FormData) => {
 	"use server";
 	await requireAdmin();
-	return sendOutboxDraft((await resolveId("email-draft", String(formData.get("outboxId")))) ?? "", String(formData.get("body") ?? "") || undefined);
+	const draftRid = await resolveId("email-draft", String(formData.get("outboxId")));
+	if (!draftRid) return { ok: false, error: "Draft not found." };
+	return sendOutboxDraft(draftRid, String(formData.get("body") ?? "") || undefined);
 }, "sendDraft");
