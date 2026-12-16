@@ -199,12 +199,14 @@ export default function AdminPrompts() {
 				</p>
 			</Show>
 
-			<Show when={editing()}>
-				<dialog
-					ref={(el) => (dialogRef = el)}
-					onClose={() => setEditing(null)}
-					style={{ border: "1px solid var(--border, #ddd)", "border-radius": "8px", padding: "20px", "min-width": "480px" }}
-				>
+			{/* always mounted (native <dialog> is closed by default): the Edit click
+				calls showModal() synchronously — a lazily-mounted dialog's ref wouldn't
+				be assigned yet, so the first click would never open it */}
+			<dialog
+				ref={(el) => (dialogRef = el)}
+				onClose={() => setEditing(null)}
+				style={{ border: "1px solid var(--border, #ddd)", "border-radius": "8px", padding: "20px", "min-width": "480px" }}
+			>
 					<h2 style={{ "font-size": "16px", "margin-bottom": "12px" }}>Edit prompt</h2>
 					<div class="form-group">
 						<label for="edit_prompt_title">Title</label>
@@ -223,7 +225,6 @@ export default function AdminPrompts() {
 						</Button>
 					</div>
 				</dialog>
-			</Show>
 		</Layout>
 	);
 }
