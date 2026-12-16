@@ -65,7 +65,7 @@ export default function ProofDetail() {
 	async function copyInvitation() {
 		const p = proof(); if (!p) return;
 		try {
-			await navigator.clipboard.writeText(`${invitationText(p.projectName)} ${location.origin}/portal/proof/${p.id}`);
+			await navigator.clipboard.writeText(`${invitationText(p.projectName)} ${location.origin}/portal/proof/${p.shortId}`);
 			setMessage("Invitation copied. Send it to the client when you are ready.");
 		} catch { setMessage("Clipboard unavailable. Copy the client review link shown below."); }
 	}
@@ -128,7 +128,7 @@ export default function ProofDetail() {
 							<p>Ask after they have used the work. Feedback can be critical, private, or public. No positive review is required.</p>
 							<Separator style={{ margin: "16px 0" }} />
 							<p class="muted" style={{ "margin-top": "0", "font-size": "12px" }}>THE INVITATION THEY RECEIVE (copy and send it yourself — nothing is emailed automatically)</p>
-							<p style={{ "white-space": "pre-wrap", "font-size": "13px", border: "1px solid var(--border)", padding: "12px", "margin-top": "8px" }}>{invitationText(p().projectName)} <a href={`/portal/proof/${p().id}`}>/portal/proof/{p().id}</a></p>
+							<p style={{ "white-space": "pre-wrap", "font-size": "13px", border: "1px solid var(--border)", padding: "12px", "margin-top": "8px" }}>{invitationText(p().projectName)} <a href={`/portal/proof/${p().shortId}`}>/portal/proof/{p().shortId}</a></p>
 							<div style={{ display: "flex", gap: "12px", "flex-wrap": "wrap", "margin-top": "16px" }}>
 								<Button type="button" variant="outline" disabled={busy()} onClick={() => void copyInvitation()}>Copy invitation</Button>
 								<Button type="button" disabled={busy()} onClick={() => void run("request")}>{p().requestedAt ? "Mark follow-up sent (re-opens review, 7-day reminder)" : "Open client review"}</Button>
@@ -161,7 +161,7 @@ export default function ProofDetail() {
 								<label style={{ display: "block", margin: "16px 0" }}><input type="checkbox" name="verified" value="yes" required /> I checked the claims against the evidence and the copy respects the client’s permission.</label>
 								<Button type="submit" disabled={busy() || !!publicationError(p(), p().companyId)}>Publish approved copy</Button>
 							</form>
-							<Show when={p().publishedAt && !publicationError(p(), p().companyId)}><p style={{ "margin-top": "12px" }}><a href={`/proof/${p().id}`} target="_blank" rel="noreferrer">View public proof</a></p><Button type="button" variant="outline" disabled={busy()} onClick={() => void run("unpublish")}>Withdraw public page</Button></Show>
+							<Show when={p().publishedAt && !publicationError(p(), p().companyId)}><p style={{ "margin-top": "12px" }}><a href={`/proof/${p().shortId}`} target="_blank" rel="noreferrer">View public proof</a></p><Button type="button" variant="outline" disabled={busy()} onClick={() => void run("unpublish")}>Withdraw public page</Button></Show>
 						</Card>
 					</div>
 				</div>

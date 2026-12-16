@@ -73,7 +73,7 @@ export default function PortalHome() {
 										d().deliverables.filter((x) => x.projectId === proj.id),
 									);
 									return (
-										<a href={`/portal/projects/${proj.id}`} style={{ "text-decoration": "none", color: "inherit", display: "block" }}>
+										<a href={`/portal/projects/${proj.shortId}`} style={{ "text-decoration": "none", color: "inherit", display: "block" }}>
 											<Card style={{ padding: "20px" }}>
 											<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center" }}>
 												<div>

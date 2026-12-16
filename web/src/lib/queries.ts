@@ -17,7 +17,7 @@ import {
 	quoteItems,
 } from "~/db/schema";
 import type { Project, EngagementType, ProjectStatus } from "~/db/schema";
-import { resolveId } from "~/lib/short-id";
+import { resolveId, shortIdsFor } from "~/lib/short-id";
 
 // ── Auth ──────────────────────────────────────────────────────────
 
@@ -101,7 +101,7 @@ export const adminResetPasswordAction = formAction(async (formData: FormData) =>
 export const getProjectsQuery = query(async () => {
 	"use server";
 	await requireAdmin();
-	return db
+	const rows = await db
 		.select({
 			...getTableColumns(projects),
 			companyName: companies.name,
@@ -109,6 +109,8 @@ export const getProjectsQuery = query(async () => {
 		.from(projects)
 		.innerJoin(companies, eq(companies.id, projects.companyId))
 		.orderBy(desc(projects.createdAt));
+	const sidMap = await shortIdsFor("project", rows.map((p) => p.id));
+	return rows.map((p) => ({ ...p, shortId: sidMap.get(p.id) ?? p.id }));
 }, "projects");
 
 export const getProjectQuery = query(async (id: string) => {
@@ -126,7 +128,8 @@ export const getProjectQuery = query(async (id: string) => {
 		.where(eq(projects.id, rid))
 		.limit(1);
 	if (!row) throw redirect("/admin/projects");
-	return row;
+	const sidMap = await shortIdsFor("project", [row.id]);
+	return { ...row, shortId: sidMap.get(row.id) ?? row.id };
 }, "project");
 
 export const createProjectAction = formAction(async (formData: FormData) => {
@@ -253,6 +256,8 @@ export const getDashboardQuery = query(async () => {
 			.where(and(gte(timeEntries.entryDate, month.start), lte(timeEntries.entryDate, month.end))),
 	]);
 
+	// Short ids for the recent-entries project links.
+	const entrySidMap = await shortIdsFor("project", recentRows.map((e) => e.projectId));
 	const weekTotal = weekRows.reduce((s, e) => s + e.hours, 0);
 	const monthTotal = monthRows.reduce((s, e) => s + e.hours, 0);
 
@@ -285,7 +290,7 @@ export const getDashboardQuery = query(async () => {
 		projects: activeProjects,
 		weekTotal,
 		monthTotal,
-		entries: recentRows,
+	entries: recentRows.map((e) => ({ ...e, shortId: entrySidMap.get(e.projectId) ?? e.projectId })),
 		caps,
 	};
 }, "dashboard");

@@ -3,6 +3,7 @@
 // matching (primary + client_member_emails) — never stale, no derived link
 // rows. Org relations are real FKs (prospects.contact_id / .company_id).
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { shortIdsFor } from "~/lib/short-id";
 import { db, raw } from "~/db";
 import {
 	brainFacts,
@@ -187,21 +188,29 @@ export async function getPersonDossier(memberId: string) {
 			])
 		: [[], [], []];
 
+	// Short ids for the person page's cross-links (uuid fallback keeps old links alive).
+	const [companySidMap, projectSidMap, quoteSidMap] = await Promise.all([
+		shortIdsFor("company", memberCompanies.map((c) => c.id)),
+		shortIdsFor("project", projectRows.map((p) => p.id)),
+		shortIdsFor("quote", quoteRows.map((q) => q.id)),
+	]);
+	const prospectSidMap = await shortIdsFor("company", prospectRows.flatMap((pr) => (pr.companyId ? [pr.companyId] : [])));
+
 	return {
 		member,
 		addresses,
 		emailRows,
-		companies: memberCompanies,
-		projects: projectRows,
+		companies: memberCompanies.map((c) => ({ ...c, shortId: companySidMap.get(c.id) ?? c.id })),
+		projects: projectRows.map((p) => ({ ...p, shortId: projectSidMap.get(p.id) ?? p.id })),
 		invoices: invoiceRows,
 		deliverables: deliverableRows,
-		quotes: quoteRows,
+		quotes: quoteRows.map((q) => ({ ...q, shortId: quoteSidMap.get(q.id) ?? q.id })),
 		messages: messageRows,
 		meetings: {
 			speakers: speakerMeetings,
 			linked: extraLinkedMeetings.map((l) => l.card),
 		},
-		prospects: prospectRows,
+		prospects: prospectRows.map((pr) => ({ ...pr, shortId: pr.companyId ? prospectSidMap.get(pr.companyId) ?? pr.companyId : null })),
 		links: linkPicture.links,
 		brain: page
 			? { slug: page.slug, title: page.title, compiledTruth: page.compiledTruth, facts: factRows, openLoops: loopRows, timeline: timelineRows }

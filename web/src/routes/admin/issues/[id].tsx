@@ -18,9 +18,9 @@ import { ISSUE_STATUSES, type Issue } from "~/db/schema";
 type IssueRow = Issue & {
 	projectName: string | null;
 	parentNumber: number | null;
-	parentId: string | null;
 	parentTitle: string | null;
-	children: { id: string; number: number; title: string; status: string; priority: number }[];
+	parent: { id: string; number: number; title: string | null; shortId: string } | null;
+	children: { id: string; number: number; title: string; status: string; priority: number; shortId: string }[];
 	comments: { author: string; body: string; createdAt: Date }[];
 	prs: { repo: string; number: number; title: string; state: string; merged: boolean; url: string }[];
 	events: { actor: string | null; type: string; fromValue: string | null; toValue: string | null; createdAt: Date }[];
@@ -99,7 +99,8 @@ export default function IssueDetail() {
 			});
 		},
 	);
-	const current = () => poolRow<IssueRow>("issue", params.id!) ?? issue();
+	// pool is keyed by uuid — a short-id URL misses, so retry with the fetched issue's uuid
+	const current = () => poolRow<IssueRow>("issue", params.id!) ?? poolRow<IssueRow>("issue", issue()?.id ?? "") ?? issue();
 	// activity feed: events + comments interleaved, newest first (Linear-style),
 	// flattened to one render shape
 	const activity = createMemo(() => {
@@ -239,9 +240,9 @@ export default function IssueDetail() {
 										</div>
 										<div class="page-subtitle" style={{ display: "flex", "align-items": "center", gap: "10px", "flex-wrap": "wrap" }}>
 												<span class="mono muted" style={{ "font-size": "13px" }}>ISS-{i().number}</span>
-												<Show when={i().parentIssueId && loaded().parentId}>
+												<Show when={i().parentIssueId && loaded().parent}>
 													<a
-														href={`/admin/issues/${loaded().parentId}`}
+														href={`/admin/issues/${loaded().parent?.shortId}`}
 														class="badge badge-paused"
 														title={loaded().parentTitle ?? ""}
 														style={{ "font-size": "12px", "text-transform": "none" }}
@@ -363,8 +364,8 @@ export default function IssueDetail() {
 															{(child) => (
 																<div style={{ display: "flex", "align-items": "center", gap: "8px", "margin-bottom": "4px", "font-size": "13px" }}>
 																	<StatusDot status={() => child.status} />
-																	<a href={`/admin/issues/${child.id}`} class="mono muted" style={{ "font-size": "12px", flex: "none" }}>ISS-{child.number}</a>
-																	<a href={`/admin/issues/${child.id}`} style={{ flex: "1", "min-width": "0", overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap" }}>{child.title}</a>
+																	<a href={`/admin/issues/${child.shortId}`} class="mono muted" style={{ "font-size": "12px", flex: "none" }}>ISS-{child.number}</a>
+																	<a href={`/admin/issues/${child.shortId}`} style={{ flex: "1", "min-width": "0", overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap" }}>{child.title}</a>
 																	<PriorityIcon priority={() => child.priority} />
 																	<button
 																		type="button"

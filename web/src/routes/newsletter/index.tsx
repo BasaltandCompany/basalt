@@ -117,7 +117,7 @@ export default function Newsletter() {
 				<div class="archive-inner">
 					<For each={issues()}>
 						{(i) => (
-							<a href={`/newsletter/${i.id}`} class="archive-card">
+							<a href={`/newsletter/${i.shortId}`} class="archive-card">
 								<div class="archive-meta">
 									<span class="archive-num">Issue {String(i.issueNumber).padStart(2, "0")}</span>
 									<span class="archive-date">

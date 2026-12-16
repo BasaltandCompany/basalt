@@ -6,13 +6,15 @@ import { requireAdmin } from "~/lib/admin-session";
 import { eq, desc, sql } from "drizzle-orm";
 import { factHash } from "~/lib/brain/core";
 import { seedNewsletterAppendix } from "~/lib/docs";
-import { resolveId } from "~/lib/short-id";
+import { resolveId, shortIdsFor } from "~/lib/short-id";
 
 
 export const getDocsQuery = query(async () => {
 	"use server";
 	await requireAdmin();
-	return db.select().from(docs).orderBy(desc(docs.updatedAt)).limit(100);
+	const rows = await db.select().from(docs).orderBy(desc(docs.updatedAt)).limit(100);
+	const sidMap = await shortIdsFor("doc", rows.map((r) => r.id));
+	return rows.map((r) => ({ ...r, shortId: sidMap.get(r.id) ?? r.id }));
 }, "admin-docs");
 
 export const getDocQuery = query(async (id: string) => {
@@ -22,7 +24,8 @@ export const getDocQuery = query(async (id: string) => {
 	if (!rid) throw redirect("/admin/docs");
 	const [row] = await db.select().from(docs).where(eq(docs.id, rid));
 	if (!row) throw redirect("/admin/docs");
-	return row;
+	const sidMap = await shortIdsFor("doc", [row.id]);
+	return { ...row, shortId: sidMap.get(row.id) ?? row.id };
 }, "admin-doc");
 
 export type DocStats =

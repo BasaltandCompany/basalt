@@ -36,7 +36,7 @@ import { marked } from "marked";
 import { sql, asc } from "drizzle-orm";
 import { grossSavedForCompany, grossSavedForTool, cumulativeSavingsSeries } from "~/lib/value";
 import { portalLoginUrl, proofReviewReturnTo } from "~/lib/portal-return";
-import { resolveId } from "~/lib/short-id";
+import { resolveId, shortIdsFor, toShortId } from "~/lib/short-id";
 
 // ── Client portal queries ──────────────────────────────────────────
 
@@ -76,6 +76,10 @@ export const getClientDashboardQuery = query(async () => {
 		.innerJoin(companies, eq(companies.id, projects.companyId))
 		.where(inArray(projects.companyId, companyIds))
 		.orderBy(desc(projects.createdAt));
+
+	// Short ids for the public-facing project links (uuid fallback so a link never breaks).
+	const sidMap = await shortIdsFor("project", memberProjects.map((p) => p.id));
+	const projectsWithShortIds = memberProjects.map((p) => ({ ...p, shortId: sidMap.get(p.id) ?? p.id }));
 
 	const projectIds = memberProjects.map((p) => p.id);
 
@@ -160,7 +164,7 @@ export const getClientDashboardQuery = query(async () => {
 			: [];
 
 	return {
-		projects: memberProjects,
+		projects: projectsWithShortIds,
 		deliverables: deliverablesWithUpdates,
 		docCount: docRows.length,
 		invoiceCount: invoiceRows.length,
@@ -355,6 +359,8 @@ export const getClientProjectQuery = query(async (projectId: string) => {
 			.orderBy(desc(projectUpdates.createdAt)),
 	]);
 
+	const quoteSidMap = await shortIdsFor("quote", relatedQuotes.map((q) => q.id));
+
 	const updatesByDeliverable = new Map<string, (typeof deliverableUpdates.$inferSelect)[]>();
 	for (const u of updates) {
 		const arr = updatesByDeliverable.get(u.deliverableId) ?? [];
@@ -368,16 +374,17 @@ export const getClientProjectQuery = query(async (projectId: string) => {
 	}
 
 	const [proof] = await db.select({ id: projectProofs.id, requestedAt: projectProofs.requestedAt }).from(projectProofs).where(eq(projectProofs.projectId, rid));
+	const proofShortId = proof?.requestedAt ? await toShortId("proof", proof.id) : null;
 	return {
 		project,
-		proof: proof?.requestedAt ? { id: proof.id } : null,
+		proof: proof?.requestedAt ? { id: proof.id, shortId: proofShortId ?? proof.id } : null,
 		deliverables: dels.map((d) => ({
 			...d,
 			updates: updatesByDeliverable.get(d.id) ?? [],
 			hours: hoursByDeliverable.get(d.id) ?? 0,
 		})),
 		timeEntries: hourRows,
-		quotes: relatedQuotes,
+		quotes: relatedQuotes.map((q) => ({ ...q, shortId: quoteSidMap.get(q.id) ?? q.id })),
 		invoices: projectInvoices,
 		documents: projectDocs,
 		updates: projectUpdateRows,
@@ -749,9 +756,11 @@ export const getClientQuotesQuery = query(async () => {
 		.innerJoin(companies, eq(companies.id, quotes.companyId))
 		.where(and(inArray(quotes.companyId, companyIds), ne(quotes.status, "draft")))
 		.orderBy(desc(quotes.updatedAt));
+	const sidMap = await shortIdsFor("quote", rows.map((q) => q.id));
 	const allItems = await db.select().from(quoteItems);
 	return rows.map((q) => ({
 		...q,
+		shortId: sidMap.get(q.id) ?? q.id,
 		totals: computeQuoteTotals(allItems.filter((i) => i.quoteId === q.id)),
 	}));
 }, "client-quotes");

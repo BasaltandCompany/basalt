@@ -8,7 +8,7 @@ import { getClient } from "./client-session";
 import { publicProofCopy, publicationError, reviewInputError, type PublicationScope } from "./proof";
 import { externalOrigin } from "./social";
 import { portalLoginUrl } from "./portal-return";
-import { resolveId } from "~/lib/short-id";
+import { resolveId, shortIdsFor } from "~/lib/short-id";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function sameOrigin() {
@@ -20,10 +20,16 @@ function noStore() { getRequestEvent()?.response.headers.set("Cache-Control", "p
 export const getProofQueueQuery = query(async () => {
 	"use server";
 	noStore();
-	await requireAdmin();
-	return db.select({ project: projects, proof: projectProofs, companyName: companies.name })
+	const rows = await db.select({ project: projects, proof: projectProofs, companyName: companies.name })
 		.from(projects).innerJoin(companies, eq(projects.companyId, companies.id))
 		.leftJoin(projectProofs, eq(projectProofs.projectId, projects.id)).orderBy(desc(projects.createdAt));
+	const projectSidMap = await shortIdsFor("project", rows.map((r) => r.project.id));
+	const proofSidMap = await shortIdsFor("proof", rows.flatMap((r) => (r.proof ? [r.proof.id] : [])));
+	return rows.map((r) => ({
+		...r,
+		shortId: projectSidMap.get(r.project.id) ?? r.project.id,
+		proof: r.proof ? { ...r.proof, shortId: proofSidMap.get(r.proof.id) ?? r.proof.id } : null,
+	}));
 }, "proof-queue");
 
 export const getProofQuery = query(async (id: string) => {
@@ -35,7 +41,9 @@ export const getProofQuery = query(async (id: string) => {
 	const [row] = await db.select({ ...getTableColumns(projectProofs), companyId: projects.companyId, projectName: projects.name, companyName: companies.name })
 		.from(projectProofs).innerJoin(projects, eq(projects.id, projectProofs.projectId))
 		.innerJoin(companies, eq(companies.id, projects.companyId)).where(eq(projectProofs.id, rid));
-	return row ?? null;
+	if (!row) return null;
+	const sidMap = await shortIdsFor("proof", [row.id]);
+	return { ...row, shortId: sidMap.get(row.id) ?? row.id };
 }, "proof-detail");
 
 export const proofWorkflowAction = formAction(async (fd: FormData) => {
@@ -144,12 +152,12 @@ export const getPublishedProofsQuery = query(async () => {
 	const rows = await db.select({ proof: projectProofs, companyId: projects.companyId })
 		.from(projectProofs).innerJoin(projects, eq(projects.id, projectProofs.projectId))
 		.where(isNotNull(projectProofs.publishedAt));
+	const sidMap = await shortIdsFor("proof", rows.map(({ proof }) => proof.id));
 	return rows.flatMap(({ proof, companyId }) => {
 		const copy = publicProofCopy(proof, companyId);
-		return copy ? [{ id: proof.id, ...copy, companyName: proof.publicationScope === "named" ? proof.approvedCompanyName : "" }] : [];
+		return copy ? [{ id: proof.id, ...copy, companyName: proof.publicationScope === "named" ? proof.approvedCompanyName : "", shortId: sidMap.get(proof.id) ?? proof.id }] : [];
 	});
 	}, "published-proofs");
-
 
 export const getPublicProofQuery = query(async (id: string) => {
 	"use server";

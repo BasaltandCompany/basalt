@@ -41,7 +41,7 @@ export default function PortalQuotes() {
 										{(q) => (
 											<TableRow>
 												<TableCell>
-													<a href={`/portal/quotes/${q.id}`}>{q.title}</a>
+																	<a href={`/portal/quotes/${q.shortId}`}>{q.title}</a>
 												</TableCell>
 												<TableCell class="mono" style={{ "font-weight": "500" }}>
 													${Math.round(q.totals.total).toLocaleString("en-US")}
@@ -52,7 +52,7 @@ export default function PortalQuotes() {
 												<TableCell class="muted">{q.updatedAt.toLocaleDateString()}</TableCell>
 												<TableCell>
 													<Show when={q.status === "sent"}>
-														<a href={`/portal/quotes/${q.id}`}>Review & sign →</a>
+												<a href={`/portal/quotes/${q.shortId}`}>Review & sign →</a>
 													</Show>
 												</TableCell>
 											</TableRow>

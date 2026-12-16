@@ -95,7 +95,7 @@ export default function DocList(props: {
 					<For each={list()}>
 						{(d) => (
 							<Card style={{ padding: "16px 20px", "margin-bottom": "10px" }}>
-								<a href={`/admin/${props.kind ? `${props.kind}s` : "docs"}/${d.id}`} style={{ display: "block", "text-decoration": "none" }}>
+								<a href={`/admin/${props.kind ? `${props.kind}s` : "docs"}/${d.shortId}`} style={{ display: "block", "text-decoration": "none" }}>
 									<div style={{ "font-size": "15px", "font-weight": 500, color: "var(--foreground)" }}>{d.title}</div>
 								<div class="muted" style={{ "font-size": "13px", "margin-top": "4px" }}>
 									{new Date(d.updatedAt).toLocaleString()} · v{d.version}

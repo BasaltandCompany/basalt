@@ -8,7 +8,7 @@ import { ensureSavedSearches } from "~/lib/saved-searches";
 import { dateOrNull } from "./queries";
 import { validateParentLink } from "./issue-parents";
 import { UUID_RE } from "~/lib/uuid";
-import { resolveId } from "~/lib/short-id";
+import { resolveId, shortIdsFor } from "~/lib/short-id";
 import { getAuthedClient, getCurrentUser } from "./session";
 import { requireAdmin } from "./admin-session";
 import { exchangeGithubCode, verifyGithubAuthState } from "./github-prs";
@@ -98,7 +98,9 @@ export { requireAdmin };
 export const getCompaniesQuery = query(async () => {
 	"use server";
 	await requireAdmin();
-	return db.select().from(companies).orderBy(desc(companies.createdAt));
+	const companyRows = await db.select().from(companies).orderBy(desc(companies.createdAt));
+	const companySidMap = await shortIdsFor("company", companyRows.map((c) => c.id));
+	return companyRows.map((c) => ({ ...c, shortId: companySidMap.get(c.id) ?? c.id }));
 }, "admin-companies");
 
 export const createCompanyAction = formAction(async (formData: FormData) => {
@@ -278,7 +280,7 @@ export const toggleMemberActiveAction = formAction(async (formData: FormData) =>
 export const getProjectsForSelectQuery = query(async () => {
 	"use server";
 	await requireAdmin();
-	return db
+	const rows = await db
 		.select({
 			id: projects.id,
 			name: projects.name,
@@ -288,6 +290,8 @@ export const getProjectsForSelectQuery = query(async () => {
 		.from(projects)
 		.innerJoin(companies, eq(companies.id, projects.companyId))
 		.orderBy(projects.name);
+	const sidMap = await shortIdsFor("project", rows.map((r) => r.id));
+	return rows.map((r) => ({ ...r, shortId: sidMap.get(r.id) ?? r.id }));
 }, "admin-projects-select");
 
 export const getCompaniesForSelectQuery = query(async () => {
@@ -624,6 +628,7 @@ export const getIssuesQuery = query(async () => {
 		.leftJoin(parentIssue, eq(parentIssue.id, issues.parentIssueId))
 		.orderBy(desc(issues.updatedAt));
 	if (rows.length === 0) return [];
+	const issueSidMap = await shortIdsFor("issue", rows.map((r) => r.id));
 	const commentCounts = await db
 		.select({ issueId: issueComments.issueId, n: sql<number>`count(*)`.mapWith(Number) })
 		.from(issueComments)
@@ -643,7 +648,7 @@ export const getIssuesQuery = query(async () => {
 		.groupBy(entityLinks.fromId);
 	const comments = new Map(commentCounts.map((c) => [c.issueId, c.n]));
 	const prs = new Map(prCounts.map((p) => [p.issueId, p.n]));
-	return rows.map((r) => ({ ...r, commentCount: comments.get(r.id) ?? 0, prCount: prs.get(r.id) ?? 0 }));
+	return rows.map((r) => ({ ...r, shortId: issueSidMap.get(r.id) ?? r.id, commentCount: comments.get(r.id) ?? 0, prCount: prs.get(r.id) ?? 0 }));
 }, "admin-issues");
 
 // One issue with its comment thread and linked PRs (detail page).
@@ -690,7 +695,16 @@ export const getIssueQuery = query(async (issueId: string) => {
 			.where(eq(issues.parentIssueId, rid))
 			.orderBy(asc(issues.number)),
 	]);
-	return { ...issue, comments, prs, events, children };
+	const issueSidMap = await shortIdsFor("issue", [issue.id, ...children.map((c) => c.id), ...(issue.parentId ? [issue.parentId] : [])]);
+	return {
+		...issue,
+		shortId: issueSidMap.get(issue.id) ?? issue.id,
+		parent: issue.parentId ? { id: issue.parentId, number: issue.parentNumber, title: issue.parentTitle, shortId: issueSidMap.get(issue.parentId) ?? issue.parentId } : null,
+		comments,
+		prs,
+		events,
+		children: children.map((c) => ({ ...c, shortId: issueSidMap.get(c.id) ?? c.id })),
+	};
 }, "admin-issue");
 
 // Attach-existing candidates for the sub-issue picker (ISS-187): standalone
@@ -862,7 +876,7 @@ export function renderTranscript(blocks: TranscriptBlock[]): string {
 export const getMeetingDraftsQuery = query(async () => {
 	"use server";
 	await requireAdmin();
-	return db
+	const rows = await db
 		.select({
 			id: documents.id,
 			title: documents.title,
@@ -874,6 +888,8 @@ export const getMeetingDraftsQuery = query(async () => {
 		.from(documents)
 		.where(eq(documents.visibility, "draft"))
 		.orderBy(desc(documents.createdAt));
+	const sidMap = await shortIdsFor("meeting", rows.map((r) => r.id));
+	return rows.map((r) => ({ ...r, shortId: sidMap.get(r.id) ?? r.id }));
 }, "admin-meeting-drafts");
 
 export const getMeetingDraftQuery = query(async (id: string) => {
@@ -1327,7 +1343,7 @@ export const setOutreachBrainAction = formAction(async (formData: FormData) => {
 export const getVideosQuery = query(async () => {
 	"use server";
 	await requireAdmin();
-	return db
+	const rows = await db
 		.select({
 			video: videos,
 			company: outreachProspects.company,
@@ -1336,6 +1352,8 @@ export const getVideosQuery = query(async () => {
 		.from(videos)
 		.leftJoin(outreachProspects, eq(videos.prospectId, outreachProspects.id))
 		.orderBy(desc(videos.createdAt));
+	const sidMap = await shortIdsFor("video", rows.map((r) => r.video.id));
+	return rows.map((r) => ({ ...r, video: { ...r.video, shortId: sidMap.get(r.video.id) ?? r.video.id } }));
 }, "admin-videos");
 
 // Video link + description for a prospect, on the videos table. Empty
@@ -1785,9 +1803,11 @@ export const getQuotesQuery = query(async () => {
 		.leftJoin(companies, eq(companies.id, quotes.companyId))
 		.leftJoin(projects, eq(projects.id, quotes.projectId))
 		.orderBy(desc(quotes.updatedAt));
+	const sidMap = await shortIdsFor("quote", rows.map((q) => q.id));
 	const allItems = await db.select().from(quoteItems);
 	return rows.map((q) => ({
 		...q,
+		shortId: sidMap.get(q.id) ?? q.id,
 		totals: computeQuoteTotals(allItems.filter((i) => i.quoteId === q.id)),
 	}));
 }, "admin-quotes");
@@ -1802,9 +1822,11 @@ export const getProjectQuotesQuery = query(async (projectId: string) => {
 		.from(quotes)
 		.where(eq(quotes.projectId, rid))
 		.orderBy(desc(quotes.updatedAt));
+	const quoteSidMap = await shortIdsFor("quote", rows.map((q) => q.id));
 	const allItems = await db.select().from(quoteItems);
 	return rows.map((q) => ({
 		...q,
+		shortId: quoteSidMap.get(q.id) ?? q.id,
 		total: computeQuoteTotals(allItems.filter((i) => i.quoteId === q.id)).total,
 	}));
 }, "admin-project-quotes");
@@ -1899,13 +1921,14 @@ export const getQuoteQuery = query(async (id: string) => {
 			: [] as [string, number][],
 	);
 	const itemsWithLogged = items.map((i) => ({ ...i, loggedHours: loggedByItem.get(i.id) ?? 0 }));
+	const docSidMap = bodyDoc[0] ? await shortIdsFor("doc", [bodyDoc[0].id]) : new Map<string, string>();
 	return {
 		...row.quote,
 		companyName: row.companyName,
 		projectName: row.projectName,
 		items: itemsWithLogged,
 		totals: computeQuoteTotals(items),
-		bodyDoc: bodyDoc[0] ?? null,
+		bodyDoc: bodyDoc[0] ? { ...bodyDoc[0], shortId: docSidMap.get(bodyDoc[0].id) ?? bodyDoc[0].id } : null,
 		versions,
 		signatures,
 		actuals: row.quote.projectId ? await getProjectActuals(row.quote.projectId) : null,
@@ -2201,13 +2224,17 @@ export const getPeopleQuery = query(async () => {
 			.from(outreachProspects)
 			.leftJoin(companies, eq(outreachProspects.companyId, companies.id)),
 	]);
+	const memberSidMap = await shortIdsFor("contact", members.map((m) => m.id));
+	const memberCompanySidMap = await shortIdsFor("company", [...new Set(memberships.map((x) => x.companyId))]);
+	const prospectCompanySidMap = await shortIdsFor("company", [...new Set(prosp.flatMap((p) => (p.companyId ? [p.companyId] : [])))]);
 	return members.map((m) => ({
 		...m,
+		shortId: memberSidMap.get(m.id) ?? m.id,
 		extraEmails: extras.filter((e) => e.memberId === m.id).map((e) => e.email),
-		companies: memberships.filter((x) => x.memberId === m.id).map((x) => ({ id: x.companyId, name: x.companyName })),
+		companies: memberships.filter((x) => x.memberId === m.id).map((x) => ({ id: x.companyId, name: x.companyName, shortId: memberCompanySidMap.get(x.companyId) ?? x.companyId })),
 		prospects: prosp
 			.filter((pr) => pr.contactId === m.id)
-			.map((pr) => ({ id: pr.id, company: pr.company, companyId: pr.companyId ?? null, companyName: pr.companyName ?? null, stage: pr.stage })),
+			.map((pr) => ({ id: pr.id, company: pr.company, companyId: pr.companyId ?? null, companyName: pr.companyName ?? null, stage: pr.stage, shortId: pr.companyId ? prospectCompanySidMap.get(pr.companyId) ?? pr.companyId : null })),
 	}));
 }, "admin-people");
 
