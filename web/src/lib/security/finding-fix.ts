@@ -237,6 +237,7 @@ export async function checkFixPipeline(deps: ReviewerDeps): Promise<{ ok: boolea
 		try {
 			const res = await fetch(`https://api.machines.dev/v1/apps/${env.flySandboxApp}/machines`, {
 				headers: { Authorization: `Bearer ${env.flyApiToken}` },
+				signal: AbortSignal.timeout(10_000),
 			});
 			steps.push({ name: `Fly sandbox app (${env.flySandboxApp})`, ok: res.ok, detail: res.ok ? "machines API reachable" : `machines API said ${res.status} — ${res.status === 404 ? "app not found (renamed or deleted?)" : res.status === 401 ? "token rejected" : "see flyctl logs"}` });
 		} catch (e) {
