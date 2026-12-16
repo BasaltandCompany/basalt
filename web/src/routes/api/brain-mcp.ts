@@ -19,7 +19,7 @@ import { getVoiceLessons, hasRecentLessonReview, lintGateError, lintVoiceText, l
 import { docSurface, type VoiceScope } from "~/lib/voice-lint";
 import { searchWorkspace, recentActivity } from "~/lib/brain/workspace-search";
 import { randomKey, shortLinkBase, TARGET_RE } from "~/lib/short-links";
-import { listComponentTypes, getComponent, resolveCard, searchAll, linksFor, loadRow } from "~/registry/registry";
+import { listComponentTypes, getComponent, resolveCard, cardFromRow, deletedCard, searchAll, linksFor, loadRow } from "~/registry/registry";
 import { linkComponents, listLinks, UnknownKindError } from "~/lib/entity-links";
 import { nameKey, noteRead, requireRead, sessionKey } from "~/lib/read-gate";
 import { issueNumber } from "~/lib/issue-key";
@@ -294,6 +294,8 @@ async function brainRide(name: string): Promise<{ slug: string; brief: string; f
 	const s = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 	const [page] = await db.select().from(brainPages).where(eq(brainPages.slug, s)).limit(1);
 	if (!page) return null;
+	// facts only when the page exists — brainRide misses (no brain page for the
+	// name, the common case for non-client entities) must not pay a facts query
 	const facts = await entityFacts(s);
 	return { slug: s, brief: String(page.compiledTruth ?? "").slice(0, 1500), facts: facts.map((f) => f.fact).slice(0, 10) };
 }
@@ -1323,9 +1325,12 @@ export async function POST(event: APIEvent) {
 									: `"${inputId}" is not a valid ${kind} id (uuid or short id expected${kind === "issue" ? " or ISS-<n> key" : "; short-link takes its slug"})` };
 								break;
 							}
-							const card = await resolveCard({ kind, id });
-							const links = await linksFor({ kind, id });
-							const rawRow = card.deleted ? null : ((await loadRow(def, id)) ?? null);
+							// one row load feeds card + links + projected row (was three identical loads)
+							// id is pre-resolved (resolveKindId) + uuid-gated, so a null row here is a
+							// genuinely missing/deleted row — deletedCard directly, no second load
+							const rawRow = (await loadRow(def, id)) ?? null;
+							const card = rawRow ? await cardFromRow(def, rawRow) : deletedCard({ kind, id });
+							const links = await linksFor({ kind, id }, rawRow);
 							const { row, truncated: rowTruncated } = projectRow(kind, rawRow);
 							// per-kind payload extras — the substance each named read carries
 							// (quote items, full draft body, issue comments)

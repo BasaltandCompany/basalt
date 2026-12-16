@@ -84,10 +84,26 @@ export async function syncDocMentions(docId: string, markdown: string): Promise<
 	const existingKeys = new Set(existing.map((r) => `${r.toKind}:${r.toId}`));
 	const desiredKeys = new Set(desired.map((r) => `${r.kind}:${r.id}`));
 
-	for (const ref of desired) {
-		if (!existingKeys.has(`${ref.kind}:${ref.id}`)) {
-			await linkComponents({ kind: "doc", id: docId }, ref, { createdBy: "agent" });
-		}
+	const fresh = desired.filter((ref) => !existingKeys.has(`${ref.kind}:${ref.id}`));
+	if (fresh.length) {
+		// one multi-row insert (was one round-trip per mention — an autosave of a
+		// doc pasted with 20 mentions paid 20 sequential inserts)
+		await db
+			.insert(entityLinks)
+			.values(
+				fresh.map((ref) => ({
+					fromKind: "doc",
+					fromId: docId,
+					toKind: ref.kind,
+					toId: ref.id,
+					linkType: "mentions",
+					context: null,
+					createdBy: "agent" as const,
+				})),
+			)
+			.onConflictDoNothing({
+				target: [entityLinks.fromKind, entityLinks.fromId, entityLinks.toKind, entityLinks.toId, entityLinks.linkType],
+			});
 	}
 	const stale = existing.filter((r) => !desiredKeys.has(`${r.toKind}:${r.toId}`));
 	if (stale.length) {

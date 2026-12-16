@@ -21,62 +21,61 @@ export async function searchWorkspace(query: string) {
 	const tsq = sql`websearch_to_tsquery('english', ${q})`;
 	const like = `%${q}%`;
 
-	const emails = await db
-		.select({
-			thread_id: emailThreads.id,
-			subject: emailThreads.subject,
-			from: emailMessages.fromName,
-			date: emailMessages.date,
-			snippet: sql<string>`left(${emailMessages.bodyText}, 400)`,
-		})
-		.from(emailMessages)
-		.innerJoin(emailThreads, eq(emailThreads.id, emailMessages.threadId))
-		.where(
-			sql`to_tsvector('english', coalesce(${emailThreads.subject},'') || ' ' || ${emailMessages.bodyText}) @@ ${tsq}`,
-		)
-		.orderBy(desc(emailMessages.date))
-		.limit(10);
-
-	const docHits = await db
-		.select({
-			id: documents.id,
-			title: documents.title,
-			created: documents.createdAt,
-			snippet: sql<string>`left(coalesce(${documents.content}, ${documents.description}), 400)`,
-		})
-		.from(documents)
-		.where(
-			sql`to_tsvector('english', coalesce(${documents.title},'') || ' ' || coalesce(${documents.content},'') || ' ' || coalesce(${documents.description},'')) @@ ${tsq}`,
-		)
-		.orderBy(desc(documents.createdAt))
-		.limit(10);
-
-	const proj = await db
-		.select({
-			id: projects.id,
-			name: projects.name,
-			status: projects.status,
-			notes: projects.notes,
-			company: companies.name,
-		})
-		.from(projects)
-		.innerJoin(companies, eq(companies.id, projects.companyId))
-		.where(sql`${projects.name} ILIKE ${like} OR coalesce(${projects.notes},'') ILIKE ${like} OR ${companies.name} ILIKE ${like}`)
-		.limit(10);
-
-	// workspace docs (markdown, versioned) — includes the Voice lessons corpus
-	const mdDocs = await db
-		.select({
-			id: docs.id,
-			title: docs.title,
-			status: docs.status,
-			updated: docs.updatedAt,
-			snippet: sql<string>`left(${docs.markdown}, 400)`,
-		})
-		.from(docs)
-		.where(sql`to_tsvector('english', ${docs.title} || ' ' || ${docs.markdown}) @@ ${tsq}`)
-		.orderBy(desc(docs.updatedAt))
-		.limit(10);
+	const [emails, docHits, proj, mdDocs] = await Promise.all([
+		db
+			.select({
+				thread_id: emailThreads.id,
+				subject: emailThreads.subject,
+				from: emailMessages.fromName,
+				date: emailMessages.date,
+				snippet: sql<string>`left(${emailMessages.bodyText}, 400)`,
+			})
+			.from(emailMessages)
+			.innerJoin(emailThreads, eq(emailThreads.id, emailMessages.threadId))
+			.where(
+				sql`to_tsvector('english', coalesce(${emailThreads.subject},'') || ' ' || ${emailMessages.bodyText}) @@ ${tsq}`,
+			)
+			.orderBy(desc(emailMessages.date))
+			.limit(10),
+		db
+			.select({
+				id: documents.id,
+				title: documents.title,
+				created: documents.createdAt,
+				snippet: sql<string>`left(coalesce(${documents.content}, ${documents.description}), 400)`,
+			})
+			.from(documents)
+			.where(
+				sql`to_tsvector('english', coalesce(${documents.title},'') || ' ' || coalesce(${documents.content},'') || ' ' || coalesce(${documents.description},'')) @@ ${tsq}`,
+			)
+			.orderBy(desc(documents.createdAt))
+			.limit(10),
+		db
+			.select({
+				id: projects.id,
+				name: projects.name,
+				status: projects.status,
+				notes: projects.notes,
+				company: companies.name,
+			})
+			.from(projects)
+			.innerJoin(companies, eq(companies.id, projects.companyId))
+			.where(sql`${projects.name} ILIKE ${like} OR coalesce(${projects.notes},'') ILIKE ${like} OR ${companies.name} ILIKE ${like}`)
+			.limit(10),
+		// workspace docs (markdown, versioned) — includes the Voice lessons corpus
+		db
+			.select({
+				id: docs.id,
+				title: docs.title,
+				status: docs.status,
+				updated: docs.updatedAt,
+				snippet: sql<string>`left(${docs.markdown}, 400)`,
+			})
+			.from(docs)
+			.where(sql`to_tsvector('english', ${docs.title} || ' ' || ${docs.markdown}) @@ ${tsq}`)
+			.orderBy(desc(docs.updatedAt))
+			.limit(10),
+	]);
 
 	return { emails, documents: docHits, docs: mdDocs, projects: proj };
 }
