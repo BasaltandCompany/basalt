@@ -42,10 +42,10 @@ test.beforeAll(async () => {
 	const authUrl = new URL(process.env.SUPABASE_URL!);
 	authUrl.port = String(Number(authUrl.port) + 1);
 	const grant = new SQL(`postgresql://postgres:postgres@${authUrl.host}/postgres`, { max: 1 });
-	await grant`update auth.users
+	const granted = await grant`update auth.users
 		set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role":"admin"}'::jsonb
-		where email = ${ADMIN_EMAIL}`;
-	await grant.close();
+		where email = ${ADMIN_EMAIL} returning email`;
+	if (granted.length !== 1) throw new Error(`admin role grant updated ${granted.length} rows — seed failed?`);
 });
 
 test("log time updates the dashboard without an uncaught client exception", async ({ page }) => {

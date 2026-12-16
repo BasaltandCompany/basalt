@@ -1,6 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
+import { SQL } from "bun";
+import dotenv from "dotenv";
+import { loginAdmin, ADMIN_EMAIL, PASSWORD } from "./helpers";
 dotenv.config();
-dotenv.config({ override: true, path: ".env.local" });
 
 // Hours per quote part: Log Time attributes entries to a quote line item, the
 // per-part burn summary updates, the entry shows its part, and the quote page
