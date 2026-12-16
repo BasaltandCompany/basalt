@@ -13,6 +13,8 @@ export type EntityRef = { kind: string; id: string };
 export type ComponentCard = {
 	kind: string;
 	id: string;
+	/** 12-char public id for URLs — uuids stay internal (lib/short-id.ts). */
+	shortId: string | null;
 	title: string;
 	subtitle: string | null;
 	status: string | null;
@@ -59,8 +61,10 @@ export type ComponentDefinition<T extends PgTable = PgTable> = {
 	subtitle?: (row: T["$inferSelect"]) => string | null;
 	/** raw status value + display labels; null status = no badge */
 	status?: { get: (row: T["$inferSelect"]) => string | null; labels?: Record<string, string>; all?: string[] };
-	adminPath?: (row: T["$inferSelect"]) => string | null;
-	publicPath?: (row: T["$inferSelect"]) => string | null;
+	/** Link builders receive the row's short id (2nd arg) — uuids never appear
+	 *  in URLs. Async allowed for parent-path links (await toShortId of an FK). */
+	adminPath?: (row: T["$inferSelect"], shortId: string | null) => string | null | Promise<string | null>;
+	publicPath?: (row: T["$inferSelect"], shortId: string | null) => string | null | Promise<string | null>;
 	/** ILIKE columns searched by searchAll / search_components */
 	search?: { columns: PgColumn[] };
 	ownerLinks?: OwnerLink[];
