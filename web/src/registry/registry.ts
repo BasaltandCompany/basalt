@@ -9,7 +9,7 @@
 //
 // Server-only (imports ~/db). Client code reaches it through "use server"
 // libs or /api/components/* routes.
-import { and, eq, ilike, isNotNull, or, sql } from "drizzle-orm";
+import { and, eq, ilike, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { db } from "~/db";
 import { getRunStages } from "~/lib/funnels";
@@ -857,9 +857,52 @@ export async function resolveCard(ref: EntityRef): Promise<ComponentCard> {
 	return cardFromRow(def, row);
 }
 
-/** Batch card resolve (one db round-trip per distinct kind). */
+/** Batch card resolve: one db round-trip per distinct table kind (custom
+ *  loader kinds fall back to per-id loads, still parallel). Missing rows
+ *  resolve to deleted cards; input order preserved. */
 export async function resolveCards(refs: EntityRef[]): Promise<ComponentCard[]> {
-	return Promise.all(refs.map(resolveCard));
+	const rowsByKind = await loadRowsFor(refs);
+	return refs.map((ref) => {
+		const row = rowsByKind.get(`${ref.kind}:${ref.id}`);
+		if (!row) return deletedCard(ref);
+		return cardFromRow(getComponent(ref.kind)!, row);
+	});
+}
+
+/** One select per distinct kind for a set of refs. Key: `${kind}:${id}`. */
+async function loadRowsFor(refs: EntityRef[]): Promise<Map<string, Record<string, unknown>>> {
+	const byKind = new Map<string, Set<string>>();
+	for (const ref of refs) {
+		const def = getComponent(ref.kind);
+		if (!def?.table || def.load) continue; // unknown + custom-loader kinds resolve per-id below
+		let ids = byKind.get(ref.kind);
+		if (!ids) byKind.set(ref.kind, (ids = new Set()));
+		ids.add(ref.id);
+	}
+	const rows = new Map<string, Record<string, unknown>>();
+	await Promise.all([
+		...[...byKind].map(async ([kind, ids]) => {
+			const def = getComponent(kind)!;
+			// biome-ignore lint/suspicious/noExplicitAny: heterogeneous registry table
+			const tbl = def.table as any;
+			const batch = await db
+				.select()
+				.from(def.table!)
+				.where(and(inArray(tbl.id, [...ids]), def.where ?? sql`true`));
+			for (const row of batch as Record<string, unknown>[]) {
+				// biome-ignore lint/suspicious/noExplicitAny: slug-keyed kinds
+				rows.set(`${kind}:${String(row.id ?? (row as any).slug ?? "")}`, row);
+			}
+		}),
+		// custom loaders can't batch — keep their per-id loads, just parallel
+		...refs.map(async (ref) => {
+			const def = getComponent(ref.kind);
+			if (!def?.load) return;
+			const row = await loadRow(def, ref.id);
+			if (row) rows.set(`${ref.kind}:${ref.id}`, row);
+		}),
+	]);
+	return rows;
 }
 
 function deletedCard(ref: EntityRef): ComponentCard {
@@ -877,7 +920,7 @@ function deletedCard(ref: EntityRef): ComponentCard {
 	};
 }
 
-function cardFromRow(def: AnyComponentDefinition, row: Record<string, unknown>): ComponentCard {
+export function cardFromRow(def: AnyComponentDefinition, row: Record<string, unknown>): ComponentCard {
 	const status = def.status?.get(row) ?? null;
 	const updatedRaw = (row.updatedAt ?? row.createdAt) as { toISOString?: () => string } | null;
 	return {
@@ -963,21 +1006,24 @@ export type ComponentLinks = {
 /** Link picture for a component: declared FKs (ownership) both directions +
  *  entity_links (references) both directions. Backlink queries are capped;
  *  `truncated` says when a cap was hit so callers know it may be partial. */
-export async function linksFor(ref: EntityRef): Promise<ComponentLinks> {
+export async function linksFor(
+	ref: EntityRef,
+	preloadedRow?: Record<string, unknown> | null,
+): Promise<ComponentLinks> {
 	const def = getComponent(ref.kind);
 	if (!def) return { owners: [], children: [], links: [], truncated: false };
-	const row = await loadRow(def, ref.id);
+	// callers that already loaded the row (named MCP reads) pass it in — skips a duplicate db round-trip
+	const row = preloadedRow === undefined ? await loadRow(def, ref.id) : preloadedRow;
 	let truncated = false;
 
-	// declared FK out: this row's owner columns → owner cards
+	// declared FK out: this row's owner columns → owner cards (batched)
 	const owners: ComponentLinks["owners"] = [];
 	if (row && def.ownerLinks) {
-		for (const link of def.ownerLinks) {
-			const value = row[link.key];
-			if (typeof value === "string" && value) {
-				owners.push({ via: link.key, card: await resolveCard({ kind: link.kind, id: value }) });
-			}
-		}
+		const ownerRefs = def.ownerLinks
+			.filter((link) => typeof row[link.key] === "string" && row[link.key])
+			.map((link) => ({ via: link.key, kind: link.kind, id: row[link.key] as string }));
+		const ownerCards = await resolveCards(ownerRefs);
+		for (const [i, ref] of ownerRefs.entries()) owners.push({ via: ref.via, card: ownerCards[i]! });
 	}
 
 	// declared FK in: other components whose ownerLinks point at this kind
@@ -1015,17 +1061,19 @@ export async function linksFor(ref: EntityRef): Promise<ComponentLinks> {
 		.limit(51);
 	if (rows.length > 50) truncated = true;
 	const linkRows = rows.slice(0, 50);
-	const links: ResolvedLink[] = await Promise.all(
-		linkRows.map(async (r) => {
-			const outbound = r.fromKind === ref.kind && r.fromId === ref.id;
-			return {
-				direction: outbound ? "out" : "in",
-				linkType: r.linkType,
-				context: r.context,
-				card: await resolveCard(outbound ? { kind: r.toKind, id: r.toId } : { kind: r.fromKind, id: r.fromId }),
-			};
-		}),
+	const linkCards = await resolveCards(
+		linkRows.map((r) =>
+			r.fromKind === ref.kind && r.fromId === ref.id
+				? { kind: r.toKind, id: r.toId }
+				: { kind: r.fromKind, id: r.fromId },
+		),
 	);
+	const links: ResolvedLink[] = linkRows.map((r, i) => ({
+		direction: r.fromKind === ref.kind && r.fromId === ref.id ? "out" : "in",
+		linkType: r.linkType,
+		context: r.context,
+		card: linkCards[i]!,
+	}));
 
 	return { owners, children, links, truncated };
 }
