@@ -4,7 +4,7 @@
 (* in_review|done|canceled. TWO surfaces enforce DIFFERENT policies:       *)
 (* - /api/tx (admin board drag): web/src/lib/sync/sync-server.ts:76-77     *)
 (*   validates the vocabulary only — any status to any status.             *)
-(* - brain MCP (agents): web/src/api/brain-mcp.ts:860 documents done and   *)
+(* - brain MCP (agents): web/src/routes/api/brain-mcp.ts:860 documents done and   *)
 (*   canceled as terminal; escaping them requires an explicit reopen=true  *)
 (*   (MCP layer routes that back to todo).                                 *)
 (* This model pins the MCP contract; the divergence is intentional (the    *)

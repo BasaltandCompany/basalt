@@ -2,6 +2,9 @@
   "name": "basalt",
   "private": true,
   "workspaces": ["web", "packages/ui"],
+  "scripts": {
+    "tla:check": "bash scripts/check-tla-coverage.sh"
+  },
   "devDependencies": {
     "eslint-plugin-solid": "^0.20.1"
   }

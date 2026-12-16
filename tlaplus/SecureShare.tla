@@ -2,8 +2,8 @@
 (***************************************************************************)
 (* Implicit state machine: secure_shares.status open <-> closed plus       *)
 (* expiry. Code: web/src/db/schema.ts:1672 (default "open"),               *)
-(* routes/api/secure-shares/[id].ts:55 (PATCH validates open|closed),      *)
-(* lib/drop-share.ts:16 (resolve requires status "open" AND not expired).  *)
+(* web/src/routes/api/secure-shares/[id].ts:55 (PATCH validates open|closed), *)
+(* web/src/lib/drop-share.ts:16 (resolve requires status "open" AND not expired). *)
 (***************************************************************************)
 EXTENDS Naturals
 
