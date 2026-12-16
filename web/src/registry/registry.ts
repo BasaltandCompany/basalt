@@ -869,12 +869,18 @@ export async function resolveCards(refs: EntityRef[]): Promise<ComponentCard[]> 
 	});
 }
 
+/** Batchable = table-backed, no custom loader, and an `id` column to inArray on.
+ *  Slug-keyed tables (short_links has no id) route through loadRow per-id instead —
+ *  same path as the pre-batch code, so batching is never worse than it was. */
+function batchable(def: ReturnType<typeof getComponent>): boolean {
+	return !!def && !!def.table && !def.load && !!(def.table as any).id;
+}
+
 /** One select per distinct kind for a set of refs. Key: `${kind}:${id}`. */
 async function loadRowsFor(refs: EntityRef[]): Promise<Map<string, Record<string, unknown>>> {
 	const byKind = new Map<string, Set<string>>();
 	for (const ref of refs) {
-		const def = getComponent(ref.kind);
-		if (!def?.table || def.load) continue; // unknown + custom-loader kinds resolve per-id below
+		if (!batchable(getComponent(ref.kind))) continue; // unknown, custom-loader, or slug-keyed kinds resolve per-id below
 		let ids = byKind.get(ref.kind);
 		if (!ids) byKind.set(ref.kind, (ids = new Set()));
 		ids.add(ref.id);
@@ -894,10 +900,12 @@ async function loadRowsFor(refs: EntityRef[]): Promise<Map<string, Record<string
 				rows.set(`${kind}:${String(row.id ?? (row as any).slug ?? "")}`, row);
 			}
 		}),
-		// custom loaders can't batch — keep their per-id loads, just parallel
+		// non-batchable kinds (custom loaders, slug-keyed tables) keep their
+		// per-id loadRow — the exact path the pre-batch code used, just parallel
 		...refs.map(async (ref) => {
+			if (batchable(getComponent(ref.kind))) return;
 			const def = getComponent(ref.kind);
-			if (!def?.load) return;
+			if (!def) return;
 			const row = await loadRow(def, ref.id);
 			if (row) rows.set(`${ref.kind}:${ref.id}`, row);
 		}),
