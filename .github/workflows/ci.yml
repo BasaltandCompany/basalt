@@ -76,7 +76,7 @@ jobs:
           bun-version: 1
       - run: bun install
       - name: Start supabase stack (default ports)
-        run: supabase db reset
+        run: supabase start && supabase db reset
       - name: Export stack env
         run: |
           S=$(supabase status -o json)
