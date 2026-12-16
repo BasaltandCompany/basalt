@@ -731,7 +731,6 @@ declare module "virtual:file-routes" {
       path: "/api/reviewer/install";
       page: false;
       $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/reviewer/install"), Extract<"GET", keyof typeof import("./src/routes/api/reviewer/install")>>>;
-      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/reviewer/install"), Extract<"POST", keyof typeof import("./src/routes/api/reviewer/install")>>>;
       $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/reviewer/install"), Extract<"GET", keyof typeof import("./src/routes/api/reviewer/install")>>>;
       $$route?: undefined;
     },
