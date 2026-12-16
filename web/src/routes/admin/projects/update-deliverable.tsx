@@ -1,5 +1,4 @@
 // No-JS form endpoint for the deliverable status <select> (native POST).
-// The JS path uses updateDeliverableStatusAction instead.
 import { eq } from "drizzle-orm";
 import type { APIEvent, APIHandler } from "filesystem-routing/api";
 import { redirect } from "@solidjs/web";
