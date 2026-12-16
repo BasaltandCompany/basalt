@@ -62,7 +62,7 @@ function staleRefs(src: string): string[] {
 		const tok = m[0];
 		if (liveTools.has(tok)) continue;
 		// registry wildcard prose (create_<kind>, update_<kind>) is fine
-		if (tok.endsWith("_kind") || tok.endsWith("s")) continue;
+		if (tok.endsWith("_kind")) continue;
 		hits.add(tok);
 	}
 	return [...hits];
@@ -73,6 +73,9 @@ test("classifier flags invented tool names (fixture self-check)", () => {
 	expect(staleRefs("use `get_component(id)` for reads")).toEqual(["get_component"]);
 	expect(staleRefs("set raw_app_meta_data")).toEqual([]); // no tool prefix
 	expect(staleRefs("run create_/update_<kind> tools")).toEqual([]); // wildcard prose
+	// plural tool names are NOT exempt — reviewer examples (get_components,
+	// get_prospects) must flag
+	expect(staleRefs("call get_components and get_prospects")).toEqual(["get_components", "get_prospects"]);
 });
 
 test("agent-facing docs reference only live MCP tools", () => {
