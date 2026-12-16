@@ -70,15 +70,18 @@ function ungatedRpcs(moduleSpec: string, src: string): string[] {
 	const allows = MANIFEST[moduleSpec] ?? {};
 	return rpcExports(src)
 		.filter((e) => {
-			if (!PROTECTED_OP.test(e.body)) return false;
-			// the gate must land BEFORE the first protected op — a late guard
-			// doesn't stop the leak it was meant to stop
-			const guardZone = e.body.slice(0, e.body.search(PROTECTED_OP));
+			// DEFAULT-DENY: every RPC export needs await requireAdmin() or an
+			// explicit allowlist entry — an export that leaks through an imported
+			// helper (no db/service call in its body) must not bypass the gate.
+			const guardZoneEnd = e.body.search(PROTECTED_OP);
+			const guardZone = guardZoneEnd === -1 ? e.body : e.body.slice(0, guardZoneEnd);
 			if (/await requireAdmin\(\)/.test(guardZone)) return false;
 			const allow = allows[e.name];
 			if (!allow) return true;
 			if (!allow.floor) return false; // public-by-design allowlist
-			return !allow.floor.test(guardZone);
+			// floor must exist in the guard zone when protected ops are present,
+			// anywhere in the export otherwise
+			return !(guardZoneEnd === -1 ? allow.floor.test(e.body) : allow.floor.test(guardZone));
 		})
 		.map((e) => `${moduleSpec} :: ${e.name}`);
 }
@@ -109,6 +112,10 @@ test("classifier flags late gates (fixture self-check)", () => {
 	expect(ungatedRpcs("~/lib/x.ts", storage)).toEqual(["~/lib/x.ts :: d"]);
 	const gatedStorage = `export const e = query(async () => {\n\t"use server";\n\tawait requireAdmin();\n\treturn computeWaveform(p);\n});\n`;
 	expect(ungatedRpcs("~/lib/x.ts", gatedStorage)).toEqual([]);
+	// DEFAULT-DENY: a leak through an imported helper (no direct db/service
+	// call) must still flag without an allowlist entry (reviewer round 3)
+	const helper = `export const f = query(async () => {\n\t"use server";\n\treturn getPersonDossier(p);\n});\n`;
+	expect(ungatedRpcs("~/lib/x.ts", helper)).toEqual(["~/lib/x.ts :: f"]);
 });
 
 test("manifest modules: every RPC export calls requireAdmin (or allowlisted floor)", () => {
