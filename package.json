@@ -2,6 +2,9 @@
   "name": "basalt",
   "private": true,
   "workspaces": ["web", "packages/ui"],
+  "engines": {
+    "bun": ">=1.5.0"
+  },
   "devDependencies": {
     "eslint-plugin-solid": "^0.20.1"
   }
