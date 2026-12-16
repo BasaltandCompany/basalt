@@ -188,13 +188,12 @@ export async function getPersonDossier(memberId: string) {
 			])
 		: [[], [], []];
 
-	// Short ids for the person page's cross-links (uuid fallback keeps old links alive).
-	const [companySidMap, projectSidMap, quoteSidMap] = await Promise.all([
-		shortIdsFor("company", memberCompanies.map((c) => c.id)),
+	const [companySidMap, projectSidMap, quoteSidMap, prospectSidMap] = await Promise.all([
+		shortIdsFor("company", [...memberCompanies.map((c) => c.id), ...prospectRows.flatMap((pr) => (pr.companyId ? [pr.companyId] : []))]),
 		shortIdsFor("project", projectRows.map((p) => p.id)),
 		shortIdsFor("quote", quoteRows.map((q) => q.id)),
+		shortIdsFor("prospect", prospectRows.map((pr) => pr.id)),
 	]);
-	const prospectSidMap = await shortIdsFor("company", prospectRows.flatMap((pr) => (pr.companyId ? [pr.companyId] : [])));
 
 	return {
 		member,
@@ -210,7 +209,13 @@ export async function getPersonDossier(memberId: string) {
 			speakers: speakerMeetings,
 			linked: extraLinkedMeetings.map((l) => l.card),
 		},
-		prospects: prospectRows.map((pr) => ({ ...pr, shortId: pr.companyId ? prospectSidMap.get(pr.companyId) ?? pr.companyId : null })),
+		prospects: prospectRows.map((pr) => ({
+			...pr,
+			shortId: prospectSidMap.get(pr.id) ?? pr.id,
+			// the prospect's COMPANY link — separate field: shortId always means
+			// "this row's own id kind" or consumers resolve the wrong entity
+			companyShortId: pr.companyId ? companySidMap.get(pr.companyId) ?? pr.companyId : null,
+		})),
 		links: linkPicture.links,
 		brain: page
 			? { slug: page.slug, title: page.title, compiledTruth: page.compiledTruth, facts: factRows, openLoops: loopRows, timeline: timelineRows }

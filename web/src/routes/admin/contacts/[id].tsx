@@ -214,8 +214,8 @@ export default function PersonProfile() {
 												<span style={{ "font-size": "14px", "font-weight": "500" }}>{pr.company}</span>
 												<span class="badge badge-active">{stageLabel(pr.stage)}</span>
 									<Show when={pr.companyId}>
-															<a href={`/admin/companies/${pr.shortId}`} class="muted" style={{ "font-size": "12px" }}>
-											client org: {pr.companyName}
+													<a href={`/admin/companies/${pr.companyShortId}`} class="muted" style={{ "font-size": "12px" }}>
+														client org: {pr.companyName}
 										</a>
 									</Show>
 												<Show when={pr.brainUrl}>
