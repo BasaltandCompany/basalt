@@ -1,80 +1,117 @@
 ---- MODULE AccessGate ----
 (***************************************************************************)
-(* Implicit state machine: the authz entry decision — who may reach which  *)
-(* surface. Code:                                                          *)
-(* web/src/lib/admin-session.ts (isAdminSession/requireAdmin — the gate    *)
-(* reads app_metadata.role FRESH from the session on every decision, it is *)
-(* never cached), web/src/lib/route-gates.test.ts (manifest enforcing the  *)
-(* same rule over every admin RPC export), web/src/lib/queries.ts and      *)
-(* web/src/lib/admin-queries.ts (per-export `await requireAdmin()`).       *)
+(* Implicit state machine: the two authz entry decisions — ADMIN surfaces  *)
+(* and the CLIENT PORTAL. They use DIFFERENT identity systems, so both are *)
+(* modeled:                                                                *)
 (*                                                                         *)
-(* Scope: surface-entry decisioning only. Row-level tenant scoping lives   *)
-(* in per-query gates (portal getClient membership joins) and RLS —        *)
-(* modeled there, not here. The ISS-181 bug class this model pins:         *)
-(* trusting a bare session (or a cached role) for an admin surface. The    *)
-(* invariant AdminAllowedMeansAdminRole fails the moment any surface       *)
-(* allows admin access without a valid session AND app_metadata.role =     *)
-(* "admin" — e.g. a role revoked mid-session while the cookie lives on.    *)
+(* Admin: GoTrue session + app_metadata.role = "admin", read FRESH per     *)
+(* decision (web/src/lib/admin-session.ts requireAdmin/isAdminSession;     *)
+(* app_metadata is service-role writable only).                            *)
+(*                                                                         *)
+(* Portal: a client-session cookie + a client_members row with             *)
+(* isActive = true — a MEMBERSHIP gate, NOT a role (web/src/lib/           *)
+(* client-session.ts getClient(): verifyClientSession(cookie) then         *)
+(* select ... where isActive = true; the route-gate manifest records the    *)
+(* portal floors as getClient()). The model tracks membership state and    *)
+(* its transitions instead of pretending a role covers it.                 *)
+(*                                                                         *)
+(* Every decision re-derives from the CURRENT session/membership/role —    *)
+(* never a cached flag. Invariants pin the ISS-181 class on the admin      *)
+(* side and the membership requirement on the portal side.                 *)
 (***************************************************************************)
 EXTENDS Naturals
 
 VARIABLES
-  actor,    \* account class: "anon" | "client" | "admin"
-  session,  \* GoTrue session: "none" | "valid"
-  role,     \* app_metadata.role (service-role writable only): "none" | "client" | "admin"
-  route,    \* surface requested: "public" | "admin" | "portal"
-  outcome   \* the gate's decision for the current route: "allow" | "deny"
+  session,       \* GoTrue session (admin identity): "none" | "valid"
+  portalSession, \* client-session cookie (portal identity): "none" | "valid"
+  membership,    \* client_members row: "none" | "active" | "inactive"
+  role,          \* app_metadata.role: "none" | "admin"
+  route,         \* surface requested: "public" | "admin" | "portal"
+  outcome        \* the gate's decision for the current route: "allow" | "deny"
 
-vars == <<actor, session, role, route, outcome>>
+vars == <<session, portalSession, membership, role, route, outcome>>
 
-(* the gate decision — mirrors admin-session.ts, read fresh per request *)
-Allows(r, s, rl) ==
+(* mirrors admin-session.ts + client-session.ts getClient(), read fresh *)
+Allows(r, s, ps, m, rl) ==
   CASE r = "admin"  -> s = "valid" /\ rl = "admin"
-  []    r = "portal" -> s = "valid" /\ rl = "client"
+  []    r = "portal" -> ps = "valid" /\ m = "active"
   []    OTHER        -> TRUE
 
 Init ==
-  /\ actor \in {"anon", "client", "admin"}
-  /\ role = CASE actor = "admin"  -> "admin"
-            []    actor = "client" -> "client"
-            []    OTHER            -> "none"
   /\ session = "none"
+  /\ portalSession = "none"
+  /\ membership \in {"none", "active", "inactive"}
+  /\ role = "none"
   /\ route = "public"
   /\ outcome = "allow"
 
 TypeOK ==
-  /\ actor  \in {"anon", "client", "admin"}
   /\ session \in {"none", "valid"}
-  /\ role   \in {"none", "client", "admin"}
-  /\ route  \in {"public", "admin", "portal"}
+  /\ portalSession \in {"none", "valid"}
+  /\ membership \in {"none", "active", "inactive"}
+  /\ role \in {"none", "admin"}
+  /\ route \in {"public", "admin", "portal"}
   /\ outcome \in {"allow", "deny"}
 
-(* the user's property. Only successful sign-in is modeled — a failed
-   sign-in leaves session = "none", equivalent to SignOut here. *)
+(* every action recomputes outcome from the CURRENT state — the gate is a
+   fresh read per decision, never a sticky grant *)
+
 SignIn == /\ session = "none"
           /\ session' = "valid"
-          /\ UNCHANGED <<actor, role, route, outcome>>
+          /\ outcome' = IF Allows(route, "valid", portalSession, membership, role) THEN "allow" ELSE "deny"
+          /\ UNCHANGED <<portalSession, membership, role, route>>
 
 SignOut == /\ session' = "none"
-           /\ outcome' = IF Allows(route, "none", role) THEN "allow" ELSE "deny"
-           /\ UNCHANGED <<actor, role, route>>
+           /\ outcome' = IF Allows(route, "none", portalSession, membership, role) THEN "allow" ELSE "deny"
+           /\ UNCHANGED <<portalSession, membership, role, route>>
 
-(* dashboard/SQL flip of app_metadata.role — service-role only; users
-   cannot self-edit app_metadata, so no user action changes role. *)
 GrantRole == /\ role' = "admin"
-             /\ outcome' = IF Allows(route, session, "admin") THEN "allow" ELSE "deny"
-             /\ UNCHANGED <<actor, session, route>>
+             /\ outcome' = IF Allows(route, session, portalSession, membership, "admin") THEN "allow" ELSE "deny"
+             /\ UNCHANGED <<session, portalSession, membership, route>>
 
 RevokeRole == /\ role' = "none"
-              /\ outcome' = IF Allows(route, session, "none") THEN "allow" ELSE "deny"
-              /\ UNCHANGED <<actor, session, route>>
+              /\ outcome' = IF Allows(route, session, portalSession, membership, "none") THEN "allow" ELSE "deny"
+              /\ UNCHANGED <<session, portalSession, membership, route>>
 
-(* any navigation / RPC hit: the gate re-derives the decision from the
-   CURRENT session and role — never from a cached admin flag *)
+(* membership lifecycle — client_members rows (admin-side management):
+   invite creates an active member; isActive flips both ways *)
+InviteMember == /\ membership = "none"
+                /\ membership' = "active"
+                /\ outcome' = IF Allows(route, session, portalSession, "active", role) THEN "allow" ELSE "deny"
+                /\ UNCHANGED <<session, portalSession, role, route>>
+
+ActivateMember == /\ membership = "inactive"
+                  /\ membership' = "active"
+                  /\ outcome' = IF Allows(route, session, portalSession, "active", role) THEN "allow" ELSE "deny"
+                  /\ UNCHANGED <<session, portalSession, role, route>>
+
+DeactivateMember == /\ membership = "active"
+                    /\ membership' = "inactive"
+                    /\ outcome' = IF Allows(route, session, portalSession, "inactive", role) THEN "allow" ELSE "deny"
+                    /\ UNCHANGED <<session, portalSession, role, route>>
+
+RemoveMember == /\ membership' = "none"
+                /\ portalSession' = "none"  \* member identity is the member row
+                /\ outcome' = IF Allows(route, session, "none", "none", role) THEN "allow" ELSE "deny"
+                /\ UNCHANGED <<session, role, route>>
+
+(* portal login: verifyClientSession issues the cookie only for an ACTIVE
+   member — the model guards the transition on membership *)
+ClientSignIn == /\ portalSession = "none"
+                /\ membership = "active"
+                /\ portalSession' = "valid"
+                /\ outcome' = IF Allows(route, session, "valid", membership, role) THEN "allow" ELSE "deny"
+                /\ UNCHANGED <<session, membership, role, route>>
+
+ClientSignOut == /\ portalSession' = "none"
+                 /\ outcome' = IF Allows(route, session, "none", membership, role) THEN "allow" ELSE "deny"
+                 /\ UNCHANGED <<session, membership, role, route>>
+
+(* any navigation / RPC hit: re-derive from CURRENT state *)
 Request(r) ==
   /\ route' = r
-  /\ outcome' = IF Allows(r, session, role) THEN "allow" ELSE "deny"
-  /\ UNCHANGED <<actor, session, role>>
+  /\ outcome' = IF Allows(r, session, portalSession, membership, role) THEN "allow" ELSE "deny"
+  /\ UNCHANGED <<session, portalSession, membership, role>>
 
 Next ==
   \/ Request("public")
@@ -84,6 +121,12 @@ Next ==
   \/ SignOut
   \/ GrantRole
   \/ RevokeRole
+  \/ InviteMember
+  \/ ActivateMember
+  \/ DeactivateMember
+  \/ RemoveMember
+  \/ ClientSignIn
+  \/ ClientSignOut
 
 Spec == Init /\ [][Next]_vars
 
@@ -92,11 +135,14 @@ Spec == Init /\ [][Next]_vars
 AdminAllowedMeansAdminRole ==
   (route = "admin" /\ outcome = "allow") => (session = "valid" /\ role = "admin")
 
-PortalAllowedMeansClient ==
-  (route = "portal" /\ outcome = "allow") => (session = "valid" /\ role = "client")
+PortalAllowedMeansActiveMember ==
+  (route = "portal" /\ outcome = "allow") => (portalSession = "valid" /\ membership = "active")
 
-(* a valid session never implies a role by itself — the bare-session trap *)
-SessionAloneGrantsNothing ==
-  (session = "valid" /\ role = "none" /\ route # "public") => outcome = "deny"
+(* a bare identity never grants a privileged surface — the ISS-181 trap *)
+BareSessionGrantsNothing ==
+  (session = "valid" /\ role = "none" /\ route = "admin") => outcome = "deny"
+
+PortalCookieWithoutMembershipGrantsNothing ==
+  (portalSession = "valid" /\ membership # "active" /\ route = "portal") => outcome = "deny"
 
 =============================================================================
