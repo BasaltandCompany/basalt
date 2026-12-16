@@ -31,6 +31,7 @@ import {
 	OUTREACH_STAGE_LABELS,
 	videos,
 	shortLinks,
+	prompts,
 	invoices,
 	deliverables,
 	agentRuns,
@@ -254,6 +255,18 @@ const shortLink = defineComponent({
 	adminPath: () => `/admin/links`,
 	publicPath: (r) => `/l/${r.slug}`,
 	search: { columns: [shortLinks.slug, shortLinks.target] },
+});
+const prompt = defineComponent({
+	kind: "prompt",
+	label: "Prompt",
+	description:
+		"A shareable piece of text (e.g. a tool-builder prompt) hosted at /p/<slug> — human opens and Copy-button hits counted anonymously on the public page.",
+	table: prompts,
+	title: (r) => r.title,
+	subtitle: (r) => `${r.opens} opens · ${r.copies} copies`,
+	adminPath: () => `/admin/prompts`,
+	publicPath: (r) => `/p/${r.slug}`,
+	search: { columns: [prompts.title, prompts.body] },
 });
 
 const secureShare = defineComponent({
@@ -651,6 +664,7 @@ export const COMPONENTS: Record<string, AnyComponentDefinition> = {
 	video: video as AnyComponentDefinition,
 	meeting: meeting as AnyComponentDefinition,
 	"short-link": shortLink as AnyComponentDefinition,
+	prompt: prompt as AnyComponentDefinition,
 	invoice: invoice as AnyComponentDefinition,
 	deliverable: deliverable as AnyComponentDefinition,
 	"agent-run": agentRun as AnyComponentDefinition,

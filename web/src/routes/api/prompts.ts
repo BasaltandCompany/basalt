@@ -1,0 +1,45 @@
+// Prompts admin API — session-guarded.
+// GET  /api/prompts           → { prompts: [...] }  (seeds the sync pool; edits/deletes ride /api/tx)
+// POST /api/prompts {title, body} → create (slug always generated, never chosen)
+import type { APIEvent } from "filesystem-routing/api";
+import { desc } from "drizzle-orm";
+import { db } from "~/db";
+import { prompts } from "~/db/schema";
+import { randomKey } from "~/lib/short-links";
+import { isAdminSession } from "~/lib/admin-session";
+
+function json(body: unknown, status = 200) {
+	return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+export const GET = async () => {
+	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
+	const rows = await db.select().from(prompts).orderBy(desc(prompts.createdAt));
+	return json({ prompts: rows });
+};
+
+export const POST = async (event: APIEvent) => {
+	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
+	const body = (await event.request.json().catch(() => ({}))) as { title?: string; body?: string };
+	const title = (body.title ?? "").trim();
+	const text = (body.body ?? "").trim();
+	if (!title) return json({ error: "Title is required" }, 400);
+	if (!text) return json({ error: "Prompt text is required" }, 400);
+	// randomKey collision is ~impossible at 54^7 and this table's scale, but the
+	// unique index still rejects it — retry with a fresh key rather than 500.
+	for (let attempt = 0; attempt < 5; attempt++) {
+		try {
+			const [row] = await db
+				.insert(prompts)
+				.values({ title, body: text, slug: randomKey() })
+				.returning({ id: prompts.id, slug: prompts.slug });
+			return json({ prompt: row }, 201);
+		} catch (e) {
+			if (attempt === 4) {
+				console.error("[prompts] create failed:", e);
+				return json({ error: "Create failed" }, 500);
+			}
+		}
+	}
+	return json({ error: "Create failed" }, 500);
+};

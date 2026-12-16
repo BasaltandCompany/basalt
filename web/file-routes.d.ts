@@ -275,6 +275,12 @@ declare module "virtual:file-routes" {
       $$route?: undefined;
     },
     {
+      path: "/admin/prompts";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/prompts"), Extract<"default", keyof typeof import("./src/routes/admin/prompts")>>>;
+      $$route?: undefined;
+    },
+    {
       path: "/admin/proof/:id";
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/proof/[id]"), Extract<"default", keyof typeof import("./src/routes/admin/proof/[id]")>>>;
@@ -688,10 +694,24 @@ declare module "virtual:file-routes" {
       $$route?: undefined;
     },
     {
+      path: "/api/p/:slug/copy";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/p/[slug]/copy"), Extract<"POST", keyof typeof import("./src/routes/api/p/[slug]/copy")>>>;
+      $$route?: undefined;
+    },
+    {
       path: "/api/portal/changes";
       page: false;
       $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/portal/changes"), Extract<"GET", keyof typeof import("./src/routes/api/portal/changes")>>>;
       $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/portal/changes"), Extract<"GET", keyof typeof import("./src/routes/api/portal/changes")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/api/prompts";
+      page: false;
+      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/prompts"), Extract<"GET", keyof typeof import("./src/routes/api/prompts")>>>;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/prompts"), Extract<"POST", keyof typeof import("./src/routes/api/prompts")>>>;
+      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/prompts"), Extract<"GET", keyof typeof import("./src/routes/api/prompts")>>>;
       $$route?: undefined;
     },
     {
@@ -979,6 +999,12 @@ declare module "virtual:file-routes" {
       $$route?: undefined;
     },
     {
+      path: "/p/:slug";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/p/[slug]"), Extract<"default", keyof typeof import("./src/routes/p/[slug]")>>>;
+      $$route?: undefined;
+    },
+    {
       path: "/portal/api-keys";
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/portal/api-keys"), Extract<"default", keyof typeof import("./src/routes/portal/api-keys")>>>;
@@ -1241,6 +1267,14 @@ declare module "virtual:file-routes" {
       children?: undefined;
     },
     {
+      path: "/p/:slug";
+      id: "/p/:slug";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/p/[slug]"), Extract<"default", keyof typeof import("./src/routes/p/[slug]")>>>;
+      $$route?: undefined;
+      children?: undefined;
+    },
+    {
       path: "/portal/";
       id: "/portal/";
       page: true;
@@ -1421,6 +1455,14 @@ declare module "virtual:file-routes" {
       id: "/admin/issues/";
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/issues/index"), Extract<"default", keyof typeof import("./src/routes/admin/issues/index")>>>;
+      $$route?: undefined;
+      children?: undefined;
+    },
+    {
+      path: "/admin/prompts";
+      id: "/admin/prompts";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/admin/prompts"), Extract<"default", keyof typeof import("./src/routes/admin/prompts")>>>;
       $$route?: undefined;
       children?: undefined;
     },
