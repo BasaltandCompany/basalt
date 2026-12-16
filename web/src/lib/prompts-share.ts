@@ -1,28 +1,20 @@
 "use server";
 
-// Public prompt-page reads, bot-filtered open counting — "use server" so the
-// client bundle gets an RPC stub instead of the db chain (docs-share pattern).
+// Public prompt-page read — "use server" so the client bundle gets an RPC stub
+// instead of the db chain (docs-share pattern). Counting does NOT live here:
+// opens are beaconed by the client (POST /api/p/<slug>/open) so client-side
+// navigations count too, and crawlers/prefetchers stay out because they never
+// run the beaconing JS.
 import { getRequestEvent } from "@solidjs/web";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "~/db";
 import { prompts, type Prompt } from "~/db/schema";
-import { isBotUA } from "~/lib/bot-ua";
 
-/** Row for /p/<slug>, or null (unknown slug — neutral not-found). Counts one
- *  open per human page load; bots/prefetchers get the content but never count. */
+/** Row for /p/<slug>, or null (unknown slug — neutral not-found). */
 export async function getPromptBySlug(slug: string): Promise<Prompt | null> {
 	const [row] = await db.select().from(prompts).where(eq(prompts.slug, slug)).limit(1);
 	if (!row) return null;
-	// no-store: this page counts opens — a cached render would never reach the server
-	const ev = getRequestEvent();
-	ev?.response.headers.set("cache-control", "no-store");
-	if (ev?.request.method === "GET" && !isBotUA(ev.request.headers.get("user-agent") ?? null)) {
-		// GET-only: HEADs from link prefetchers/monitors must not count
-		await db
-			.update(prompts)
-			.set({ opens: sql`${prompts.opens} + 1` })
-			.where(eq(prompts.id, row.id))
-			.catch((e) => console.error("[prompt] open count failed:", e));
-	}
+	// no-store: edits should be visible on the next load, not served stale
+	getRequestEvent()?.response.headers.set("cache-control", "no-store");
 	return row;
 }

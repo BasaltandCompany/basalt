@@ -38,7 +38,8 @@ export const POST = async (event: APIEvent) => {
 				.returning({ id: prompts.id, slug: prompts.slug });
 			return json({ prompt: row }, 201);
 		} catch (e) {
-			if (attempt === 4) {
+			// only a slug collision warrants a retry — anything else fails fast
+			if ((e as { code?: string }).code !== "23505") {
 				console.error("[prompts] create failed:", e);
 				return json({ error: "Create failed" }, 500);
 			}

@@ -6,10 +6,19 @@ import { getPromptBySlug } from "~/lib/prompts-share";
 
 // Public prompt page /p/<slug> — same shell as /share/[token]: logo header,
 // serif title, brand max-width. The body renders in a copyable monospace
-// block; Copy writes the raw text and beacons a copy-count (never blocks).
+// block; opens and copies are client-beaconed (POST /api/p/<slug>/open|copy)
+// so client-side navigations count and bots that never run JS don't.
 export default function SharedPrompt() {
 	const params = useParams();
 	const prompt = createMemo(async () => getPromptBySlug(params.slug ?? ""), { deferStream: true });
+	// open beacon — createEffect never runs during SSR, so this fires only after
+	// client hydration: client-side navigations count, crawler/prefetcher loads don't
+	createEffect(
+		() => params.slug,
+		(slug) => {
+			fetch(`/api/p/${slug}/open`, { method: "POST" }).catch(() => {});
+		},
+	);
 
 	// One Title outside the branches — under streaming SSR a branch title leaves
 	// the fallback's tag in <head> first and browsers keep the first title
