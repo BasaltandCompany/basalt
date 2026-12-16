@@ -1253,7 +1253,7 @@ function PeopleTab() {
 							{(m) => (
 								<tr>
 									<td style={{ "font-size": "13px" }}>
-										<a href={`/admin/contacts/${m.id}`}>{m.name}</a>
+										<a href={`/admin/contacts/${m.shortId}`}>{m.name}</a>
 									</td>
 									<td style={{ "font-size": "12px" }}>
 										<Show when={m.companies.length} fallback={<span class="muted">—</span>}>
@@ -1261,7 +1261,7 @@ function PeopleTab() {
 												{(c, i) => (
 													<>
 														<Show when={i() > 0}> · </Show>
-														<a href={`/admin/companies/${c.id}`}>{c.name}</a>
+														<a href={`/admin/companies/${c.shortId}`}>{c.name}</a>
 													</>
 												)}
 											</For>
@@ -1276,7 +1276,7 @@ function PeopleTab() {
 												{(pr) => (
 													<div>
 													<Show when={pr.companyId} fallback={<span>{pr.company}</span>}>
-														<a href={`/admin/companies/${pr.companyId}`}>{pr.companyName ?? pr.company}</a>
+														<a href={`/admin/companies/${pr.shortId}`}>{pr.companyName ?? pr.company}</a>
 													</Show>
 														<span class="badge" style={{ "margin-left": "6px", color: "var(--muted-foreground)" }}>{stageLabel(pr.stage)}</span>
 													</div>

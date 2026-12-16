@@ -96,7 +96,7 @@ export default function PortalProject() {
 										: `$${d().project.hourlyRate}/hr`}
 								</span>
 							</p>
-							<Show when={d().proof}>{(proof) => <Card style={{ "margin-top": "24px" }}><a href={`/portal/proof/${proof().id}`}>Share feedback or review publication permission</a><p class="muted">Honest feedback stays private unless you explicitly approve the proposed public copy.</p></Card>}</Show>
+							<Show when={d().proof}>{(proof) => <Card style={{ "margin-top": "24px" }}><a href={`/portal/proof/${proof().shortId}`}>Share feedback or review publication permission</a><p class="muted">Honest feedback stays private unless you explicitly approve the proposed public copy.</p></Card>}</Show>
 
 							<Show when={progress().total > 0}>
 								<Card style={{ padding: "24px", "margin-top": "24px" }}>
@@ -208,7 +208,7 @@ export default function PortalProject() {
 												<span class="muted" style={{ "font-size": "12px", width: "80px" }}>Quotes</span>
 												<For each={d().quotes}>
 													{(q) => (
-														<a href={`/portal/quotes/${q.id}`} class={`badge ${q.status === "accepted" ? "badge-completed" : "badge-active"}`} style={{ "text-decoration": "none", "text-transform": "capitalize" }}>
+															<a href={`/portal/quotes/${q.shortId}`} class={`badge ${q.status === "accepted" ? "badge-completed" : "badge-active"}`} style={{ "text-decoration": "none", "text-transform": "capitalize" }}>
 															{q.title} · {q.status}
 														</a>
 													)}

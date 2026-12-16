@@ -508,7 +508,7 @@ export const DocEditor = (props: { id: string; doc: NonNullable<Awaited<ReturnTy
 						<Show when={kind() === "newsletter"}>
 							{/* live page renders the published snapshot — editing changes
 							    nothing until Republish snapshots the new version */}
-							<Button as="a" variant="outline" size="sm" target="_blank" href={`/newsletter/${props.id}`}>
+							<Button as="a" variant="outline" size="sm" target="_blank" href={`/newsletter/${props.doc.shortId}`}>
 								View live page ↗
 							</Button>
 							<Show when={hasUnpublishedEdits()}>

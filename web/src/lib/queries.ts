@@ -17,6 +17,7 @@ import {
 	quoteItems,
 } from "~/db/schema";
 import type { Project, EngagementType, ProjectStatus } from "~/db/schema";
+import { resolveId, shortIdsFor } from "~/lib/short-id";
 
 // ── Auth ──────────────────────────────────────────────────────────
 
@@ -100,7 +101,7 @@ export const adminResetPasswordAction = formAction(async (formData: FormData) =>
 export const getProjectsQuery = query(async () => {
 	"use server";
 	await requireAdmin();
-	return db
+	const rows = await db
 		.select({
 			...getTableColumns(projects),
 			companyName: companies.name,
@@ -108,11 +109,15 @@ export const getProjectsQuery = query(async () => {
 		.from(projects)
 		.innerJoin(companies, eq(companies.id, projects.companyId))
 		.orderBy(desc(projects.createdAt));
+	const sidMap = await shortIdsFor("project", rows.map((p) => p.id));
+	return rows.map((p) => ({ ...p, shortId: sidMap.get(p.id) ?? p.id }));
 }, "projects");
 
 export const getProjectQuery = query(async (id: string) => {
 	"use server";
 	await requireAdmin();
+	const rid = await resolveId("project", id);
+	if (!rid) throw redirect("/admin/projects");
 	const [row] = await db
 		.select({
 			...getTableColumns(projects),
@@ -120,10 +125,11 @@ export const getProjectQuery = query(async (id: string) => {
 		})
 		.from(projects)
 		.innerJoin(companies, eq(companies.id, projects.companyId))
-		.where(eq(projects.id, id))
+		.where(eq(projects.id, rid))
 		.limit(1);
 	if (!row) throw redirect("/admin/projects");
-	return row;
+	const sidMap = await shortIdsFor("project", [row.id]);
+	return { ...row, shortId: sidMap.get(row.id) ?? row.id };
 }, "project");
 
 export const createProjectAction = formAction(async (formData: FormData) => {
@@ -163,6 +169,8 @@ export const updateProjectAction = formAction(async (formData: FormData) => {
 	await requireAdmin();
 	const id = String(formData.get("id") || "");
 	if (!id) return { error: "Project id is required." };
+	const rid = await resolveId("project", id);
+	if (!rid) return { error: "Project id is required." };
 	// Partial update: only FormData-present fields change, so the header
 	// status select (id+status) and the full edit dialog share this action.
 	const values: Partial<typeof projects.$inferInsert> = {};
@@ -190,7 +198,7 @@ export const updateProjectAction = formAction(async (formData: FormData) => {
 	if (values.startDate && values.endDate && values.endDate < values.startDate) {
 		return { error: "End date must be after start date." };
 	}
-	await db.update(projects).set(values).where(eq(projects.id, id));
+	await db.update(projects).set(values).where(eq(projects.id, rid));
 	await revalidate([getProjectQuery.key, getProjectsQuery.key]);
 	return { success: "Saved." };
 }, "updateProject");
@@ -248,6 +256,8 @@ export const getDashboardQuery = query(async () => {
 			.where(and(gte(timeEntries.entryDate, month.start), lte(timeEntries.entryDate, month.end))),
 	]);
 
+	// Short ids for the recent-entries project links.
+	const entrySidMap = await shortIdsFor("project", recentRows.map((e) => e.projectId));
 	const weekTotal = weekRows.reduce((s, e) => s + e.hours, 0);
 	const monthTotal = monthRows.reduce((s, e) => s + e.hours, 0);
 
@@ -280,7 +290,7 @@ export const getDashboardQuery = query(async () => {
 		projects: activeProjects,
 		weekTotal,
 		monthTotal,
-		entries: recentRows,
+	entries: recentRows.map((e) => ({ ...e, shortId: entrySidMap.get(e.projectId) ?? e.projectId })),
 		caps,
 	};
 }, "dashboard");
@@ -288,10 +298,12 @@ export const getDashboardQuery = query(async () => {
 export const getProjectEntriesQuery = query(async (projectId: string) => {
 	"use server";
 	await requireAdmin();
+	const rid = await resolveId("project", projectId);
+	if (!rid) return [];
 	return db
 		.select()
 		.from(timeEntries)
-		.where(eq(timeEntries.projectId, projectId))
+		.where(eq(timeEntries.projectId, rid))
 		.orderBy(desc(timeEntries.entryDate));
 }, "project-entries");
 

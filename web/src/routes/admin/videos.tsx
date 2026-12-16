@@ -247,11 +247,11 @@ export default function AdminVideos() {
 									<a href={v.url} target="_blank" rel="noreferrer">video ↗</a>{" "}
 									<Button variant="outline" size="sm" type="button"
 										
-										onClick={() => navigator.clipboard.writeText(`${location.origin}/v/${v.id}`)}
+										onClick={() => navigator.clipboard.writeText(`${location.origin}/v/${v.shortId}`)}
 									>
 										copy email link
 									</Button>{" "}
-									<a href={`/v/${v.id}?test=1`} target="_blank" rel="noreferrer">test ↗</a>
+									<a href={`/v/${v.shortId}?test=1`} target="_blank" rel="noreferrer">test ↗</a>
 								</div>
 								<Show
 									when={videoSummary(v)}

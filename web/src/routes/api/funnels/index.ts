@@ -7,6 +7,7 @@ import { db } from "~/db";
 import { funnelItems, funnelRuns, funnels } from "~/db/schema";
 import { ensureIcpFunnel } from "~/lib/funnels";
 import { funnelAuthed } from "~/lib/funnel-auth";
+import { shortIdsFor } from "~/lib/short-id";
 
 function json(body: unknown, status = 200) {
 	return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -39,7 +40,9 @@ export const GET = async (event: APIEvent) => {
 		.innerJoin(funnelRuns, eq(funnelItems.runId, funnelRuns.id))
 		.groupBy(funnelRuns.funnelId);
 	const itemCounts = Object.fromEntries(itemRows.map((r) => [r.funnelId, Number(r.items)]));
-	return json({ funnels: funnelRows, runs: runRows, itemCounts });
+	const runSidMap = await shortIdsFor("funnel-run", runRows.map((r) => r.id));
+	const runRowsWithSids = runRows.map((r) => ({ ...r, shortId: runSidMap.get(r.id) ?? r.id }));
+	return json({ funnels: funnelRows, runs: runRowsWithSids, itemCounts });
 };
 
 export const POST = async (event: APIEvent) => {

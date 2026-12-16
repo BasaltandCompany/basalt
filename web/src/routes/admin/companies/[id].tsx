@@ -519,7 +519,7 @@ export default function CompanyDetail() {
 // ── Per-project section (docs + invoices) ──────────────────────────
 
 function CompanyProjectSection(props: {
-	proj: { id: string; name: string; companyName: string };
+	proj: { id: string; name: string; companyName: string; shortId: string };
 	referer: string;
 	today: string;
 	showInvForm: boolean;
@@ -532,7 +532,7 @@ function CompanyProjectSection(props: {
 	return (
 		<Card style={{ "margin-bottom": "16px", padding: "24px" }}>
 			<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", "margin-bottom": "16px" }}>
-				<a href={`/admin/projects/${props.proj.id}`} style={{ "font-size": "16px", "font-weight": "500" }}>
+				<a href={`/admin/projects/${props.proj.shortId}`} style={{ "font-size": "16px", "font-weight": "500" }}>
 					{props.proj.name}
 				</a>
 			</div>

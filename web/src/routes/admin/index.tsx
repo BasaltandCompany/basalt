@@ -262,7 +262,7 @@ export default function Home() {
 											{(d) => (
 												<TableRow>
 													<TableCell>
-														<a href={`/admin/projects/${d.projectId}`}>
+													<a href={`/admin/projects/${d.shortId}`}>
 															{d.title}
 														</a>
 													</TableCell>
@@ -500,7 +500,7 @@ export default function Home() {
 														{new Date(e.entryDate).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
 													</TableCell>
 													<TableCell>
-														<a href={`/admin/projects/${e.projectId}`}>{e.projectName}</a>
+													<a href={`/admin/projects/${e.shortId}`}>{e.projectName}</a>
 													</TableCell>
 													<TableCell>{e.description}</TableCell>
 													<TableCell class="hours" style={{ "text-align": "right" }}>{e.hours}</TableCell>
