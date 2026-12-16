@@ -31,7 +31,10 @@ export const POST = async (event: APIEvent) => {
 		try {
 			const [row] = await db
 				.insert(prompts)
-				.values({ title, body: text, slug: randomKey() })
+				// 12 chars, not the 7-char short-link length: the /p/ URL is a
+				// capability link exposing admin-authored text — 54^12 ≈ 2e20 space
+				// makes enumerating/guessing share links effectively impossible
+				.values({ title, body: text, slug: randomKey(12) })
 				.returning({ id: prompts.id, slug: prompts.slug });
 			return json({ prompt: row }, 201);
 		} catch (e) {

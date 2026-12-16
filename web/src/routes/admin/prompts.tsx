@@ -69,18 +69,30 @@ export default function AdminPrompts() {
 		const title = editForm().title.trim();
 		const body = editForm().body.trim();
 		if (!title || !body) return { error: "Title and prompt text are required" };
-		await transact({
-			kind: "prompt",
-			rowId: p.id,
-			patch: { title, body },
-			label: "Prompt updated",
-		});
+		try {
+			await transact({
+				kind: "prompt",
+				rowId: p.id,
+				patch: { title, body },
+				label: "Prompt updated",
+			});
+		} catch (e) {
+			// surface in the dialog — a failed save must not silently look like a no-op
+			setEditError(e instanceof Error ? e.message : "Save failed — try again");
+			return { error: "Save failed" };
+		}
+		setEditError("");
 		setEditing(null);
 		return { success: "Prompt updated — the /p/ link never changes" };
 	}
 
 	async function remove(p: PromptRow): Promise<{ error?: string }> {
-		await transact({ kind: "prompt", rowId: p.id, op: "delete", label: "Prompt deleted" });
+		try {
+			await transact({ kind: "prompt", rowId: p.id, op: "delete", label: "Prompt deleted" });
+		} catch (e) {
+			console.error("[prompts] delete failed:", e);
+			return { error: e instanceof Error ? e.message : "Delete failed" };
+		}
 		return {};
 	}
 
@@ -94,6 +106,7 @@ export default function AdminPrompts() {
 	// edit dialog — native <dialog>, no modal lib (links.tsx pattern)
 	const [editing, setEditing] = createSignal<PromptRow | null>(null);
 	const [editFormSig, setEditFormSig] = createSignal({ title: "", body: "" });
+	const [editError, setEditError] = createSignal("");
 	const editForm = () => editFormSig();
 	let dialogRef: HTMLDialogElement | undefined;
 
@@ -208,6 +221,9 @@ export default function AdminPrompts() {
 				style={{ border: "1px solid var(--border, #ddd)", "border-radius": "8px", padding: "20px", "min-width": "480px" }}
 			>
 					<h2 style={{ "font-size": "16px", "margin-bottom": "12px" }}>Edit prompt</h2>
+					<Show when={editError()}>
+						<p role="alert" style={{ color: "#a03030", "font-size": "13px", margin: "0 0 10px" }}>{editError()}</p>
+					</Show>
 					<div class="form-group">
 						<label for="edit_prompt_title">Title</label>
 						<input id="edit_prompt_title" value={editForm().title} onInput={(e) => setEditFormSig({ ...editFormSig(), title: e.currentTarget.value })} />
@@ -217,7 +233,7 @@ export default function AdminPrompts() {
 						<textarea id="edit_prompt_body" rows={12} value={editForm().body} onInput={(e) => setEditFormSig({ ...editFormSig(), body: e.currentTarget.value })} />
 					</div>
 					<div style={{ display: "flex", gap: "8px", "justify-content": "flex-end", "margin-top": "12px" }}>
-						<Button variant="outline" type="button" onClick={() => (setEditing(null), dialogRef?.close())}>
+						<Button variant="outline" type="button" onClick={() => (setEditError(""), setEditing(null), dialogRef?.close())}>
 							Cancel
 						</Button>
 						<Button type="button" onClick={() => void saveEdit()}>
