@@ -1,7 +1,4 @@
-import { test, expect } from "@playwright/test";
-import { SQL } from "bun";
-import dotenv from "dotenv";
-import { loginAdmin, ADMIN_EMAIL, PASSWORD } from "./helpers";
+import { test, expect, type Page } from "@playwright/test";
 dotenv.config();
 dotenv.config({ override: true, path: ".env.local" });
 
