@@ -33,7 +33,7 @@ if [[ "$CMD" == "migrate" ]]; then
 	# stamped. dev-setup.sh applies pending migrations against the supabase
 	# ledger instead. Fresh or drizzle-tracked DBs pass through to drizzle-kit.
 	if [[ -n "${DATABASE_URL:-}" ]]; then
-		STATE=$(NO_COLOR=1 bun -e 'import { SQL } from "bun"; const s = new SQL(process.env.DATABASE_URL, { max: 1 }); const led = await s`select 1 from drizzle.__drizzle_migrations limit 1`.then(() => "drizzle").catch(() => null); const rows = led ? 0 : (await s`select 1 from companies limit 1`.catch(() => [])).length; process.stdout.write(led ? "drizzle" : (rows > 0 ? "restored" : "fresh")); await s.end();' 2>/dev/null || echo unknown)
+		STATE=$(NO_COLOR=1 bun -e 'import { SQL } from "bun"; const s = new SQL(process.env.DATABASE_URL, { max: 1 }); const led = await s`select 1 from drizzle.__drizzle_migrations limit 1`.then(() => "drizzle").catch(() => null); const rows = led ? 0 : (await s`select 1 from companies limit 1`.catch(() => [])).length; process.stdout.write(led ? "drizzle" : (rows > 0 ? "restored" : "fresh")); await s.close();' 2>/dev/null || echo unknown)
 		if [[ "$STATE" == "restored" ]]; then
 			echo "REFUSING db:migrate — this DB was restored from prod and is tracked by the supabase ledger, not drizzle's." >&2
 			echo "Apply pending migrations with: bash scripts/dev-setup.sh" >&2
@@ -46,7 +46,7 @@ if [[ "$CMD" == "push" ]]; then
 	# Same "fresh" test dev-setup uses: companies missing or empty → allow
 	# (the fresh-build path). Any data row → the ledger and the schema have
 	# diverged territory; push would deepen the drift silently.
-	POPULATED=$(NO_COLOR=1 bun -e 'import { SQL } from "bun"; const s = new SQL(process.env.DATABASE_URL, { max: 1 }); const r = await s`select 1 from companies limit 1`.catch(() => []); process.stdout.write(r.length > 0 ? "yes" : "no"); await s.end();' || echo no)
+	POPULATED=$(NO_COLOR=1 bun -e 'import { SQL } from "bun"; const s = new SQL(process.env.DATABASE_URL, { max: 1 }); const r = await s`select 1 from companies limit 1`.catch(() => []); process.stdout.write(r.length > 0 ? "yes" : "no"); await s.close();' || echo no)
 	if [[ "$POPULATED" == "yes" ]]; then
 		echo "REFUSING db:push — the local DB already has data." >&2
 		echo "Push skips the migration ledger, so the matching .sql file fails on every later setup replay." >&2
