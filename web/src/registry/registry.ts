@@ -14,6 +14,7 @@ import type { SQL } from "drizzle-orm";
 import { db } from "~/db";
 import { getRunStages } from "~/lib/funnels";
 import { issueNumber } from "~/lib/issue-key";
+import { UUID_RE } from "~/lib/uuid";
 import {
 	companies,
 	clientMembers,
@@ -857,13 +858,21 @@ export async function resolveCard(ref: EntityRef): Promise<ComponentCard> {
 	return cardFromRow(def, row);
 }
 
+/** Map key for a (kind, id). UUID ids normalize to lowercase — Postgres uuid
+ *  comparison is case-insensitive (eq(uuid_col, '3FB8…') matched pre-batch),
+ *  so the JS map must not be stricter than the SQL it replaced. Non-uuid ids
+ *  (slugs) stay case-sensitive. */
+function cardKey(kind: string, id: string): string {
+	return `${kind}:${UUID_RE.test(id) ? id.toLowerCase() : id}`;
+}
+
 /** Batch card resolve: one db round-trip per distinct table kind (custom
  *  loader kinds fall back to per-id loads, still parallel). Missing rows
  *  resolve to deleted cards; input order preserved. */
 export async function resolveCards(refs: EntityRef[]): Promise<ComponentCard[]> {
 	const rowsByKind = await loadRowsFor(refs);
 	return refs.map((ref) => {
-		const row = rowsByKind.get(`${ref.kind}:${ref.id}`);
+		const row = rowsByKind.get(cardKey(ref.kind, ref.id));
 		if (!row) return deletedCard(ref);
 		return cardFromRow(getComponent(ref.kind)!, row);
 	});
@@ -897,7 +906,7 @@ async function loadRowsFor(refs: EntityRef[]): Promise<Map<string, Record<string
 				.where(and(inArray(tbl.id, [...ids]), def.where ?? sql`true`));
 			for (const row of batch as Record<string, unknown>[]) {
 				// biome-ignore lint/suspicious/noExplicitAny: slug-keyed kinds
-				rows.set(`${kind}:${String(row.id ?? (row as any).slug ?? "")}`, row);
+				rows.set(cardKey(kind, String(row.id ?? (row as any).slug ?? "")), row);
 			}
 		}),
 		// non-batchable kinds (custom loaders, slug-keyed tables) keep their
@@ -907,7 +916,7 @@ async function loadRowsFor(refs: EntityRef[]): Promise<Map<string, Record<string
 			const def = getComponent(ref.kind);
 			if (!def) return;
 			const row = await loadRow(def, ref.id);
-			if (row) rows.set(`${ref.kind}:${ref.id}`, row);
+			if (row) rows.set(cardKey(ref.kind, ref.id), row);
 		}),
 	]);
 	return rows;
