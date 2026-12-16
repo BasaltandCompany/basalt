@@ -1450,7 +1450,6 @@ export const shortIds = pgTable(
 );
 
 // Shareable prompt pages: text pasted into /admin/prompts and shared as
-// Shareable prompt pages: text pasted into /admin/prompts and shared as
 // /p/<slug>. opens counts human page loads (bot-filtered at the page), copies
 // counts Copy-button hits — anonymous aggregates, server-owned (never
 // tx-writable), same semantics as short_links.clicks.

@@ -1961,7 +1961,7 @@ export const updateQuoteMetaAction = formAction(async (formData: FormData) => {
 	await requireAdmin();
 	const id = String(formData.get("id"));
 	const rid = await resolveId("quote", id);
-	if (!rid) return { success: "Saved." };
+	if (!rid) return { error: "Quote not found." };
 	// Partial update (drizzle ignores undefined): the quote detail form
 	// submits every field; the project page sends only id + project_id.
 	const values: Partial<typeof quotes.$inferInsert> = {};

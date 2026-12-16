@@ -113,16 +113,18 @@ export const syncEmailAction = formAction(async () => {
 	await revalidate(getEmailStatusQuery.key);
 	return out;
 }, "syncEmail");
-
 export const archiveEmailAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
 	const account = await requireAccount();
 	const threadRid = await resolveId("email-thread", String(formData.get("threadId")));
 	if (!threadRid) return { ok: false, error: "Thread not found." };
 	await setThreadArchived(account, threadRid, formData.get("archived") !== "true");
 	return { ok: true };
 }, "archiveEmail");
-
 export const unreadEmailAction = formAction(async (formData: FormData) => {
+	"use server";
+	await requireAdmin();
 	const account = await requireAccount();
 	const threadRid = await resolveId("email-thread", String(formData.get("threadId")));
 	if (!threadRid) return { ok: false, error: "Thread not found." };
