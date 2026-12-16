@@ -173,13 +173,16 @@ const $createMentionNode = (kind: string, id: string, label?: string, status: st
 	new MentionNode(kind, id, label, status, missing);
 export const $isMentionNode = (node: LexicalNode | null | undefined): node is MentionNode => node instanceof MentionNode;
 
-export const MENTION_SYNTAX_RE = /@\[([a-z0-9-]+):([a-z0-9-]+)\]/i;
+// ids are 12-char nanoids (mixed case, lookalikes stripped) or legacy uuids —
+// [a-zA-Z0-9-] covers both explicitly; the trailing /i would case-fold [a-z]
+// anyway, but an explicit class keeps matching even if the flag is dropped
+export const MENTION_SYNTAX_RE = /@\[([a-zA-Z0-9-]+):([a-zA-Z0-9-]+)\]/i;
 
 const MENTION: TextMatchTransformer = {
 	type: "text-match",
 	dependencies: [MentionNode],
 	export: (node) => ($isMentionNode(node) ? `@[${node.__kind}:${node.__id}]` : null),
-	importRegExp: /@\[([a-z0-9-]+):([a-z0-9-]+)\]/,
+	importRegExp: /@\[([a-zA-Z0-9-]+):([a-zA-Z0-9-]+)\]/i,
 	regExp: MENTION_SYNTAX_RE,
 	replace: (textNode, match) => {
 		// match[0] is the full @[kind:id]; label stays unknown until a card

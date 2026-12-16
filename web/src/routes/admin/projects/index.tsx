@@ -44,7 +44,7 @@ export default function Projects() {
 			});
 		},
 	);
-	type ProjectRow = Project & { companyName: string };
+	type ProjectRow = Project & { companyName: string; shortId: string };
 	const list = () => (poolSeeded("project") ? poolRows<ProjectRow>("project") : projects() ?? []);
 
 	return (
@@ -151,7 +151,7 @@ export default function Projects() {
 										{(p) => (
 											<TableRow>
 												<TableCell>
-													<a href={`/admin/projects/${p.id}`}>{p.name}</a>
+																						<a href={`/admin/projects/${p.shortId}`}>{p.name}</a>
 												</TableCell>
 												<TableCell class="muted">{p.companyName}</TableCell>
 												<TableCell style={{ "text-transform": "capitalize" }}>{p.engagementType}</TableCell>

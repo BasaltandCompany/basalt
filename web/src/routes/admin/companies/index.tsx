@@ -37,7 +37,7 @@ export default function Companies() {
 	);
 	const list = createMemo(() =>
 		poolSeeded("company")
-			? poolRows<{ id: string; name: string; createdAt: string | Date }>("company").slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+			? poolRows<{ id: string; name: string; createdAt: string | Date; shortId: string }>("company").slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
 			: companies(),
 	);
 	const members = createMemo(() => getMembersQuery(), { deferStream: true });
@@ -124,7 +124,7 @@ export default function Companies() {
 										{(c) => (
 											<TableRow>
 												<TableCell>
-													<a href={`/admin/companies/${c.id}`}>{c.name}</a>
+													<a href={`/admin/companies/${c.shortId}`}>{c.name}</a>
 												</TableCell>
 												<TableCell class="muted">
 													{(members() ?? []).filter((m) =>
@@ -134,7 +134,7 @@ export default function Companies() {
 												</TableCell>
 												<TableCell class="muted">{new Date(c.createdAt).toLocaleDateString()}</TableCell>
 												<TableCell>
-													<Button as="a" variant="outline" size="sm" href={`/admin/companies/${c.id}`}>Manage</Button>
+													<Button as="a" variant="outline" size="sm" href={`/admin/companies/${c.shortId}`}>Manage</Button>
 												</TableCell>
 											</TableRow>
 										)}

@@ -2,6 +2,9 @@
   "name": "basalt",
   "private": true,
   "workspaces": ["web", "packages/ui"],
+  "engines": {
+    "bun": ">=1.5.0"
+  },
   "scripts": {
     "tla:check": "bash scripts/check-tla-coverage.sh"
   },

@@ -39,7 +39,7 @@ export default function MeetingDrafts() {
 							{(d) => (
 								<Card style={{ padding: "16px", display: "flex", "align-items": "center", gap: "12px" }}>
 									<div style={{ flex: "1" }}>
-										<a href={`/admin/meetings/${d.id}`} style={{ "font-weight": "600" }}>
+										<a href={`/admin/meetings/${d.shortId}`} style={{ "font-weight": "600" }}>
 											{d.title}
 										</a>
 										<div class="muted" style={{ "font-size": "12px" }}>

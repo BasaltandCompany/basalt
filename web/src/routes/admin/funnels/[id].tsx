@@ -51,7 +51,8 @@ export default function AdminFunnelRun(props: { params: { id: string } }) {
 	const [runSig, setRun] = createSignal<Run | null>(null);
 	// Pool-first: once seeded, the run renders from the pool — close/edit are
 	// optimistic txs and the 3s poll keeps status live (scheduler, other tabs).
-	const run = () => (poolSeeded("funnel-run") ? (poolRow<Run>("funnel-run", props.params.id) ?? runSig()) : runSig());
+	// pool is keyed by uuid — a short-id URL misses, so retry with the fetched run's uuid
+	const run = () => (poolSeeded("funnel-run") ? (poolRow<Run>("funnel-run", props.params.id) ?? poolRow<Run>("funnel-run", runSig()?.id ?? "") ?? runSig()) : runSig());
 	const [stages, setStages] = createSignal<Stage[]>([]);
 	const [items, setItems] = createSignal<Item[]>([]);
 	const [results, setResults] = createSignal<Result[]>([]);

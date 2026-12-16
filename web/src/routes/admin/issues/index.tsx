@@ -72,7 +72,7 @@ export default function Issues() {
 			});
 		},
 	);
-	type IssueRow = Issue & { projectName: string | null; parentNumber: number | null; commentCount: number; prCount: number };
+	type IssueRow = Issue & { projectName: string | null; parentNumber: number | null; commentCount: number; prCount: number; shortId: string };
 	const list = () => (poolSeeded("issue") ? poolRows<IssueRow>("issue") : issues() ?? []);
 	// pool rows carry parentIssueId but not the query-only parentNumber join —
 	// resolve the ↳ chip through the pool's own id→number map
@@ -314,7 +314,7 @@ export default function Issues() {
 														↳ ISS-{parentNumberOf(issue)}
 													</span>
 												</Show>
-																<a href={`/admin/issues/${issue.id}`} style={{ "font-weight": "500", flex: "1 1 120px", "min-width": "120px" }}>
+																<a href={`/admin/issues/${issue.shortId}`} style={{ "font-weight": "500", flex: "1 1 120px", "min-width": "120px" }}>
 																	{issue.title}
 																</a>
 													<Show when={issue.commentCount > 0}>

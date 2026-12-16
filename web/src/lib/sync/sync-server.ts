@@ -11,7 +11,7 @@ import { eq, inArray } from "drizzle-orm";
 import { getTableName, getTableColumns } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { db } from "~/db";
-import { campaignCompanies, campaigns, clientMemberEmails, clientMembers, companies, docs, emailOutbox, emailThreads, funnelRuns, ISSUE_STATUSES, issues, OUTREACH_STAGES, outreachProspects, projectStatus, projects, projectProofs, quoteItems, quotes, REVIEWER_FINDING_STATUSES, SECURITY_FINDING_STATUSES, secureShares, apiKeys, agentRuns, timeEntries, securityFindings, reviewerFindings, users, savedSearches, sequenceTemplates, tools, videos } from "~/db/schema";
+import { campaignCompanies, campaigns, clientMemberEmails, clientMembers, companies, docs, emailOutbox, emailThreads, funnelRuns, ISSUE_STATUSES, issues, OUTREACH_STAGES, outreachProspects, projectStatus, projects, projectProofs, prompts, quoteItems, quotes, REVIEWER_FINDING_STATUSES, SECURITY_FINDING_STATUSES, secureShares, apiKeys, agentRuns, timeEntries, securityFindings, reviewerFindings, users, savedSearches, sequenceTemplates, tools, videos } from "~/db/schema";
 import { PROOF_FIELDS, proofFieldError } from "~/lib/proof";
 import { logIssueEvents } from "~/lib/issue-events";
 import { validateParentLink } from "~/lib/issue-parents";
@@ -73,6 +73,8 @@ export const SYNC_KINDS: Record<string, { table: PgTable; whitelist: readonly st
 	"pr-finding": { table: reviewerFindings, whitelist: ["status"] },
 	"user": { table: users, whitelist: ["name", "kind", "active"] },
 	"saved-search": { table: savedSearches, whitelist: ["name", "filters", "enabled", "intervalDays", "maxPages"] },
+	// opens/copies are beacon-written server-side — ride the read feed, never the tx API
+	prompt: { table: prompts, whitelist: ["title", "body"], omit: ["opens", "copies"] },
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
