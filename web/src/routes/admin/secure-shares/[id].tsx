@@ -69,8 +69,12 @@ export default function SecureShareDetail() {
 		setViewed({ id: item.id, text: body.text });
 	}
 
+	const [statusError, setStatusError] = createSignal("");
+
 	async function toggleStatus(status: "open" | "closed") {
-		await transact({ kind: "secure-share", rowId: params.id ?? "", patch: { status }, label: status === "open" ? "Reopen link" : "Close link" });
+		setStatusError("");
+		const r = await transact({ kind: "secure-share", rowId: params.id ?? "", patch: { status }, label: status === "open" ? "Reopen link" : "Close link" });
+		if (r === "failed") setStatusError("Could not save the status — check your connection and try again.");
 	}
 
 	async function remove() {
@@ -100,6 +104,9 @@ export default function SecureShareDetail() {
 								<ConfirmButton label="Delete" danger onConfirm={remove} />
 							</span>
 						</h1>
+						<Show when={statusError()}>
+							<p class="muted" style={{ margin: "0 0 8px", "font-size": "13px" }}>{statusError()}</p>
+						</Show>
 						<p class="page-subtitle">
 							{statusLabel()}
 							<Show when={d().share.projectName}> · {d().share.projectName}</Show>

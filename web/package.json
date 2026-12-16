@@ -26,7 +26,7 @@
     "@ffmpeg/ffmpeg": "^0.12.15",
     "@fontsource-variable/bodoni-moda": "^5.3.0",
     "@fontsource-variable/geist": "^5.3.0",
-    "@kobalte/core": "^2.1.1",
+    "@kobalte/core": "2.1.1",
     "@lexical/code": "0.45.0",
     "@lexical/headless": "0.45.0",
     "@lexical/history": "0.45.0",

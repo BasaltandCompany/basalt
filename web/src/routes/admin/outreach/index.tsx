@@ -621,12 +621,18 @@ function BoardCard(props: {
 		const fd = new FormData(e.target as HTMLFormElement);
 		const stage = String(fd.get("stage"));
 		// stage + next action are plain whitelisted prospect fields — one optimistic tx
-		const nextActionRaw = String(fd.get("next_action_at") || "");
+		const inst = String(withInstantIso(fd).get("next_action_at") || "");
 		const patch: Record<string, unknown> = {
-			nextActionAt: nextActionRaw ? new Date(nextActionRaw) : null,
+			nextActionAt: inst ? new Date(inst) : null,
 			nextActionNote: String(fd.get("next_action_note") || "").trim() || null,
 		};
-		if (stage !== p().stage) patch.stage = stage;
+		if (stage !== p().stage) {
+			if (!OUTREACH_STAGES.includes(stage as OutreachStage)) {
+				setError("Unknown stage.");
+				return;
+			}
+			patch.stage = stage;
+		}
 		const r = await transact({ kind: "prospect", rowId: p().id, patch, label: "Save stage + next action" });
 		if (r === "failed") {
 			setError("Save failed — check your connection and try again.");
