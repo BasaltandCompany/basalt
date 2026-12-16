@@ -261,8 +261,9 @@ export async function checkFixPipeline(deps: ReviewerDeps): Promise<{ ok: boolea
 					steps.push({ name: "Installation token", ok: false, detail: `mint failed: ${String(e instanceof Error ? e.message : e).slice(0, 160)}` });
 				}
 			}
-		} catch {
-			// installations table unreadable — the earlier steps already name env causes
+		} catch (e) {
+			// a transient DB failure must never read as "ready" with the mint untested
+			steps.push({ name: "Installation token", ok: false, detail: `could not read reviewer installations: ${String(e instanceof Error ? e.message : e).slice(0, 140)}` });
 		}
 	}
 	return { ok: steps.every((s) => s.ok), steps };
