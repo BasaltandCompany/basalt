@@ -3,16 +3,7 @@ import { and, asc, desc, eq, isNotNull, isNull, ne } from "drizzle-orm";
 import { db } from "~/db";
 import { emailOutbox } from "~/db/schema";
 import { requireAdmin } from "~/lib/admin-session";
-import {
-	getPrimaryAccount,
-	listInbox,
-	listSent,
-	setThreadArchived,
-	setThreadUnread,
-	syncAccount,
-	threadWithMessages,
-} from "~/lib/gmail";
-import { sendOutboxDraft } from "~/lib/email-outbox";
+import { getPrimaryAccount, listInbox, listSent, syncAccount } from "~/lib/gmail";
 
 
 
@@ -87,19 +78,6 @@ export const getInboxQuery = query(async (opts: { q?: string } = {}) => {
 	return { connected: true as const, threads, drafts, sent, outbox };
 }, "email-inbox");
 
-export const getThreadQuery = query(async (id: string) => {
-	"use server";
-	await requireAdmin();
-	const account = await requireAccount();
-	return threadWithMessages(account, id);
-}, "email-thread");
-
-export const getOutboxQuery = query(async () => {
-	"use server";
-	await requireAdmin();
-	return db.select().from(emailOutbox).orderBy(desc(emailOutbox.updatedAt)).limit(50);
-}, "email-outbox");
-
 export const syncEmailAction = formAction(async () => {
 	"use server";
 	await requireAdmin();
@@ -111,24 +89,3 @@ export const syncEmailAction = formAction(async () => {
 	return out;
 }, "syncEmail");
 
-export const archiveEmailAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	const account = await requireAccount();
-	await setThreadArchived(account, String(formData.get("threadId")), formData.get("archived") !== "true");
-	return { ok: true };
-}, "archiveEmail");
-
-export const unreadEmailAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	const account = await requireAccount();
-	await setThreadUnread(account, String(formData.get("threadId")), formData.get("unread") === "true");
-	return { ok: true };
-}, "unreadEmail");
-
-export const sendDraftAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	return sendOutboxDraft(String(formData.get("outboxId")), String(formData.get("body") ?? "") || undefined);
-}, "sendDraft");

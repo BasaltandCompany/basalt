@@ -553,37 +553,6 @@ export const createDeliverableAction = formAction(async (formData: FormData) => 
 	return { success: "Deliverable created." };
 }, "createDeliverable");
 
-export const updateDeliverableStatusAction = formAction(
-	async (formData: FormData) => {
-		"use server";
-		await requireAdmin();
-		const id = String(formData.get("id"));
-		const status = String(formData.get("status")) as DeliverableStatus;
-		await db
-			.update(deliverables)
-			.set({ status, updatedAt: new Date() })
-			.where(eq(deliverables.id, id));
-		const ref = formData.get("_referer");
-		throw redirect(ref ? String(ref) : "/admin/projects");
-	},
-	"updateDeliverableStatus",
-);
-
-export const addDeliverableUpdateAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	const deliverableId = String(formData.get("deliverable_id"));
-	const body = String(formData.get("body"));
-	if (!body.trim()) return { error: "Update cannot be empty" };
-	await db.insert(deliverableUpdates).values({ deliverableId, body });
-	await db
-		.update(deliverables)
-		.set({ updatedAt: new Date() })
-		.where(eq(deliverables.id, deliverableId));
-	const ref = formData.get("_referer");
-	throw redirect(ref ? String(ref) : "/admin/projects");
-}, "addDeliverableUpdate");
-
 export const deleteDeliverableAction = formAction(async (formData: FormData) => {
 	"use server";
 	await requireAdmin();
@@ -797,17 +766,6 @@ export const createUserAction = formAction(async (formData: FormData) => {
 	await revalidate(getUsersQuery.key);
 	return { success: `User ${name} added.` };
 }, "createUser");
-
-export const toggleUserActiveAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	const id = String(formData.get("id"));
-	const [row] = await db.select({ active: users.active }).from(users).where(eq(users.id, id)).limit(1);
-	if (!row) return { error: "User not found" };
-	await db.update(users).set({ active: !row.active }).where(eq(users.id, id));
-	await revalidate(getUsersQuery.key);
-	return { success: row.active ? "User deactivated." : "User reactivated." };
-}, "toggleUserActive");
 
 // ── Meeting drafts (Anarlog publisher) ─────────────────────────────
 
@@ -1041,21 +999,6 @@ export const createAdminApiKeyAction = formAction(async (formData: FormData) => 
 	await revalidate(getAdminApiKeysQuery.key);
 	return { key: rawKey }; // shown once — only the hash is stored
 }, "createAdminApiKey");
-
-export const revokeAdminApiKeyAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	const id = String(formData.get("id"));
-	try {
-		await db
-			.update(apiKeys)
-			.set({ revokedAt: new Date() })
-			.where(and(eq(apiKeys.id, id), isNull(apiKeys.memberId)));
-		return { success: "Key revoked." };
-	} catch (e) {
-		return { error: e instanceof Error ? e.message : "Failed to revoke key." };
-	}
-}, "revokeAdminApiKey");
 
 // ── Outreach pipeline ───────────────────────────────────────────
 
@@ -1391,118 +1334,6 @@ export const getCampaignsQuery = query(async () => {
 		prospects: linked.filter((p) => p.campaignId === c.id),
 	}));
 }, "admin-campaigns");
-
-export type CampaignTemplatesResult = { success: string } | { error: string };
-
-/** Admin campaigns editor write path: structural checks only (positive
- *  step, subject+body on non-blank touches, blank block = removed touch).
- *  Voice lint here is advisory client-side — saves always persist and the
- *  live LintedTextarea panel shows violations while editing. The MCP
- *  set_campaign_templates tool keeps its hard lint gate; agents write
- *  through a different path. */
-export const setCampaignTemplatesAction = formAction(async (formData: FormData): Promise<CampaignTemplatesResult> => {
-	"use server";
-	await requireAdmin();
-	const campaignId = String(formData.get("campaign_id") || "");
-	if (!campaignId) return { error: "Campaign id is required." };
-	const count = Number(formData.get("touch_count") || 0);
-	const touches: CampaignTouch[] = [];
-	for (let i = 0; i < count; i++) {
-		const step = Number(formData.get(`touch_${i}_step`) || 0);
-		const subject = String(formData.get(`touch_${i}_subject`) || "").trim();
-		const body = String(formData.get(`touch_${i}_body`) || "");
-		if (!subject && !body.trim()) continue; // blank block = removed touch
-		if (!Number.isInteger(step) || step < 1) return { error: `Touch ${i + 1}: step must be a positive whole number.` };
-		if (!subject || !body.trim()) return { error: `Touch ${step}: subject and body are required.` };
-		touches.push({ step, subject, body });
-	}
-	await db.update(campaigns).set({ templates: touches }).where(eq(campaigns.id, campaignId));
-	await revalidate(getCampaignsQuery.key);
-	return { success: `Templates saved — ${touches.length} touch${touches.length === 1 ? "" : "es"}.` };
-}, "setCampaignTemplates");
-
-export const createCampaignAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	const name = String(formData.get("name") || "").trim();
-	if (!name) return { error: "Campaign name is required." };
-	const description = String(formData.get("description") || "").trim() || null;
-	await db.insert(campaigns).values({ name, description });
-	await revalidate(getCampaignsQuery.key);
-	return { success: `Campaign "${name}" created.` };
-}, "createCampaign");
-
-export const updateCampaignAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	const id = String(formData.get("id") || "");
-	if (!id) return { error: "Campaign id is required." };
-	const name = String(formData.get("name") || "").trim();
-	if (!name) return { error: "Campaign name is required." };
-	const description = String(formData.get("description") || "").trim() || null;
-	await db.update(campaigns).set({ name, description }).where(eq(campaigns.id, id));
-	await revalidate(getCampaignsQuery.key);
-	return { success: "Saved." };
-}, "updateCampaign");
-
-export const deleteCampaignAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	const id = String(formData.get("id"));
-	await db.delete(campaigns).where(eq(campaigns.id, id));
-	await revalidate(getCampaignsQuery.key);
-	await revalidate(getOutreachQuery.key);
-	return { success: "Campaign deleted. Prospects keep their board stages." };
-}, "deleteCampaign");
-
-export const addCampaignCompanyAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	const campaignId = String(formData.get("campaign_id"));
-	const companyName = String(formData.get("company_name") || "").trim();
-	if (!companyName) return { error: "Company name is required." };
-	const rawSend = String(formData.get("next_send_at") || "");
-	try {
-		await db.insert(campaignCompanies).values({
-			campaignId,
-			companyName,
-			contactEmail: String(formData.get("contact_email") || "").trim() || null,
-			nextSendAt: rawSend ? new Date(rawSend) : null,
-			nextEmailNote: String(formData.get("next_email_note") || "").trim() || null,
-		});
-	} catch {
-		return { error: `${companyName} is already in this campaign.` };
-	}
-	await revalidate(getCampaignsQuery.key);
-	return { success: `${companyName} added.` };
-}, "addCampaignCompany");
-
-export const updateCampaignCompanyAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	const id = String(formData.get("id"));
-	const step = Number(formData.get("sequence_step") || 1);
-	const rawSend = String(formData.get("next_send_at") || "");
-	await db
-		.update(campaignCompanies)
-		.set({
-			sequenceStep: Number.isFinite(step) && step > 0 ? Math.floor(step) : 1,
-			nextSendAt: rawSend ? new Date(rawSend) : null,
-			nextEmailNote: String(formData.get("next_email_note") || "").trim() || null,
-			contactEmail: String(formData.get("contact_email") || "").trim() || null,
-		})
-		.where(eq(campaignCompanies.id, id));
-	await revalidate(getCampaignsQuery.key);
-	return { success: "Saved." };
-}, "updateCampaignCompany");
-
-export const deleteCampaignCompanyAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	await db.delete(campaignCompanies).where(eq(campaignCompanies.id, String(formData.get("id"))));
-	await revalidate(getCampaignsQuery.key);
-	return { success: "Removed." };
-}, "deleteCampaignCompany");
 
 export const setProspectCampaignAction = formAction(async (formData: FormData) => {
 	"use server";
@@ -1981,36 +1812,6 @@ export const importQuoteToProjectAction = formAction(async (formData: FormData) 
 	return { success: imported ? `Attached — imported ${imported} deliverable(s).` : "Attached." };
 }, "importQuoteToProject");
 
-export const upsertQuoteItemAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	const quoteId = String(formData.get("quote_id"));
-	const values = {
-		quoteId,
-		group: (String(formData.get("group") || "required") === "optional" ? "optional" : "required") as "required" | "optional",
-		name: String(formData.get("name") || "").trim(),
-		detail: String(formData.get("detail") || "") || null,
-		hours: Number(formData.get("hours")) || 0,
-		unitRate: Number(formData.get("unit_rate")) || 0,
-		sortOrder: Number(formData.get("sort_order")) || 0,
-	};
-	if (!values.name) return { error: "Line item name is required." };
-	const itemId = String(formData.get("item_id") || "");
-	if (itemId) await db.update(quoteItems).set(values).where(eq(quoteItems.id, itemId));
-	else await db.insert(quoteItems).values(values);
-	await revalidate([getQuoteQuery.keyFor(quoteId), getQuotesQuery.key]);
-	return { success: "Line item saved." };
-}, "upsertQuoteItem");
-
-export const deleteQuoteItemAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	const quoteId = String(formData.get("quote_id"));
-	await db.delete(quoteItems).where(eq(quoteItems.id, String(formData.get("item_id"))));
-	await revalidate([getQuoteQuery.keyFor(quoteId), getQuotesQuery.key]);
-	return { success: "Line item removed." };
-}, "deleteQuoteItem");
-
 const QUOTE_STATUSES: QuoteStatus[] = ["draft", "sent", "accepted", "rejected"];
 
 // Human-only transitions (agents are drafts-only via MCP). Every transition
@@ -2288,16 +2089,6 @@ export const addPersonEmailAction = formAction(async (formData: FormData) => {
 	}
 }, "add-person-email");
 
-export const removePersonEmailAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	const id = String(formData.get("id"));
-	const memberId = String(formData.get("member_id"));
-	await db.delete(clientMemberEmails).where(eq(clientMemberEmails.id, id));
-	await revalidate([getPersonQuery.keyFor(memberId), getPeopleQuery.key]);
-	return { success: "Address removed." };
-}, "remove-person-email");
-
 export const linkPersonCompanyAction = formAction(async (formData: FormData) => {
 	"use server";
 	await requireAdmin();
@@ -2530,22 +2321,6 @@ export const getSecurityFindingsQuery = query(async () => {
 	return { findings: rows, reports, fixRequests: jobs, statuses: SECURITY_FINDING_STATUSES };
 }, "security-findings");
 
-/** Human decision on a finding — accepted / false_positive are sticky across
- *  future scans; resetting to open puts it back in the live queue. */
-export const updateSecurityFindingStatusAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	const id = String(formData.get("finding_id") || "");
-	const status = String(formData.get("status") || "");
-	if (!id || !(SECURITY_FINDING_STATUSES as readonly string[]).includes(status)) return { error: "Bad status" };
-	await db
-		.update(securityFindings)
-		.set({ status: status as (typeof SECURITY_FINDING_STATUSES)[number], resolvedAt: status === "fixed" ? new Date() : null })
-		.where(eq(securityFindings.id, id));
-	await revalidate([getSecurityFindingsQuery.key]);
-	return { success: "Status saved." };
-}, "update-security-finding-status");
-
 /** One-click fix PR from an admin page. Spawns the sandbox; the PR URL
  *  lands back on the finding/review row when the runner calls home. */
 export const createFixRequestAction = formAction(async (formData: FormData) => {
@@ -2594,26 +2369,6 @@ export const getReviewerFindingsQuery = query(async () => {
 		.limit(200);
 	return { rows, statuses: REVIEWER_FINDING_STATUSES };
 }, "reviewer-findings");
-
-/** Human decision on an audit finding. resolve closes it as fixed;
- *  reject is terminal — the lifecycle never re-opens a rejected finding
- *  and its result page loses the fix button. */
-export const updateReviewerFindingStatusAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	const id = String(formData.get("finding_id") || "");
-	const status = String(formData.get("status") || "");
-	if (!id || !(REVIEWER_FINDING_STATUSES as readonly string[]).includes(status)) return { error: "Bad status" };
-	if (status === "rejected") {
-		await db.update(reviewerFindings).set({ status: "rejected" }).where(eq(reviewerFindings.id, id));
-	} else {
-		// resolve — forward-only guard lives in the audit lane; admins may
-		// resolve from any non-terminal state.
-		await db.update(reviewerFindings).set({ status: "resolved" }).where(eq(reviewerFindings.id, id));
-	}
-	await revalidate([getReviewerFindingsQuery.key]);
-	return { success: "Status saved." };
-}, "update-reviewer-finding-status");
 
 // ── Tech assets: the per-company tech footprint behind the weekly scan ──
 

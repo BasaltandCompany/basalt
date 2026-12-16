@@ -15,7 +15,7 @@ export default defineConfig({
 		baseURL: base,
 	},
 	webServer: {
-		command: `bun run dev -- --port ${port} --strictPort`,
+		command: `bun run dev -- --port ${port} --strictPort --host 127.0.0.1`,
 		url: base,
 		reuseExistingServer: true,
 		timeout: 60_000,

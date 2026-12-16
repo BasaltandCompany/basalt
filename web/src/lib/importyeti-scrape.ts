@@ -64,11 +64,6 @@ export function cookieDead(cookie = process.env.IMPORTYETI_COOKIE): boolean {
 	return exp == null || exp * 1000 <= Date.now();
 }
 
-/** True once the token has been wall-rejected enough times to call it structural. */
-let consecutiveWallAttempts = 0;
-export function wallTripped(): boolean {
-	return consecutiveWallAttempts >= 6;
-}
 
 export class ScrapeFailed extends Error {
 	constructor(message: string) {
@@ -521,7 +516,6 @@ async function fetchPage(path: string): Promise<{ status: number; html: string }
 				const html = await res.text();
 				// The 25/IP wall is a 200 whose payload is a login demand.
 				if (html.includes("people scraping")) {
-					if (TOKEN) consecutiveWallAttempts++;
 					lastErr = TOKEN ? "wall (25/IP despite token - cookie rejected)" : "wall (25/IP anonymous)";
 					continue;
 				}
@@ -559,7 +553,6 @@ export async function scrapeCompanyPage(slug: string): Promise<{ data: ScrapedCo
 		let data: Omit<ScrapedCompany, "slug" | "scrapedAt">;
 		try {
 			data = parseCompanyPage(html);
-			consecutiveWallAttempts = 0;
 		} catch {
 			// Challenges were screened in fetchPage; a page that loads but does
 			// not parse is a parser problem (ImportYeti redesign?) — fail this one.

@@ -60,20 +60,6 @@ export async function linkComponents(
 		});
 }
 
-export async function unlinkComponents(from: EntityRef, to: EntityRef, linkType = "mentions"): Promise<void> {
-	await db
-		.delete(entityLinks)
-		.where(
-			and(
-				eq(entityLinks.fromKind, from.kind),
-				eq(entityLinks.fromId, from.id),
-				eq(entityLinks.toKind, to.kind),
-				eq(entityLinks.toId, to.id),
-				eq(entityLinks.linkType, linkType),
-			),
-		);
-}
-
 /** Links for one component with resolved cards (entity_links + declared FKs). */
 export async function listLinks(ref: EntityRef): Promise<ComponentLinks> {
 	return linksFor(ref);

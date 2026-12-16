@@ -43,10 +43,9 @@ jobs:
       - working-directory: web
         run: bun run lint
 
-  # Enforces the already-clean classes (unused files/deps, unlisted deps,
-  # binaries). Unused exports are excluded from CI — the 30-item baseline is
-  # mostly 'use server' actions callable over RPC, pruned manually via local
-  # `bun run knip`.
+  # Enforces the dead-code classes: unused files/deps, unlisted deps,
+  # binaries, AND unused exports (baseline pruned to zero — see ISS-234;
+  # a new unused export must be deleted or justified via knip.jsonc).
   knip:
     runs-on: ubuntu-latest
     steps:
@@ -56,7 +55,47 @@ jobs:
           bun-version: 1
       - run: bun install
       - working-directory: web
-        run: bun run knip -- --include files,dependencies,unlisted,binaries
+        run: bun run knip -- --include files,dependencies,unlisted,binaries,exports
+
+  # Browser-level proof of the highest-stakes flows: portal tenant isolation
+  # and the admin logtime/quote surfaces. Uses this checkout's own supabase
+  # stack on DEFAULT ports (committed config.toml) — Mailpit lands on 54324,
+  # which web/e2e/global-setup.ts expects. Specs seed their own fixtures via
+  # the GoTrue admin API + direct SQL; no .env.local exists in CI.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1
+      - run: bun install
+      - name: Start supabase stack (default ports)
+        run: supabase db reset && supabase start
+      - name: Export stack env
+        run: |
+          S=$(supabase status -o json)
+          {
+            echo "SUPABASE_URL=$(echo $S | jq -r .API_URL)"
+            echo "SUPABASE_ANON_KEY=$(echo $S | jq -r .ANON_KEY)"
+            echo "SUPABASE_SERVICE_KEY=$(echo $S | jq -r .SERVICE_ROLE_KEY)"
+            echo "DATABASE_URL=$(echo $S | jq -r .DB_URL)"
+            echo "PUBLIC_SITE_URL=http://127.0.0.1:3011"
+          } >> "$GITHUB_ENV"
+      - name: Install chromium
+        working-directory: web
+        run: bunx playwright install --with-deps chromium
+      - name: Run e2e (portal + admin-logtime)
+        working-directory: web
+        run: E2E_PORT=3011 bunx playwright test e2e/portal.spec.ts e2e/admin-logtime.spec.ts e2e/admin-logtime-quote-part.spec.ts
+      - name: Upload playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: web/playwright-report/
+          retention-days: 7
 
   # Marketing/admin pages must render on the prod server, not just in dev —
   # client-style relative fetch() and thrown redirect()s only fail during SSR
