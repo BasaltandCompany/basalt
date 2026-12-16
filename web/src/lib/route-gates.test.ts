@@ -94,12 +94,21 @@ test("classifier flags ungated RPC exports (fixture self-check)", () => {
 	expect(ungatedRpcs("~/lib/x.ts", ungated)).toEqual(["~/lib/x.ts :: b"]);
 });
 
-const PROTECTED_OP = /await db\.|db\.(select|insert|update|delete|transaction)/;
+// protected = direct DB access OR privileged service/helper calls (storage,
+// service-role clients, computeWaveform's storage read). A new privileged
+// helper must be added here or the manifest gate can't see it.
+const PROTECTED_OP = /await db\.|db\.(select|insert|update|delete|transaction)|supabaseService|supabaseAdmin|computeWaveform\(/;
 
 test("classifier flags late gates (fixture self-check)", () => {
 	// guard AFTER the first protected op must fail, guard before must pass
 	const late = `export const c = query(async () => {\n\t"use server";\n\tconst rows = await db.select().from(t);\n\tawait requireAdmin();\n});\n`;
 	expect(ungatedRpcs("~/lib/x.ts", late)).toEqual(["~/lib/x.ts :: c"]);
+	// privileged helpers (storage via supabaseService) count as protected too —
+	// an ungated storage read must flag (reviewer: getWaveformQuery case)
+	const storage = `export const d = query(async () => {\n\t"use server";\n\treturn computeWaveform(p);\n});\n`;
+	expect(ungatedRpcs("~/lib/x.ts", storage)).toEqual(["~/lib/x.ts :: d"]);
+	const gatedStorage = `export const e = query(async () => {\n\t"use server";\n\tawait requireAdmin();\n\treturn computeWaveform(p);\n});\n`;
+	expect(ungatedRpcs("~/lib/x.ts", gatedStorage)).toEqual([]);
 });
 
 test("manifest modules: every RPC export calls requireAdmin (or allowlisted floor)", () => {
