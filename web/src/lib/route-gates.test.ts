@@ -70,10 +70,15 @@ function ungatedRpcs(moduleSpec: string, src: string): string[] {
 	const allows = MANIFEST[moduleSpec] ?? {};
 	return rpcExports(src)
 		.filter((e) => {
-			if (/await requireAdmin\(\)/.test(e.body)) return false;
+			if (!PROTECTED_OP.test(e.body)) return false;
+			// the gate must land BEFORE the first protected op — a late guard
+			// doesn't stop the leak it was meant to stop
+			const guardZone = e.body.slice(0, e.body.search(PROTECTED_OP));
+			if (/await requireAdmin\(\)/.test(guardZone)) return false;
 			const allow = allows[e.name];
 			if (!allow) return true;
-			return !!(allow.floor && !allow.floor.test(e.body));
+			if (!allow.floor) return false; // public-by-design allowlist
+			return !allow.floor.test(guardZone);
 		})
 		.map((e) => `${moduleSpec} :: ${e.name}`);
 }
@@ -87,6 +92,14 @@ test("classifier flags ungated RPC exports (fixture self-check)", () => {
 	const ungated = `export const b = query(async () => {\n\t"use server";\n\treturn db.select().from(t);\n});\n`;
 	expect(ungatedRpcs("~/lib/x.ts", gated)).toEqual([]);
 	expect(ungatedRpcs("~/lib/x.ts", ungated)).toEqual(["~/lib/x.ts :: b"]);
+});
+
+const PROTECTED_OP = /await db\.|db\.(select|insert|update|delete|transaction)/;
+
+test("classifier flags late gates (fixture self-check)", () => {
+	// guard AFTER the first protected op must fail, guard before must pass
+	const late = `export const c = query(async () => {\n\t"use server";\n\tconst rows = await db.select().from(t);\n\tawait requireAdmin();\n});\n`;
+	expect(ungatedRpcs("~/lib/x.ts", late)).toEqual(["~/lib/x.ts :: c"]);
 });
 
 test("manifest modules: every RPC export calls requireAdmin (or allowlisted floor)", () => {
