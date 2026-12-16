@@ -42,7 +42,8 @@ const skillFiles = statSync(skillDir, { throwIfNoEntry: false }) ? walkMd(skillD
 
 /** live tool names: literals in the route + registry-generated named tools (get_/create_/update_<kind>) */
 const routeSrc = readFileSync(join(WEB, "src/routes/api/brain-mcp.ts"), "utf8");
-const liveTools = new Set([...routeSrc.matchAll(/name: "([a-z_]+)"/g)].map((m) => m[1]!));
+const catalogSrc = readFileSync(join(WEB, "src/lib/brain-mcp/tool-catalog.ts"), "utf8");
+const liveTools = new Set([...(routeSrc + catalogSrc).matchAll(/name: "([a-z_]+)"/g)].map((m) => m[1]!));
 const regSrc = readFileSync(join(WEB, "src/registry/registry.ts"), "utf8");
 for (const m of regSrc.matchAll(/kind: "([a-z_]+)"/g)) {
 	liveTools.add(`get_${m[1]}`);

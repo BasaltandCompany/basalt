@@ -8,7 +8,9 @@ import { join } from "node:path";
 import { issueNumber } from "./issue-key";
 
 const root = join(import.meta.dir, "..", "..");
-const route = readFileSync(join(root, "src/routes/api/brain-mcp.ts"), "utf8");
+// the route + the extracted catalog: case bodies live in the route, tool
+// definitions (descriptions/schemas) live in src/lib/brain-mcp/tool-catalog.ts
+const route = readFileSync(join(root, "src/routes/api/brain-mcp.ts"), "utf8") + "\n" + readFileSync(join(root, "src/lib/brain-mcp/tool-catalog.ts"), "utf8");
 const outbox = readFileSync(join(root, "src/lib/email-outbox.ts"), "utf8");
 const stages = readFileSync(join(root, "src/lib/funnel-stages.ts"), "utf8");
 const registry = readFileSync(join(root, "src/registry/registry.ts"), "utf8");
@@ -228,11 +230,11 @@ test("create_quote validates numbers, project ownership, and commits atomically 
 });
 
 test("agent-authored docs, posts, newsletters, and quote bodies start as draft (F12)", () => {
-	for (const name of ["create_doc", "create_post"]) {
-		expect(toolDef(route, name)).toContain("status: \"draft\"");
+	// the draft status is set by the DISPATCH (case bodies in the route), not the
+	// tool definition — slice case-to-case
+	for (const [a, b] of [["create_doc", "create_post"], ["create_post", "list_docs"]] as const) {
+		expect(route.slice(route.indexOf(`case "${a}"`), route.indexOf(`case "${b}"`))).toContain("status: \"draft\"");
 	}
-	const createNews = route.slice(route.indexOf('case "create_post"'), route.indexOf('case "list_docs"'));
-	expect(createNews).toContain('status: "draft"');
 });
 
 test("create_email_draft fails closed on attachment errors instead of scheduling (F13)", () => {
