@@ -35,6 +35,7 @@ bun run db:generate   # drizzle-kit generate → supabase/migrations/<timestamp>
 - Don't run migration SQL manually.
 - CI (`.github/workflows/migrations.yml`) replays every migration in filename order on a fresh database and fails if any `.sql` is missing from the journal. Run the same replay locally before pushing if you touched migrations.
 - If history is already broken (dup/misnumbered file): delete the bad `.sql` + its snapshot + journal entry, regenerate from schema.ts, and guard any table that may already exist on prod with `CREATE TABLE IF NOT EXISTS` — see `20260908213612_short_links_voice_lesson_reviews.sql`.
+- Merge conflicts in `supabase/migrations/meta/*` (snapshot idx/prevId collisions when main moves fast) follow `docs/drizzle-snapshot-conflicts.md` — fix the chain BEFORE regenerating your delta on top of it, and never accept a regen diff containing tables you didn't touch (that's a stale snapshot emitting drops).
 
 ## Formal models (TLA+) — mechanical, not optional
 
