@@ -6,20 +6,26 @@ import { requireAdmin } from "~/lib/admin-session";
 import { eq, desc, sql } from "drizzle-orm";
 import { factHash } from "~/lib/brain/core";
 import { seedNewsletterAppendix } from "~/lib/docs";
+import { resolveId, shortIdsFor } from "~/lib/short-id";
 
 
 export const getDocsQuery = query(async () => {
 	"use server";
 	await requireAdmin();
-	return db.select().from(docs).orderBy(desc(docs.updatedAt)).limit(100);
+	const rows = await db.select().from(docs).orderBy(desc(docs.updatedAt)).limit(100);
+	const sidMap = await shortIdsFor("doc", rows.map((r) => r.id));
+	return rows.map((r) => ({ ...r, shortId: sidMap.get(r.id) ?? r.id }));
 }, "admin-docs");
 
 export const getDocQuery = query(async (id: string) => {
 	"use server";
 	await requireAdmin();
-	const [row] = await db.select().from(docs).where(eq(docs.id, id));
+	const rid = await resolveId("doc", id);
+	if (!rid) throw redirect("/admin/docs");
+	const [row] = await db.select().from(docs).where(eq(docs.id, rid));
 	if (!row) throw redirect("/admin/docs");
-	return row;
+	const sidMap = await shortIdsFor("doc", [row.id]);
+	return { ...row, shortId: sidMap.get(row.id) ?? row.id };
 }, "admin-doc");
 
 export type DocStats =
@@ -39,13 +45,15 @@ export type DocStats =
 export const getDocStatsQuery = query(async (id: string): Promise<DocStats | null> => {
 	"use server";
 	await requireAdmin();
-	const [doc] = await db.select({ id: docs.id, kind: docs.kind, opens: docs.opens }).from(docs).where(eq(docs.id, id));
+	const rid = await resolveId("doc", id);
+	if (!rid) return null;
+	const [doc] = await db.select({ id: docs.id, kind: docs.kind, opens: docs.opens }).from(docs).where(eq(docs.id, rid));
 	if (!doc) return null;
 	if (doc.kind !== "newsletter") {
 		const links = await db
 			.select({ slug: shortLinks.slug, clicks: shortLinks.clicks })
 			.from(shortLinks)
-			.where(eq(shortLinks.docId, id))
+			.where(eq(shortLinks.docId, rid))
 			.orderBy(desc(shortLinks.clicks));
 		return { kind: "post", links };
 	}
@@ -54,8 +62,8 @@ export const getDocStatsQuery = query(async (id: string): Promise<DocStats | nul
 		db
 			.select({ n: num })
 			.from(newsletterEvents)
-			.where(sql`${newsletterEvents.docId} = ${id} and ${newsletterEvents.type} = 'click'`),
-		db.select({ n: num }).from(brainRequests).where(eq(brainRequests.sourceDocId, id)),
+			.where(sql`${newsletterEvents.docId} = ${rid} and ${newsletterEvents.type} = 'click'`),
+		db.select({ n: num }).from(brainRequests).where(eq(brainRequests.sourceDocId, rid)),
 		db
 			.select({
 				recipient: newsletterEvents.recipient,
@@ -63,7 +71,7 @@ export const getDocStatsQuery = query(async (id: string): Promise<DocStats | nul
 				clicks: sql<number>`count(*) filter (where ${newsletterEvents.type} = 'click')`.mapWith(Number),
 			})
 			.from(newsletterEvents)
-			.where(eq(newsletterEvents.docId, id))
+			.where(eq(newsletterEvents.docId, rid))
 			.groupBy(newsletterEvents.recipient)
 			// most recently active person first — the row you came to look for
 			.orderBy(desc(sql`max(${newsletterEvents.createdAt})`))

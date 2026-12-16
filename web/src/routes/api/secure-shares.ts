@@ -6,6 +6,7 @@ import { count, desc, eq, max } from "drizzle-orm";
 import { db } from "~/db";
 import { projects, secureShareItems, secureShares } from "~/db/schema";
 import { randomHex } from "~/lib/crypto";
+import { shortIdsFor } from "~/lib/short-id";
 import { newWrappedDek } from "~/lib/secure-share";
 import { isAdminSession } from "~/lib/admin-session";
 
@@ -36,7 +37,9 @@ export async function GET() {
 			.orderBy(desc(secureShares.createdAt)),
 		db.select({ id: projects.id, name: projects.name }).from(projects).orderBy(projects.name).limit(500),
 	]);
-	return json({ shares, projects: projectList });
+	const sidMap = await shortIdsFor("secure-share", shares.map((s) => s.id));
+	const sharesWithSids = shares.map((s) => ({ ...s, shortId: sidMap.get(s.id) ?? s.id }));
+	return json({ shares: sharesWithSids, projects: projectList });
 }
 
 export async function POST(event: APIEvent) {

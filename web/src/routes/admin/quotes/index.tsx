@@ -114,7 +114,7 @@ export default function AdminQuotes() {
 									{(q) => (
 										<TableRow>
 											<TableCell>
-												<a href={`/admin/quotes/${q.id}`}>{q.title}</a>
+													<a href={`/admin/quotes/${q.shortId}`}>{q.title}</a>
 											</TableCell>
 											<TableCell>{q.companyName}</TableCell>
 											<TableCell class="mono">
@@ -130,7 +130,7 @@ export default function AdminQuotes() {
 											<TableCell class="muted">{q.projectName ?? "—"}</TableCell>
 												<TableCell class="muted">{new Date(q.updatedAt).toLocaleDateString()}</TableCell>
 											<TableCell>
-													<Button as="a" variant="outline" size="sm" href={`/admin/quotes/${q.id}`}>
+														<Button as="a" variant="outline" size="sm" href={`/admin/quotes/${q.shortId}`}>
 														Open
 													</Button>
 											</TableCell>

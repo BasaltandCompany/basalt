@@ -5,6 +5,7 @@ import { db } from "~/db";
 import { emailOutbox } from "~/db/schema";
 import { sendOutboxDraft, saveDraftBody, scheduleOutboxDraft, unscheduleOutboxDraft } from "~/lib/email-outbox";
 import { listTextVersions, getTextVersionDiff, deleteTextVersions } from "~/lib/crdt-text-db";
+import { resolveId } from "~/lib/short-id";
 
 /**
  * /api/email/drafts/:id
@@ -22,13 +23,15 @@ function json(body: unknown, status = 200) {
 
 export const GET = async (event: APIEvent) => {
 	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
+	const rid = await resolveId("email-draft", event.params!.id);
+	if (!rid) return json({ error: "Not found" }, 404);
 	const url = new URL(event.request.url);
 	if (url.searchParams.has("versions")) {
-		return json({ versions: await listTextVersions("email_draft", event.params!.id) });
+		return json({ versions: await listTextVersions("email_draft", rid) });
 	}
 	const diffVer = Number(url.searchParams.get("diff"));
 	if (Number.isInteger(diffVer) && diffVer > 0) {
-		const diff = await getTextVersionDiff("email_draft", event.params!.id, diffVer);
+		const diff = await getTextVersionDiff("email_draft", rid, diffVer);
 		if (!diff) return json({ error: "Not found" }, 404);
 		return json(diff);
 	}
@@ -37,10 +40,12 @@ export const GET = async (event: APIEvent) => {
 
 export const PUT = async (event: APIEvent) => {
 	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
+	const rid = await resolveId("email-draft", event.params!.id);
+	if (!rid) return json({ error: "not found" }, 404);
 	const body = (await event.request.json().catch(() => ({}))) as Record<string, string | undefined>;
 	let version: number | null = null;
 	if (body.body !== undefined) {
-		version = await saveDraftBody(event.params!.id, body.body);
+		version = await saveDraftBody(rid, body.body);
 		if (version === null) return json({ error: "not found" }, 404);
 	}
 	if (body.signature !== undefined && !["", "full", "plain", "none"].includes(body.signature)) return json({ error: "invalid signature" }, 400);
@@ -62,7 +67,7 @@ export const PUT = async (event: APIEvent) => {
 	if (Object.keys(meta).length === 0) {
 		// body-only autosave: nothing else to set — still return the full row so
 		// the client's pool merge carries the final monotonic version
-		const [row] = await db.select().from(emailOutbox).where(eq(emailOutbox.id, event.params!.id));
+		const [row] = await db.select().from(emailOutbox).where(eq(emailOutbox.id, rid));
 		return json(row ?? { ok: true, version });
 	}
 	// meta-only writes bump version too — it's the row's monotonic sync token
@@ -70,7 +75,7 @@ export const PUT = async (event: APIEvent) => {
 	const [row] = await db
 		.update(emailOutbox)
 		.set({ ...meta, version: sql`${emailOutbox.version} + 1` })
-		.where(eq(emailOutbox.id, event.params!.id))
+		.where(eq(emailOutbox.id, rid))
 		.returning();
 	// row.version is the final monotonic row version (meta bump and/or tracked
 	// body version) — the autosave client baselines every saved field on it
@@ -79,26 +84,28 @@ export const PUT = async (event: APIEvent) => {
 
 export const POST = async (event: APIEvent) => {
 	if (!(await isAdminSession())) return json({ error: "Unauthorized" }, 401);
+	const rid = await resolveId("email-draft", event.params!.id);
+	if (!rid) return json({ error: "not found" }, 404);
 	const body = (await event.request.json().catch(() => ({}))) as {
 		op?: string;
 		body?: string;
 		overrideLint?: boolean;
 		sendAt?: string;
 	};
-	if (body.op === "send") return json(await sendOutboxDraft(event.params!.id, body.body, { overrideLint: body.overrideLint === true }));
+	if (body.op === "send") return json(await sendOutboxDraft(rid, body.body, { overrideLint: body.overrideLint === true }));
 	if (body.op === "schedule") {
 		if (!body.sendAt) return json({ error: "sendAt required" }, 400);
 		return json(
-			await scheduleOutboxDraft(event.params!.id, new Date(body.sendAt), {
+			await scheduleOutboxDraft(rid, new Date(body.sendAt), {
 				body: body.body,
 				overrideLint: body.overrideLint === true,
 			}),
 		);
 	}
-	if (body.op === "unschedule") return json({ ok: await unscheduleOutboxDraft(event.params!.id) });
+	if (body.op === "unschedule") return json({ ok: await unscheduleOutboxDraft(rid) });
 	if (body.op === "discard") {
-		await deleteTextVersions("email_draft", event.params!.id);
-		await db.delete(emailOutbox).where(eq(emailOutbox.id, event.params!.id));
+		await deleteTextVersions("email_draft", rid);
+		await db.delete(emailOutbox).where(eq(emailOutbox.id, rid));
 		return json({ ok: true });
 	}
 	return json({ error: "unknown op" }, 400);

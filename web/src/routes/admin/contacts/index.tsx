@@ -112,7 +112,7 @@ export default function People() {
 										{(m) => (
 											<TableRow>
 												<TableCell>
-													<a href={`/admin/contacts/${m.id}`}>{m.name}</a>
+																						<a href={`/admin/contacts/${m.shortId}`}>{m.name}</a>
 												</TableCell>
 												<TableCell class="muted">{m.email}</TableCell>
 												<TableCell class="muted">

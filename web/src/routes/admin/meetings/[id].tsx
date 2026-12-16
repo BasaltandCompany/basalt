@@ -76,11 +76,11 @@ export default function MeetingEditor() {
 		setBlocks(parsed.map((b) => ({ ...b, cut: false })));
 		setLoaded(true);
 	};
-	hydrate(draft());
+	hydrate(draft() ?? undefined);
 	// Solid 2: on() is gone — compute tracks the draft, effect applies it.
 	createEffect(
 		() => draft(),
-		(v) => hydrate(v),
+		(v) => hydrate(v ?? undefined),
 	);
 
 	function updateBlock(i: number, patch: Partial<EditableBlock>) {

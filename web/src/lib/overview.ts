@@ -3,6 +3,7 @@ import { redirect } from "@solidjs/web";
 import { eq, and, inArray, desc, sql, getTableColumns, count } from "drizzle-orm";
 import { Resend } from "resend";
 import { getAuthedClient } from "./session";
+import { shortIdsFor } from "~/lib/short-id";
 import { db } from "~/db";
 import {
 	deliverables,
@@ -172,6 +173,8 @@ export interface DeliverableWithProject extends Deliverable {
 	projectName: string;
 	companyName: string;
 	projectStatus: string;
+	/** short id of the linked project — only on attention rows (dashboard links) */
+	shortId?: string;
 }
 
 export interface OverviewData {
@@ -267,6 +270,8 @@ export const getOverviewQuery = query(async (): Promise<OverviewData> => {
 	const attention = activeDeliverables
 		.filter((d) => ["blocked", "review", "in_progress"].includes(d.status))
 		.slice(0, 8);
+	const attentionSidMap = await shortIdsFor("project", attention.map((d) => d.projectId));
+	const attentionRows = attention.map((d) => ({ ...d, shortId: attentionSidMap.get(d.projectId) ?? d.projectId }));
 
 	const outstandingTotal = invRows
 		.filter((i) => i.status === "sent")
@@ -278,7 +283,7 @@ export const getOverviewQuery = query(async (): Promise<OverviewData> => {
 			inProgress: statusCount("in_progress"),
 			blocked: statusCount("blocked"),
 			review: statusCount("review"),
-			attention,
+			attention: attentionRows,
 		},
 		invoices: { outstanding: invRows, outstandingTotal },
 		companies: { total: companyRows.length },

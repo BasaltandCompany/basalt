@@ -69,7 +69,7 @@ type MentionCard = {
 	updatedAt: string | null;
 	deleted: boolean;
 };
-type ComponentSearchHit = { kind: string; id: string; title: string; subtitle: string | null; status: string | null; statusLabel: string | null };
+type ComponentSearchHit = { kind: string; id: string; title: string; subtitle: string | null; status: string | null; statusLabel: string | null; shortId?: string | null };
 
 /** What the pager (DocEditor.runLayout) can ask the editor to do. */
 export type DocEditorApi = {
@@ -382,7 +382,8 @@ export default function LexicalDocEditor(props: {
 				// the caret may have moved since open — splice by remembered offsets
 				const before = text.slice(0, Math.min(p.at, text.length));
 				const after = text.slice(Math.max(p.caret, p.at));
-				const mention = new MentionNode(hit.kind, hit.id, hit.title, hit.statusLabel, false);
+				// short id when the search hit has one — @[kind:id] refs stay short; uuid fallback keeps old chips valid
+				const mention = new MentionNode(hit.kind, hit.shortId ?? hit.id, hit.title, hit.statusLabel, false);
 				const parts: LexicalNode[] = [];
 				if (before) parts.push($createTextNode(before));
 				parts.push(mention);

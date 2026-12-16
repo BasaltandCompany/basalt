@@ -252,7 +252,7 @@ export default function ProjectDetail() {
 								</div>
 							</div>
 							<Card style={{ "margin-bottom": "24px" }}>
-								<a href={`/admin/proof?project=${p().id}`}>Capture results and request client feedback</a>
+																<a href={`/admin/proof?project=${p().shortId}`}>Capture results and request client feedback</a>
 								<p class="muted">Record a baseline now, measure the result after adoption, and get permission before sharing a case study. Completing or billing this project does not close that loop.</p>
 							</Card>
 
@@ -471,7 +471,7 @@ export default function ProjectDetail() {
 													{(q) => (
 															<Card style={{ padding: "20px" }}>
 																<div style={{ display: "flex", "justify-content": "space-between", "align-items": "center", gap: "12px" }}>
-																	<a href={`/admin/quotes/${q.id}`} style={{ "font-size": "15px", "font-weight": "500" }}>{q.title}</a>
+																														<a href={`/admin/quotes/${q.shortId}`} style={{ "font-size": "15px", "font-weight": "500" }}>{q.title}</a>
 																	<div style={{ display: "flex", "align-items": "center", gap: "12px" }}>
 																		<span class={`badge ${quoteBadge[q.status]}`} style={{ "text-transform": "capitalize" }}>{q.status}</span>
 																		<span class="mono muted" style={{ "font-size": "13px" }}>{money(q.total)}</span>

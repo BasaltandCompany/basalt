@@ -1432,6 +1432,41 @@ export const shortLinks = pgTable("short_links", {
 	createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// Short ids: 12-char nanoid-style public identifiers mapping to internal
+// uuid PKs (lib/short-id.ts). URLs carry the short id; lookups accept both
+// short and raw uuid forever. kind namespaces per registry kind — the same
+// short string can only exist once globally (pk), a row maps once per kind
+// (unique kind+entity). Deleting a row leaves an orphan mapping — harmless,
+// resolution requires the row to exist.
+export const shortIds = pgTable(
+	"short_ids",
+	{
+		shortId: text("short_id").primaryKey(),
+		kind: text("kind").notNull(),
+		entityId: uuid("entity_id").notNull(),
+		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [uniqueIndex("short_ids_kind_entity_uq").on(t.kind, t.entityId)],
+);
+
+// Shareable prompt pages: text pasted into /admin/prompts and shared as
+// /p/<slug>. opens counts human page loads (bot-filtered at the page), copies
+// counts Copy-button hits — anonymous aggregates, server-owned (never
+// tx-writable), same semantics as short_links.clicks.
+export const prompts = pgTable("prompts", {
+	id: uuid("id").primaryKey().defaultRandom(),
+	title: text("title").notNull(),
+	body: text("body").notNull(),
+	slug: text("slug").notNull().unique(),
+	opens: integer("opens").notNull().default(0),
+	copies: integer("copies").notNull().default(0),
+	createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	updatedAt: timestamp("updated_at", { withTimezone: true })
+		.notNull()
+		.defaultNow()
+		.$onUpdate(() => new Date()),
+});
+
 // Social clicks stay aggregate on short_links.clicks (anonymous traffic —
 // no identity exists). Per-person newsletter events — opens from the seal
 // pixel and email clicks from the /l/ redirect (?r={{email}}, Resend's
@@ -2194,6 +2229,7 @@ export type FunnelItem = typeof funnelItems.$inferSelect;
 export type FunnelStageResult = typeof funnelStageResults.$inferSelect;
 export type Video = typeof videos.$inferSelect;
 export type Campaign = typeof campaigns.$inferSelect;
+export type Prompt = typeof prompts.$inferSelect;
 export type CampaignCompany = typeof campaignCompanies.$inferSelect;
 export type Doc = typeof docs.$inferSelect;
 export type QuoteStatus = Quote["status"];

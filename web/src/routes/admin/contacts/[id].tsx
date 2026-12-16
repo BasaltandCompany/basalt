@@ -161,7 +161,7 @@ export default function PersonProfile() {
 										<For each={p().companies}>
 											{(c) => (
 												<div style={{ display: "flex", "align-items": "center", gap: "8px", "margin-bottom": "4px", "font-size": "14px" }}>
-													<a href={`/admin/companies/${c.id}`}>{c.name}</a>
+													<a href={`/admin/companies/${c.shortId}`}>{c.name}</a>
 													<ConfirmButton
 														label="Unlink"
 														confirmText="Unlink this company?"
@@ -214,8 +214,8 @@ export default function PersonProfile() {
 												<span style={{ "font-size": "14px", "font-weight": "500" }}>{pr.company}</span>
 												<span class="badge badge-active">{stageLabel(pr.stage)}</span>
 									<Show when={pr.companyId}>
-										<a href={`/admin/companies/${pr.companyId}`} class="muted" style={{ "font-size": "12px" }}>
-											client org: {pr.companyName}
+													<a href={`/admin/companies/${pr.companyShortId}`} class="muted" style={{ "font-size": "12px" }}>
+														client org: {pr.companyName}
 										</a>
 									</Show>
 												<Show when={pr.brainUrl}>
@@ -267,7 +267,7 @@ export default function PersonProfile() {
 									{(proj) => (
 										<Card style={{ padding: "14px 20px", "margin-bottom": "8px" }}>
 											<div style={{ display: "flex", "align-items": "center", gap: "10px" }}>
-												<a href={`/admin/projects/${proj.id}`} style={{ "font-size": "14px", "font-weight": "500" }}>{proj.name}</a>
+																	<a href={`/admin/projects/${proj.shortId}`} style={{ "font-size": "14px", "font-weight": "500" }}>{proj.name}</a>
 												<span class="badge badge-active">{proj.status}</span>
 												<span class="muted" style={{ "font-size": "12px" }}>{proj.engagementType}</span>
 											</div>
@@ -282,7 +282,7 @@ export default function PersonProfile() {
 								<For each={p().quotes}>
 									{(q) => (
 										<Card style={{ padding: "12px 20px", "margin-bottom": "6px" }}>
-											<a href={`/admin/quotes/${q.id}`} style={{ "font-size": "14px" }}>{q.title}</a>
+																	<a href={`/admin/quotes/${q.shortId}`} style={{ "font-size": "14px" }}>{q.title}</a>
 											<span class="badge badge-active" style={{ "margin-left": "10px" }}>{q.status}</span>
 											<span class="muted" style={{ "font-size": "12px", "margin-left": "10px" }}>updated {fmtDate(q.updatedAt)}</span>
 										</Card>
