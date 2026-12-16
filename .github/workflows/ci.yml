@@ -76,7 +76,9 @@ jobs:
           bun-version: 1
       - run: bun install
       - name: Start supabase stack (default ports)
-        run: supabase start && supabase db reset
+        # warm runner VMs (same PR, back-to-back runs) can carry stale supabase
+        # containers that hold the default ports — clear them before start
+        run: docker ps -q --filter "name=supabase_" | xargs -r docker rm -f; supabase start && supabase db reset
       - name: Export stack env
         run: |
           S=$(supabase status -o json)
