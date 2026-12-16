@@ -3867,3 +3867,87 @@ ALTER TABLE public.project_proofs ENABLE ROW LEVEL SECURITY;
 
 \unrestrict 2gveXOS2wvjM2c6KKmO14h6C2rmL27WNePTHcFiDZLafwy6pQNTML7jZuH1EMcl
 
+
+-- ── Platform bits the schema-only dump cannot carry ──────────────────
+-- Cron schedules + storage.buckets rows are DATA, not schema: pg_dump
+-- --schema-only drops them. Recovered verbatim from the squashed history
+-- (chronological order; each block keeps its original replay guard).
+
+-- Squashed storage setup (from old 0002/0003): portal-docs bucket + size limit.
+-- Guarded so this replays on any environment; storage schema only exists on Supabase.
+insert into storage.buckets (id, name, public)
+values ('_portal-docs', '_portal-docs', false)
+on conflict (id) do nothing;
+update storage.buckets set file_size_limit = 157286400 -- 150 MiB
+ where id = '_portal-docs';
+
+
+do $outer$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron')
+     and exists (select 1 from pg_extension where extname = 'pg_net')
+  then
+    -- Brain cycle: daily 06:00 ET (10:00 UTC).
+    perform cron.schedule(
+      'brain-cycle',
+      '0 10 * * *',
+      $job$
+      select net.http_post(
+        url := 'https://madcactus.org/api/brain/cycle',
+        headers := jsonb_build_object(
+          'Content-Type', 'application/json',
+          'x-cron-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'brain-cron-secret')
+        ),
+        body := jsonb_build_object('trigger', 'supabase-cron')
+      );
+      $job$
+    );
+
+    -- Scheduler tick: every minute, but only POSTs when the DB says work is due.
+    -- The dashboard is stateless (auto_stop_machines = stop, min_machines_running
+    -- = 0) — this gate means it only spins up around actual publish/send times.
+    perform cron.schedule(
+      'scheduler-tick',
+      '* * * * *',
+      $cron$
+      do $gate$
+      begin
+        if
+          -- due docs (LinkedIn/newsletter) or scheduled emails
+          exists (select 1 from docs where status = 'scheduled' and scheduled_for <= now())
+          or exists (select 1 from email_outbox where status = 'draft' and send_at <= now())
+          -- crashed dispatches needing stale-reclaim
+          or exists (select 1 from docs where status = 'publishing' and updated_at <= now() - interval '5 minutes')
+          or exists (select 1 from email_outbox where status = 'sending' and updated_at <= now() - interval '5 minutes')
+        then
+          perform net.http_post(
+            url := 'https://madcactus.org/api/scheduler/tick',
+            headers := jsonb_build_object(
+              'Content-Type', 'application/json',
+              'x-cron-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'brain-cron-secret')
+            ),
+            body := jsonb_build_object('trigger', 'supabase-cron'),
+            timeout_milliseconds := 30000
+          );
+        end if;
+      end;
+      $gate$;
+      $cron$
+    );
+  end if;
+end
+$outer$;
+
+-- storage.buckets; appended here (baseline precedent) so replay provisions it.
+insert into storage.buckets (id, name, public)
+values ('secure-shares', 'secure-shares', false)
+on conflict (id) do nothing;
+update storage.buckets set file_size_limit = 10485760 -- 10 MiB, matches MAX_FILE_BYTES
+ where id = 'secure-shares';
+
+
+-- clients via signed URLs. Drizzle doesn't model storage.buckets; appended
+-- here (baseline precedent) so replay provisions it.
+insert into storage.buckets (id, name, public)
+values ('security-reports', 'security-reports', false)
+on conflict (id) do nothing;
