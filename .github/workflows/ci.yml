@@ -66,13 +66,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # pinned: other CLI majors reject this repo's config.toml keys
+      # (local_smtp, auth.oauth_server, db.health_timeout, …)
       - uses: supabase/setup-cli@v1
+        with:
+          version: v3.5.0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1
       - run: bun install
       - name: Start supabase stack (default ports)
-        run: supabase db reset && supabase start
+        run: supabase db reset
       - name: Export stack env
         run: |
           S=$(supabase status -o json)
