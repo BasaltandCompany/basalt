@@ -3,7 +3,7 @@ import { revalidate, useAction } from "@solidjs/router";
 import { createEffect, For, Show, Loading, createMemo, createSignal, latest } from "solid-js";
 import CreateDialog from "~/components/CreateDialog";
 import Layout from "~/components/Layout";
-import { createPersonAction, getCompaniesQuery, getPeopleQuery } from "~/lib/admin-queries";
+import { getCompaniesQuery, getPeopleQuery } from "~/lib/admin-queries";
 import { getUserQuery } from "~/lib/queries";
 import { ingestKind } from "~/lib/sync/sync-client";
 import { transact } from "~/lib/sync/transactions";
@@ -15,7 +15,6 @@ export default function People() {
 	const user = createMemo(() => getUserQuery(), { deferStream: true });
 	const people = createMemo(() => getPeopleQuery(), { deferStream: true });
 	const companies = createMemo(() => getCompaniesQuery(), { deferStream: true });
-	const createPerson = useAction(createPersonAction);
 
 	// Pool-first people list: core person fields (name/email/isActive) render
 	// from the pool once seeded; derived joins (extraEmails, companies,

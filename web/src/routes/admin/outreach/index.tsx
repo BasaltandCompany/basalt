@@ -13,9 +13,7 @@ import {
 	createPersonAction,
 	promoteProspectContactAction,
 	createOutreachAction,
-	setOutreachStageAction,
 	setOutreachIcpAction,
-	setOutreachNextActionAction,
 	setOutreachBrainAction,
 	setOutreachVideoAction,
 	getBrainDigestQuery,
@@ -430,11 +428,9 @@ function BoardCard(props: {
 		templates?: SeqTemplate[];
 	}) {
 	const p = () => props.prospect;
-	const setStage = useAction(setOutreachStageAction);
 	const setIcp = useAction(setOutreachIcpAction);
 	const setBrain = useAction(setOutreachBrainAction);
 	const setVideo = useAction(setOutreachVideoAction);
-	const setNextAction = useAction(setOutreachNextActionAction);
 	const setContact = useAction(setOutreachContactAction);
 	const promote = useAction(promoteProspectContactAction);
 	const setCampaign = useAction(setProspectCampaignAction);
@@ -624,19 +620,16 @@ function BoardCard(props: {
 		setError("");
 		const fd = new FormData(e.target as HTMLFormElement);
 		const stage = String(fd.get("stage"));
-		if (stage !== p().stage) {
-			const sfd = new FormData();
-			sfd.set("id", p().id);
-			sfd.set("stage", stage);
-			const r = (await setStage(sfd)) as { error?: string };
-			if (r.error) {
-				setError(r.error);
-				return;
-			}
-		}
-		const res = (await setNextAction(withInstantIso(fd))) as { error?: string };
-		if (res.error) {
-			setError(res.error);
+		// stage + next action are plain whitelisted prospect fields — one optimistic tx
+		const nextActionRaw = String(fd.get("next_action_at") || "");
+		const patch: Record<string, unknown> = {
+			nextActionAt: nextActionRaw ? new Date(nextActionRaw) : null,
+			nextActionNote: String(fd.get("next_action_note") || "").trim() || null,
+		};
+		if (stage !== p().stage) patch.stage = stage;
+		const r = await transact({ kind: "prospect", rowId: p().id, patch, label: "Save stage + next action" });
+		if (r === "failed") {
+			setError("Save failed — check your connection and try again.");
 			return;
 		}
 		const contactName = String(fd.get("contact_name") || "").trim();

@@ -8,7 +8,6 @@ import {
 	getCompaniesQuery,
 	getMembersQuery,
 	resendInviteAction,
-	toggleMemberActiveAction,
 	linkMemberAction,
 	getSignedInEmailsQuery,
 } from "~/lib/admin-queries";
@@ -48,7 +47,6 @@ export default function Companies() {
 	const invitePending = (email: string) =>
 		!(signedInEmails() ?? []).includes(email);
 	const resendInvite = useAction(resendInviteAction);
-	const toggleActive = useAction(toggleMemberActiveAction);
 	const linkMember = useAction(linkMemberAction);
 
 	const [error, setError] = createSignal("");
