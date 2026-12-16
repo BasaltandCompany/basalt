@@ -18,7 +18,7 @@ import { getVoiceLessons, hasRecentLessonReview, lintGateError, lintVoiceText, l
 import { docSurface, type VoiceScope } from "~/lib/voice-lint";
 import { searchWorkspace, recentActivity } from "~/lib/brain/workspace-search";
 import { randomKey, shortLinkBase, TARGET_RE } from "~/lib/short-links";
-import { listComponentTypes, getComponent, resolveCard, cardFromRow, searchAll, linksFor, loadRow } from "~/registry/registry";
+import { listComponentTypes, getComponent, resolveCard, cardFromRow, deletedCard, searchAll, linksFor, loadRow } from "~/registry/registry";
 import { linkComponents, listLinks, UnknownKindError } from "~/lib/entity-links";
 import { nameKey, noteRead, requireRead, sessionKey } from "~/lib/read-gate";
 import { issueNumber } from "~/lib/issue-key";
@@ -2252,8 +2252,10 @@ export async function POST(event: APIEvent) {
 								break;
 							}
 							// one row load feeds card + links + projected row (was three identical loads)
+							// id is pre-resolved (resolveKindId) + uuid-gated, so a null row here is a
+							// genuinely missing/deleted row — deletedCard directly, no second load
 							const rawRow = (await loadRow(def, id)) ?? null;
-								const card = rawRow ? await cardFromRow(def, rawRow) : await resolveCard({ kind, id });
+							const card = rawRow ? await cardFromRow(def, rawRow) : deletedCard({ kind, id });
 							const links = await linksFor({ kind, id }, rawRow);
 							const { row, truncated: rowTruncated } = projectRow(kind, rawRow);
 							// per-kind payload extras — the substance each named read carries

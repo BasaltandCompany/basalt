@@ -65,9 +65,13 @@ test("a named read is generated per registered kind and sensitive fields never r
 	// discipline everywhere) — malformed uuids and missing ISS keys
 	// return the structured error, never a raw lookup
 	const validateAt = nc.indexOf("UUID_RE.test(id)");
-	const cardAt = nc.indexOf("resolveCard({ kind, id })");
+	// null-row path: deletedCard directly — the id is pre-resolved + uuid-gated,
+	// so a null rawRow is a missing row and resolveCard's second load is dead
+	const cardAt = nc.indexOf("deletedCard({ kind, id })");
+	const loadAt = nc.indexOf("await loadRow(def, id)");
 	expect(validateAt).toBeGreaterThan(-1);
-	expect(cardAt).toBeGreaterThan(validateAt);
+	expect(loadAt).toBeGreaterThan(validateAt); // validation precedes the round-trip
+	expect(cardAt).toBeGreaterThan(loadAt); // null-row card comes after the single load
 	expect(nc).toContain('`no issue ${inputId}`');
 });
 

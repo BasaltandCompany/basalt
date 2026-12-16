@@ -951,7 +951,7 @@ async function loadRowsFor(refs: EntityRef[]): Promise<Map<string, Record<string
 	return rows;
 }
 
-function deletedCard(ref: EntityRef): ComponentCard {
+export function deletedCard(ref: EntityRef): ComponentCard {
 	return {
 		kind: ref.kind,
 		id: ref.id,
