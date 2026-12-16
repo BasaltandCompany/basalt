@@ -291,13 +291,11 @@ async function brainRide(name: string): Promise<{ slug: string; brief: string; f
 	if (!name.trim()) return null;
 	const { brainPages } = await import("~/db/schema");
 	const s = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-	// page + facts are independent — one round-trip, not two
-	const [pageRow, facts] = await Promise.all([
-		db.select().from(brainPages).where(eq(brainPages.slug, s)).limit(1),
-		entityFacts(s),
-	]);
-	const page = pageRow[0];
+	const [page] = await db.select().from(brainPages).where(eq(brainPages.slug, s)).limit(1);
 	if (!page) return null;
+	// facts only when the page exists — brainRide misses (no brain page for the
+	// name, the common case for non-client entities) must not pay a facts query
+	const facts = await entityFacts(s);
 	return { slug: s, brief: String(page.compiledTruth ?? "").slice(0, 1500), facts: facts.map((f) => f.fact).slice(0, 10) };
 }
 
