@@ -47,3 +47,12 @@ Evidence expectations (see `GATES.md` for the format): unit/structural = command
 - `docs/transactional-ui.md` — sync pool + `transact()` (the admin UI write path)
 - `GATES.md` — the evidence checklist pattern for feature work
 - `tlaplus/stateful-sources.txt` — every stateful subsystem and its checked model (`bun run tla:check` enforces the mapping)
+
+## 5. Known environment gotchas (each cost a past agent 20+ minutes)
+
+- **CI red on `db-drift` with `Invalid access token`** = expired `SUPABASE_ACCESS_TOKEN` repo secret, not your code. Every open PR fails identically; only Collin can refresh it (supabase.com/dashboard/account/tokens).
+- **Per-checkout config drift**: dev-setup rewrites `supabase/config.toml` (site_url, ports, redirect allow-list) per worktree — it always shows as modified; never commit it. Auth redirects (GoTrue invite/login) only work for URLs in THAT file's `additional_redirect_urls` — a redirect to a port the worktree dropped silently falls back to `site_url`.
+- **Local Postgres connection-slot exhaustion** (`remaining connection slots are reserved`) on the shared stack :54322 — parallel worktrees' vite + pi sessions idle out the 100-slot cap. Diagnose via `pg_stat_activity` grouped by `application_name`; kill stale holders.
+- **Agent-created docs can render blank** in the editor — the MCP write path fills the CRDT snapshot but not the `docs.markdown` column (known divergence, Nov 2026). Editing existing docs is fine.
+- **E2E admin login can silently fail in dev**: a click before vite hydration attaches becomes a native GET submit (credentials land in the URL, no cookie). Always drive logins through `e2e/helpers.ts loginAdmin` (waits for networkidle).
+- **db-guard/db migrations**: `web/scripts/db-guard.sh` uses Bun's built-in SQL; drizzle-kit bundles its own driver — the `postgres` devDep was deliberately removed, do not re-add it.
