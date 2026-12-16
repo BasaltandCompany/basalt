@@ -5,7 +5,7 @@
 
 # bun check needs Bun >= 1.5 — fail with a clear message, not 'unrecognized command'
 BV=$(bun --version 2>/dev/null | cut -d- -f1)
-BM=${BV%%.*}; Bm=$(echo "$BV" | cut -d. -f2)
+BM=${BV%%.*}; Bm=$(echo "$BV" | cut -d. -f2); Bm=${Bm:-0}
 if [ -z "$BV" ] || [ "$BM" -lt 1 ] || { [ "$BM" -eq 1 ] && [ "$Bm" -lt 5 ]; }; then
 	echo "pre-commit: Bun >= 1.5 required for 'bun check'${BV:+, found $BV}. Run 'bun upgrade'." >&2
 	exit 1
