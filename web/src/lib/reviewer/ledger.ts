@@ -5,7 +5,6 @@
 import { and, eq, gte, notLike, sql } from "drizzle-orm";
 import { db } from "~/db";
 import { entityLinks, pullRequests, reviewerInstallations, reviewerReviews } from "~/db/schema";
-import type { Lane } from "./caps";
 
 export type ReviewRow = typeof reviewerReviews.$inferInsert;
 
@@ -167,4 +166,3 @@ export async function hasFixStatus(repo: string, prNumber: number, status: strin
 	return !!row;
 }
 
-export type { Lane };
