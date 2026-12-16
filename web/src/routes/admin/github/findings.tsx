@@ -29,6 +29,8 @@ export default function AdminReviewerFindings() {
 				return;
 			}
 			setPipelineResult(`${r.ok ? "ready" : "broken"} — ${r.steps.map((s) => `${s.ok ? "✓" : "✗"} ${s.name}: ${s.detail}`).join(" · ")}`);
+		} catch (err) {
+			setPipelineResult(`Pipeline check failed: ${err instanceof Error ? err.message : String(err)}`);
 		} finally {
 			setPipelineBusy(false);
 		}

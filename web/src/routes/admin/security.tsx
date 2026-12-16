@@ -31,6 +31,8 @@ export default function AdminSecurity() {
 			}
 			const lines = r.steps.map((s) => `${s.ok ? "✓" : "✗"} ${s.name}: ${s.detail}`);
 			toast(lines.join(" · "), r.ok ? "success" : "error");
+		} catch (err) {
+			toast(`Pipeline check failed: ${err instanceof Error ? err.message : String(err)}`, "error");
 		} finally {
 			setPipelineBusy(false);
 		}

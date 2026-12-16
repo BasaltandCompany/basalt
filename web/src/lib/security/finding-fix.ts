@@ -231,7 +231,7 @@ export async function checkFixPipeline(deps: ReviewerDeps): Promise<{ ok: boolea
 	const steps: { name: string; ok: boolean; detail: string }[] = [
 		{ name: "GitHub app credentials", ok: !!env.githubAppId && !!env.githubPrivateKey, detail: env.githubAppId && env.githubPrivateKey ? "app id + key set" : "REVIEWER_GITHUB_APP_ID / REVIEWER_GITHUB_APP_PRIVATE_KEY missing" },
 		{ name: "Fly token", ok: !!env.flyApiToken, detail: env.flyApiToken ? "set" : "FLY_API_TOKEN missing on the dashboard deploy — fix requests disabled" },
-		{ name: "Sandbox callback", ok: !!env.webhookSecret && !env.publicUrl.includes("localhost"), detail: env.webhookSecret ? env.publicUrl : "REVIEWER_WEBHOOK_SECRET missing" },
+		{ name: "Sandbox callback", ok: !!env.webhookSecret && !env.publicUrl.includes("localhost"), detail: !env.webhookSecret ? "REVIEWER_WEBHOOK_SECRET missing" : env.publicUrl.includes("localhost") ? `${env.publicUrl} — localhost: the sandbox cannot call back; set PUBLIC_URL to the deployed origin` : env.publicUrl },
 	];
 	if (env.flyApiToken) {
 		try {
