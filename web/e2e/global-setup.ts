@@ -1,5 +1,5 @@
 import { writeFileSync, mkdirSync } from "node:fs";
-import postgres from "postgres";
+import { SQL } from "bun";
 import dotenv from "dotenv";
 
 dotenv.config();
@@ -30,7 +30,7 @@ async function healthCheck() {
 }
 
 async function seed() {
-	const sql = postgres(process.env.DATABASE_URL!, { max: 1 });
+	const sql = new SQL(process.env.DATABASE_URL!, { max: 1 });
 	try {
 		// Deterministic reruns: drop last run's fixtures, then reseed.
 		await sql.unsafe(`
@@ -68,7 +68,7 @@ async function seed() {
 		const rival = (await sql`select id from projects where name = 'E2E Project B'`)[0];
 		return rival.id as string;
 	} finally {
-		await sql.end();
+		await sql.close();
 	}
 }
 

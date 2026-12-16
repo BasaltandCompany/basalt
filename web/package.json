@@ -17,7 +17,7 @@
     "db:push": "bash scripts/db-guard.sh push",
     "db:stamp-test": "bash scripts/stamp-migrations.sh --selftest",
     "db:studio": "drizzle-kit studio",
-    "test:e2e": "playwright test",
+    "test:e2e": "bunx --bun playwright test",
     "knip": "knip"
   },
   "dependencies": {

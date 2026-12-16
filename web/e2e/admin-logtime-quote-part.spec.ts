@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import postgres from "postgres";
+import { SQL } from "bun";
 import dotenv from "dotenv";
 import { loginAdmin, ADMIN_EMAIL, PASSWORD } from "./helpers";
 dotenv.config();
@@ -14,7 +14,7 @@ async function login(page: Parameters<typeof loginAdmin>[0]) {
 	await loginAdmin(page);
 }
 
-const sql = postgres(process.env.DATABASE_URL!, { max: 1 });
+const sql = new SQL(process.env.DATABASE_URL!, { max: 1 });
 const STAMP = Date.now();
 // Admin role: app_metadata is service-role-writable only — the GoTrue admin
 // API cannot set it. Same stamp dev-setup.sh gives the manual admin (ISS-181).
@@ -67,7 +67,7 @@ test.afterAll(async () => {
 	// Cascade deletes: project → quote/doc/entries.
 	await sql`delete from projects where id = ${projectId}`;
 	await sql`delete from companies where id = ${companyId}`;
-	await sql.end();
+	await sql.close();
 });
 
 

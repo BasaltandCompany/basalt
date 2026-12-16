@@ -36,7 +36,7 @@ cd web && bun run typecheck && bun run test     # unit + structural gates (route
 bun run lint && bun run knip                    # lint + dead-code gates
 bun run tla:check                               # from repo root: TLA+ models + coverage
 bun run db:generate                             # schema change → generated migration (never hand-written SQL)
-E2E_PORT=3011 bunx playwright test              # browser-level: portal + admin-logtime specs
+bun run test:e2e                                # browser-level: portal + admin-logtime specs (runs under bun — Bun.SQL fixtures)
 bun scripts/verify-proof.ts                     # proof-flow integration proof (isolated DB)
 ```
 
