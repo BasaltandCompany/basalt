@@ -16,11 +16,6 @@ async function login(page: Parameters<typeof loginAdmin>[0]) {
 
 const sql = new SQL(process.env.DATABASE_URL!, { max: 1 });
 const STAMP = Date.now();
-// Admin role: app_metadata is service-role-writable only — the GoTrue admin
-// API cannot set it. Same stamp dev-setup.sh gives the manual admin (ISS-181).
-await sql`update auth.users
-	set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role":"admin"}'::jsonb
-	where email = 'e2e-admin@basalt.test'`;
 const PART_NAME = `Build the thing ${STAMP}`;
 const OPTIONAL_PART_NAME = `Polish pass ${STAMP}`;
 // Dev-mode vite compiles + hydrates this heavy admin page slowly, and the
@@ -43,6 +38,13 @@ test.beforeAll(async () => {
 	if (!res.ok && body.error_code !== "email_exists") {
 		throw new Error(`admin seed failed: ${res.status} ${JSON.stringify(body).slice(0, 200)}`);
 	}
+	// Admin role: app_metadata is service-role-writable only — the GoTrue admin
+	// API cannot set it. AFTER the seed above, same stamp dev-setup.sh gives
+	// the manual admin (ISS-181). At module load it ran before the user
+	// existed and updated zero rows (reviewer finding).
+	await sql`update auth.users
+		set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role":"admin"}'::jsonb
+		where email = ${ADMIN_EMAIL}`;
 	// Fresh company → project → quote with two parts, self-contained per run.
 	[companyId] = (await sql`
 		insert into companies (name) values (${"e2e parts co " + STAMP}) returning id`).map((r) => r.id);
