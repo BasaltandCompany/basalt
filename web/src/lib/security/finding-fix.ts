@@ -236,7 +236,9 @@ export async function checkFixPipeline(deps: ReviewerDeps): Promise<{ ok: boolea
 			ok: !!env.flySandboxApp,
 			detail: !env.flySandboxApp
 				? "FLY_SANDBOX_APP missing — set it to the sandbox app name"
-				: `${env.flySandboxApp}${process.env.FLY_SANDBOX_APP ? "" : " (default — set FLY_SANDBOX_APP if your sandbox app is named differently)"}`,
+				: env.flySandboxApp === "basalt-reviewer-sandbox"
+					? `${env.flySandboxApp} (default — set FLY_SANDBOX_APP if your sandbox app is named differently)`
+					: env.flySandboxApp,
 		},
 		{
 			name: "Sandbox callback",
@@ -250,7 +252,7 @@ export async function checkFixPipeline(deps: ReviewerDeps): Promise<{ ok: boolea
 						: env.publicUrl,
 		},
 	];
-	if (env.flyApiToken) {
+	if (env.flyApiToken && env.flySandboxApp) {
 		try {
 			const res = await fetch(`https://api.machines.dev/v1/apps/${env.flySandboxApp}/machines`, {
 				headers: { Authorization: `Bearer ${env.flyApiToken}` },
@@ -272,7 +274,9 @@ export async function checkFixPipeline(deps: ReviewerDeps): Promise<{ ok: boolea
 				steps.push({ name: "Installation token", ok: false, detail: "no approved reviewer installation to mint a token for" });
 			} else {
 				try {
-					await deps.gh.installToken(inst.installationId);
+				const mint = deps.gh.installToken(inst.installationId);
+				const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timed out after 10s")), 10_000));
+				await Promise.race([mint, timeout]);
 					steps.push({ name: "Installation token", ok: true, detail: `minted for installation ${inst.installationId}` });
 				} catch (e) {
 					steps.push({ name: "Installation token", ok: false, detail: `mint failed: ${String(e instanceof Error ? e.message : e).slice(0, 160)}` });
