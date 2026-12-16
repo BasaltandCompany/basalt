@@ -8,6 +8,7 @@ import { getClient } from "./client-session";
 import { publicProofCopy, publicationError, reviewInputError, type PublicationScope } from "./proof";
 import { externalOrigin } from "./social";
 import { portalLoginUrl } from "./portal-return";
+import { resolveId } from "~/lib/short-id";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function sameOrigin() {
@@ -29,10 +30,11 @@ export const getProofQuery = query(async (id: string) => {
 	"use server";
 	noStore();
 	await requireAdmin();
-	if (!UUID.test(id)) return null;
+	const rid = await resolveId("proof", id);
+	if (!rid) return null;
 	const [row] = await db.select({ ...getTableColumns(projectProofs), companyId: projects.companyId, projectName: projects.name, companyName: companies.name })
 		.from(projectProofs).innerJoin(projects, eq(projects.id, projectProofs.projectId))
-		.innerJoin(companies, eq(companies.id, projects.companyId)).where(eq(projectProofs.id, id));
+		.innerJoin(companies, eq(companies.id, projects.companyId)).where(eq(projectProofs.id, rid));
 	return row ?? null;
 }, "proof-detail");
 
@@ -42,31 +44,35 @@ export const proofWorkflowAction = formAction(async (fd: FormData) => {
 	if (!sameOrigin()) return { error: "Invalid request origin." };
 	const op = String(fd.get("op") ?? "");
 	const id = String(fd.get("id") ?? "");
-	if (!UUID.test(id)) return { error: "Invalid proof id." };
 	if (op === "create") {
 		const projectId = String(fd.get("projectId") ?? "");
-		if (!UUID.test(projectId)) return { error: "Choose a project." };
-		const [project] = await db.select().from(projects).where(eq(projects.id, projectId));
+		// id here is a NEW row id minted by the form, not a reference — uuid-only
+		if (!UUID.test(id)) return { error: "Invalid proof id." };
+		const projectRid = await resolveId("project", projectId);
+		if (!projectRid) return { error: "Choose a project." };
+		const [project] = projectRid ? await db.select().from(projects).where(eq(projects.id, projectRid)) : [];
 		if (!project) return { error: "Project not found." };
-		await db.insert(projectProofs).values({ id, projectId, followUpOn: new Date().toISOString().slice(0, 10) }).onConflictDoNothing();
-		const [row] = await db.select({ id: projectProofs.id }).from(projectProofs).where(eq(projectProofs.projectId, projectId));
+		await db.insert(projectProofs).values({ id, projectId: projectRid, followUpOn: new Date().toISOString().slice(0, 10) }).onConflictDoNothing();
+		const [row] = await db.select({ id: projectProofs.id }).from(projectProofs).where(eq(projectProofs.projectId, projectRid));
 		await revalidate(getProofQueueQuery.key);
 		return { id: row.id, success: "Proof record created." };
 	}
+	const rid = await resolveId("proof", id);
+	if (!rid) return { error: "Invalid proof id." };
 	const outcome = await db.transaction(async (tx) => {
-		const [proof] = await tx.select().from(projectProofs).where(eq(projectProofs.id, id)).for("update");
+		const [proof] = await tx.select().from(projectProofs).where(eq(projectProofs.id, rid)).for("update");
 		if (!proof) return { error: "Proof record not found." };
 		const [project] = await tx.select().from(projects).where(eq(projects.id, proof.projectId)).for("share");
 		if (!project) return { error: "Project not found." };
 		if (op === "request") {
-			await tx.update(projectProofs).set({ requestedAt: new Date(), followUpOn: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10) }).where(eq(projectProofs.id, id));
+			await tx.update(projectProofs).set({ requestedAt: new Date(), followUpOn: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10) }).where(eq(projectProofs.id, rid));
 		} else if (op === "publish") {
 			const error = publicationError(proof, project.companyId);
 			if (error) return { error };
 			if (fd.get("verified") !== "yes") return { error: "Confirm you checked the public claims against the evidence." };
-			await tx.update(projectProofs).set({ publishedAt: new Date(), followUpOn: null }).where(eq(projectProofs.id, id));
+			await tx.update(projectProofs).set({ publishedAt: new Date(), followUpOn: null }).where(eq(projectProofs.id, rid));
 		} else if (op === "unpublish") {
-			await tx.update(projectProofs).set({ publishedAt: null }).where(eq(projectProofs.id, id));
+			await tx.update(projectProofs).set({ publishedAt: null }).where(eq(projectProofs.id, rid));
 		} else return { error: "Unknown proof operation." };
 		return { success: op === "request" ? "Client review opened. Copy the invitation below; no email was sent." : op === "publish" ? "Approved copy published." : "Public page withdrawn." };
 	});
@@ -77,7 +83,8 @@ export const proofWorkflowAction = formAction(async (fd: FormData) => {
 export const getClientProofQuery = query(async (id: string) => {
 	"use server";
 	noStore();
-	if (!UUID.test(id)) return null;
+	const rid = await resolveId("proof", id);
+	if (!rid) return null;
 	const member = await getClient();
 	if (!member) throw redirect(portalLoginUrl(`/portal/proof/${id}`));
 	const [row] = await db.select({
@@ -88,7 +95,7 @@ export const getClientProofQuery = query(async (id: string) => {
 	}).from(projectProofs).innerJoin(projects, eq(projects.id, projectProofs.projectId))
 		.innerJoin(companies, eq(companies.id, projects.companyId))
 		.innerJoin(clientCompanyMembers, and(eq(clientCompanyMembers.companyId, projects.companyId), eq(clientCompanyMembers.memberId, member.id)))
-		.where(eq(projectProofs.id, id));
+		.where(eq(projectProofs.id, rid));
 	if (!row || !row.requestedAt) return null;
 	const own = !row.respondedAt || row.reviewerId === member.id;
 	return { id: row.id, projectName: row.projectName, companyName: row.companyName, publicDraft: row.publicDraft, canRespond: own, feedback: own ? row.feedback : "", testimonial: own ? row.testimonial : "", publicationScope: own ? row.publicationScope : "private", respondedAt: own ? row.respondedAt : null, needsApproval: row.reviewedDraft !== row.publicDraft, reviewerName: member.name };
@@ -100,7 +107,8 @@ export const submitProofReviewAction = formAction(async (fd: FormData) => {
 	const member = await getClient();
 	if (!member) return { error: "Please sign in to the client portal again." };
 	const id = String(fd.get("id") ?? "");
-	if (!UUID.test(id)) return { error: "Review not found." };
+	const rid = await resolveId("proof", id);
+	if (!rid) return { error: "Review not found." };
 	const draft = String(fd.get("draft") ?? "");
 	const feedback = String(fd.get("feedback") ?? "").trim();
 	const testimonial = String(fd.get("testimonial") ?? "").trim();
@@ -108,7 +116,7 @@ export const submitProofReviewAction = formAction(async (fd: FormData) => {
 	const error = reviewInputError({ feedback, testimonial, scope, draft, authorized: fd.get("authorized") === "yes" });
 	if (error) return { error };
 	const outcome = await db.transaction(async (tx) => {
-		const [proof] = await tx.select().from(projectProofs).where(eq(projectProofs.id, id)).for("update");
+		const [proof] = await tx.select().from(projectProofs).where(eq(projectProofs.id, rid)).for("update");
 		if (!proof?.requestedAt) return { error: "Review not found." };
 		const [project] = await tx.select({ companyId: projects.companyId, companyName: companies.name })
 			.from(projects).innerJoin(companies, eq(companies.id, projects.companyId))
@@ -123,7 +131,7 @@ export const submitProofReviewAction = formAction(async (fd: FormData) => {
 			approvedDraft: scope === "private" ? null : draft, approvedAt: scope === "private" ? null : new Date(),
 			approvedCompanyId: scope === "private" ? null : project.companyId,
 			approvedCompanyName: scope === "named" ? project.companyName : "", publishedAt: null,
-		}).where(eq(projectProofs.id, id));
+		}).where(eq(projectProofs.id, rid));
 		return { success: scope === "private" ? "Feedback saved privately. Nothing is approved for publication." : "Thank you. Permission saved for this exact copy. Basalt still reviews it before publication." };
 	});
 	await revalidate([getClientProofQuery.key, getProofQueueQuery.key, getProofQuery.key, getPublicProofQuery.key]);
@@ -146,9 +154,10 @@ export const getPublishedProofsQuery = query(async () => {
 export const getPublicProofQuery = query(async (id: string) => {
 	"use server";
 	noStore();
-	if (!UUID.test(id)) return null;
+	const rid = await resolveId("proof", id);
+	if (!rid) return null;
 	const [row] = await db.select({ proof: projectProofs, companyId: projects.companyId }).from(projectProofs)
-		.innerJoin(projects, eq(projects.id, projectProofs.projectId)).where(eq(projectProofs.id, id));
+		.innerJoin(projects, eq(projects.id, projectProofs.projectId)).where(eq(projectProofs.id, rid));
 	if (!row) return null;
 	const copy = publicProofCopy(row.proof, row.companyId);
 	return copy ? { ...copy, companyName: row.proof.publicationScope === "named" ? row.proof.approvedCompanyName : "" } : null;

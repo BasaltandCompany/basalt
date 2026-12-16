@@ -30,6 +30,9 @@ export type ComponentSearchHit = EntityRef & {
 	subtitle: string | null;
 	status: string | null;
 	statusLabel: string | null;
+	/** 12-char public id when the row has one (null for slug-keyed kinds) —
+	 *  mention chips insert this so @[kind:id] refs stay short. */
+	shortId: string | null;
 };
 
 export type ComponentTypeSummary = {

@@ -179,7 +179,7 @@ const MENTION: TextMatchTransformer = {
 	type: "text-match",
 	dependencies: [MentionNode],
 	export: (node) => ($isMentionNode(node) ? `@[${node.__kind}:${node.__id}]` : null),
-	importRegExp: /@\[([a-z0-9-]+):([a-z0-9-]+)\]/,
+	importRegExp: /@\[([a-z0-9-]+):([a-z0-9-]+)\]/i,
 	regExp: MENTION_SYNTAX_RE,
 	replace: (textNode, match) => {
 		// match[0] is the full @[kind:id]; label stays unknown until a card

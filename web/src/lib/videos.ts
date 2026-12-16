@@ -7,6 +7,7 @@ import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { db } from "~/db";
 import { outreachProspects, videos, type Video } from "~/db/schema";
 import { UUID_RE } from "~/lib/uuid";
+import { resolveId } from "~/lib/short-id";
 
 export type WatchVideo = {
 	/** the videos row id — what the beacon must send, whatever the URL id was */
@@ -21,7 +22,8 @@ export type WatchVideo = {
 /** Resolve a /v/:id path param: video uuid first, then legacy prospect uuid
  *  → that prospect's most recent video. Null when neither matches. */
 export async function getVideoForWatch(id: string): Promise<WatchVideo | null> {
-	if (!UUID_RE.test(id)) return null;
+	const rid = await resolveId("video", id);
+	if (!rid && !UUID_RE.test(id)) return null;
 	const [byVideo] = await db
 		.select({
 			id: videos.id,
@@ -32,7 +34,7 @@ export async function getVideoForWatch(id: string): Promise<WatchVideo | null> {
 		})
 		.from(videos)
 		.leftJoin(outreachProspects, eq(videos.prospectId, outreachProspects.id))
-		.where(eq(videos.id, id))
+		.where(eq(videos.id, rid ?? id))
 		.limit(1);
 	if (byVideo) return { ...byVideo, company: byVideo.company ?? byVideo.title };
 

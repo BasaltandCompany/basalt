@@ -3,7 +3,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "~/db";
 import { docs } from "~/db/schema";
-import { UUID_RE } from "~/lib/uuid";
+import { resolveId } from "~/lib/short-id";
 
 export type DispatchIssue = {
 	id: string;
@@ -27,7 +27,8 @@ export async function listPublishedDispatch(): Promise<DispatchIssue[]> {
 export async function getPublishedDispatch(
 	id: string,
 ): Promise<(DispatchIssue & { markdown: string; webMarkdown: string | null; webAppendix: string }) | null> {
-	if (!UUID_RE.test(id)) return null;
+	const rid = await resolveId("doc", id);
+	if (!rid) return null;
 	const [row] = await db
 		.select({
 			id: docs.id,
@@ -39,7 +40,7 @@ export async function getPublishedDispatch(
 			webAppendix: docs.webAppendix,
 		})
 		.from(docs)
-		.where(and(eq(docs.id, id), eq(docs.kind, "newsletter"), eq(docs.status, "published")));
+		.where(and(eq(docs.id, rid), eq(docs.kind, "newsletter"), eq(docs.status, "published")));
 	if (!row) return null;
 	return { ...row, issueNumber: row.issueNumber ?? 0 };
 }

@@ -36,6 +36,7 @@ import { marked } from "marked";
 import { sql, asc } from "drizzle-orm";
 import { grossSavedForCompany, grossSavedForTool, cumulativeSavingsSeries } from "~/lib/value";
 import { portalLoginUrl, proofReviewReturnTo } from "~/lib/portal-return";
+import { resolveId } from "~/lib/short-id";
 
 // ── Client portal queries ──────────────────────────────────────────
 
@@ -284,6 +285,8 @@ export const getClientProjectQuery = query(async (projectId: string) => {
 	"use server";
 	const member = await getClient();
 	if (!member) throw redirect("/portal/login");
+	const rid = await resolveId("project", projectId);
+	if (!rid) throw redirect("/portal");
 
 	const memberCompanies = await db
 		.select({ companyId: clientCompanyMembers.companyId })
@@ -297,7 +300,7 @@ export const getClientProjectQuery = query(async (projectId: string) => {
 		.innerJoin(companies, eq(companies.id, projects.companyId))
 		.where(
 			and(
-				eq(projects.id, projectId),
+				eq(projects.id, rid),
 				inArray(projects.companyId, companyIds.length > 0 ? companyIds : ["00000000-0000-0000-0000-000000000000"]),
 			),
 		)
@@ -307,7 +310,7 @@ export const getClientProjectQuery = query(async (projectId: string) => {
 	const dels = await db
 		.select()
 		.from(deliverables)
-		.where(eq(deliverables.projectId, projectId))
+		.where(eq(deliverables.projectId, rid))
 		.orderBy(deliverables.sortOrder);
 
 	const delIds = dels.map((d) => d.id);
@@ -333,22 +336,22 @@ export const getClientProjectQuery = query(async (projectId: string) => {
 		db
 			.select({ id: quotes.id, title: quotes.title, status: quotes.status, updatedAt: quotes.updatedAt })
 			.from(quotes)
-			.where(and(eq(quotes.projectId, projectId), ne(quotes.status, "draft")))
+			.where(and(eq(quotes.projectId, rid), ne(quotes.status, "draft")))
 			.orderBy(desc(quotes.updatedAt)),
 		db
 			.select({ id: invoices.id, number: invoices.number, amount: invoices.amount, status: invoices.status, dueDate: invoices.dueDate })
 			.from(invoices)
-			.where(eq(invoices.projectId, projectId))
+			.where(eq(invoices.projectId, rid))
 			.orderBy(desc(invoices.createdAt)),
 		db
 			.select({ id: documents.id, title: documents.title, type: documents.type, url: documents.url })
 			.from(documents)
-			.where(and(eq(documents.projectId, projectId), eq(documents.visibility, "client")))
+			.where(and(eq(documents.projectId, rid), eq(documents.visibility, "client")))
 			.orderBy(desc(documents.createdAt)),
 		db
 			.select({ id: projectUpdates.id, title: projectUpdates.title, body: projectUpdates.body, createdAt: projectUpdates.createdAt })
 			.from(projectUpdates)
-			.where(eq(projectUpdates.projectId, projectId))
+			.where(eq(projectUpdates.projectId, rid))
 			.orderBy(desc(projectUpdates.createdAt)),
 	]);
 
@@ -364,7 +367,7 @@ export const getClientProjectQuery = query(async (projectId: string) => {
 		hoursByDeliverable.set(h.deliverableId, (hoursByDeliverable.get(h.deliverableId) ?? 0) + h.hours);
 	}
 
-	const [proof] = await db.select({ id: projectProofs.id, requestedAt: projectProofs.requestedAt }).from(projectProofs).where(eq(projectProofs.projectId, projectId));
+	const [proof] = await db.select({ id: projectProofs.id, requestedAt: projectProofs.requestedAt }).from(projectProofs).where(eq(projectProofs.projectId, rid));
 	return {
 		project,
 		proof: proof?.requestedAt ? { id: proof.id } : null,
@@ -757,6 +760,8 @@ export const getClientQuoteQuery = query(async (id: string) => {
 	"use server";
 	const member = await getClient();
 	if (!member) throw redirect("/portal/login");
+	const rid = await resolveId("quote", id);
+	if (!rid) return null;
 	const memberCompanies = await db
 		.select({ companyId: clientCompanyMembers.companyId })
 		.from(clientCompanyMembers)
@@ -766,14 +771,14 @@ export const getClientQuoteQuery = query(async (id: string) => {
 		.select({ quote: quotes, companyName: companies.name })
 		.from(quotes)
 		.innerJoin(companies, eq(companies.id, quotes.companyId))
-		.where(and(eq(quotes.id, id), inArray(quotes.companyId, companyIds.length > 0 ? companyIds : ["00000000-0000-0000-0000-000000000000"])))
+		.where(and(eq(quotes.id, rid), inArray(quotes.companyId, companyIds.length > 0 ? companyIds : ["00000000-0000-0000-0000-000000000000"])))
 		.limit(1);
 	if (!row || row.quote.status === "draft") return null; // drafts are admin-only until sent
 	const [items, bodyDoc, versions, signatures] = await Promise.all([
-		db.select().from(quoteItems).where(eq(quoteItems.quoteId, id)).orderBy(quoteItems.sortOrder),
+		db.select().from(quoteItems).where(eq(quoteItems.quoteId, rid)).orderBy(quoteItems.sortOrder),
 		db.select({ id: docs.id, markdown: docs.markdown }).from(docs).where(eq(docs.id, row.quote.bodyDocId)).limit(1),
-		db.select().from(quoteVersions).where(eq(quoteVersions.quoteId, id)).orderBy(desc(quoteVersions.version)),
-		db.select().from(quoteSignatures).where(eq(quoteSignatures.quoteId, id)).orderBy(desc(quoteSignatures.createdAt)),
+		db.select().from(quoteVersions).where(eq(quoteVersions.quoteId, rid)).orderBy(desc(quoteVersions.version)),
+		db.select().from(quoteSignatures).where(eq(quoteSignatures.quoteId, rid)).orderBy(desc(quoteSignatures.createdAt)),
 	]);
 	const composed = bodyDoc[0]
 		? composeQuoteMarkdown({
@@ -803,7 +808,9 @@ export const signQuoteAction = formAction(async (formData: FormData) => {
 	"use server";
 	const member = await getClient();
 	if (!member) throw redirect("/portal/login");
-	const quoteId = String(formData.get("quote_id") || "");
+	const rid = await resolveId("quote", String(formData.get("quote_id") || ""));
+	if (!rid) return { error: "Quote not found." };
+	const quoteId = rid;
 	const signerName = String(formData.get("signer_name") || "").trim();
 	if (signerName.length < 3) return { error: "Enter your full legal name to sign." };
 	const memberCompanies = await db

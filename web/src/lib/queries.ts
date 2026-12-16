@@ -17,6 +17,7 @@ import {
 	quoteItems,
 } from "~/db/schema";
 import type { Project, EngagementType, ProjectStatus } from "~/db/schema";
+import { resolveId } from "~/lib/short-id";
 
 // ── Auth ──────────────────────────────────────────────────────────
 
@@ -113,6 +114,8 @@ export const getProjectsQuery = query(async () => {
 export const getProjectQuery = query(async (id: string) => {
 	"use server";
 	await requireAdmin();
+	const rid = await resolveId("project", id);
+	if (!rid) throw redirect("/admin/projects");
 	const [row] = await db
 		.select({
 			...getTableColumns(projects),
@@ -120,7 +123,7 @@ export const getProjectQuery = query(async (id: string) => {
 		})
 		.from(projects)
 		.innerJoin(companies, eq(companies.id, projects.companyId))
-		.where(eq(projects.id, id))
+		.where(eq(projects.id, rid))
 		.limit(1);
 	if (!row) throw redirect("/admin/projects");
 	return row;
@@ -163,6 +166,8 @@ export const updateProjectAction = formAction(async (formData: FormData) => {
 	await requireAdmin();
 	const id = String(formData.get("id") || "");
 	if (!id) return { error: "Project id is required." };
+	const rid = await resolveId("project", id);
+	if (!rid) return { error: "Project id is required." };
 	// Partial update: only FormData-present fields change, so the header
 	// status select (id+status) and the full edit dialog share this action.
 	const values: Partial<typeof projects.$inferInsert> = {};
@@ -190,7 +195,7 @@ export const updateProjectAction = formAction(async (formData: FormData) => {
 	if (values.startDate && values.endDate && values.endDate < values.startDate) {
 		return { error: "End date must be after start date." };
 	}
-	await db.update(projects).set(values).where(eq(projects.id, id));
+	await db.update(projects).set(values).where(eq(projects.id, rid));
 	await revalidate([getProjectQuery.key, getProjectsQuery.key]);
 	return { success: "Saved." };
 }, "updateProject");
@@ -288,10 +293,12 @@ export const getDashboardQuery = query(async () => {
 export const getProjectEntriesQuery = query(async (projectId: string) => {
 	"use server";
 	await requireAdmin();
+	const rid = await resolveId("project", projectId);
+	if (!rid) return [];
 	return db
 		.select()
 		.from(timeEntries)
-		.where(eq(timeEntries.projectId, projectId))
+		.where(eq(timeEntries.projectId, rid))
 		.orderBy(desc(timeEntries.entryDate));
 }, "project-entries");
 

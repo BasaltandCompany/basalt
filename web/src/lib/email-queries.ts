@@ -13,6 +13,7 @@ import {
 	threadWithMessages,
 } from "~/lib/gmail";
 import { sendOutboxDraft } from "~/lib/email-outbox";
+import { resolveId } from "~/lib/short-id";
 
 
 
@@ -91,7 +92,9 @@ export const getThreadQuery = query(async (id: string) => {
 	"use server";
 	await requireAdmin();
 	const account = await requireAccount();
-	return threadWithMessages(account, id);
+	const rid = await resolveId("email-thread", id);
+	if (!rid) return null;
+	return threadWithMessages(account, rid);
 }, "email-thread");
 
 export const getOutboxQuery = query(async () => {
@@ -115,7 +118,7 @@ export const archiveEmailAction = formAction(async (formData: FormData) => {
 	"use server";
 	await requireAdmin();
 	const account = await requireAccount();
-	await setThreadArchived(account, String(formData.get("threadId")), formData.get("archived") !== "true");
+	await setThreadArchived(account, (await resolveId("email-thread", String(formData.get("threadId")))) ?? "", formData.get("archived") !== "true");
 	return { ok: true };
 }, "archiveEmail");
 
@@ -123,12 +126,12 @@ export const unreadEmailAction = formAction(async (formData: FormData) => {
 	"use server";
 	await requireAdmin();
 	const account = await requireAccount();
-	await setThreadUnread(account, String(formData.get("threadId")), formData.get("unread") === "true");
+	await setThreadUnread(account, (await resolveId("email-thread", String(formData.get("threadId")))) ?? "", formData.get("unread") === "true");
 	return { ok: true };
 }, "unreadEmail");
 
 export const sendDraftAction = formAction(async (formData: FormData) => {
 	"use server";
 	await requireAdmin();
-	return sendOutboxDraft(String(formData.get("outboxId")), String(formData.get("body") ?? "") || undefined);
+	return sendOutboxDraft((await resolveId("email-draft", String(formData.get("outboxId")))) ?? "", String(formData.get("body") ?? "") || undefined);
 }, "sendDraft");
