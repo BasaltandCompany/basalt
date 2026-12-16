@@ -43,11 +43,11 @@ jobs:
           # and ALTER PUBLICATION lines are filtered below.
           docker exec db psql -U postgres -q -c \
             "create schema extensions; create schema storage;
-             create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint)"
+             create table storage.buckets (id text, name text, public boolean, file_size_limit bigint)"
 
           for f in supabase/migrations/*.sql; do
             echo "== applying $f"
-            awk '!/CREATE EXTENSION/ || /"vector"|pg_trgm/' "$f" | sed '/ALTER PUBLICATION/d' \
+            awk '!/CREATE EXTENSION/ || /vector|pg_trgm/' "$f" | sed -E '/ALTER PUBLICATION/d; /^\\\\?restrict/d; /^\\\\?unrestrict/d' \\
               | docker exec -i db psql -U postgres -v ON_ERROR_STOP=1 -q || { echo "FAILED: $f"; exit 1; }
           done
           echo "All migrations replayed cleanly."
