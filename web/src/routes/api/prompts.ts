@@ -25,6 +25,10 @@ export const POST = async (event: APIEvent) => {
 	const text = (body.body ?? "").trim();
 	if (!title) return json({ error: "Title is required" }, 400);
 	if (!text) return json({ error: "Prompt text is required" }, 400);
+	// size caps: this text is fully served on the public page AND rides the sync
+	// pool — an unbounded prompt would bloat both (32 KB is generous for a prompt)
+	if (title.length > 200) return json({ error: "Title too long — 200 chars max" }, 400);
+	if (text.length > 32_768) return json({ error: "Prompt text too long — 32 KB max" }, 400);
 	// randomKey collision is ~impossible at 54^7 and this table's scale, but the
 	// unique index still rejects it — retry with a fresh key rather than 500.
 	for (let attempt = 0; attempt < 5; attempt++) {

@@ -32,7 +32,15 @@ export function rateLimited(ip: string): boolean {
 	return false;
 }
 
-/** Client IP from proxy headers; "unknown" collapses header-less clients. */
+/** Client IP for rate limiting. Precedence: Fly's edge proxy sets
+ *  fly-client-ip to the real client IP (it overwrites client input, so it's
+ *  the trusted value here); behind any other proxy chain, the RIGHTMOST xff
+ *  hop is the proxy-added one (clients can set fake leading hops); "unknown"
+ *  is rare in practice — the platform proxy always sets one of the two. */
 export function clientIp(request: Request): string {
-	return request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+	return (
+		request.headers.get("fly-client-ip") ||
+		request.headers.get("x-forwarded-for")?.split(",").pop()?.trim() ||
+		"unknown"
+	);
 }
