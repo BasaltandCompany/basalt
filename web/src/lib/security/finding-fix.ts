@@ -221,6 +221,52 @@ export async function createFixRequest(deps: ReviewerDeps, source: FixRequestSou
 
 	return { id: row!.id };
 }
+/** Named-step readiness check for the one-click fix pipeline. Env checks are
+ *  free; the Fly + GitHub steps are real network probes so a broken deploy
+ *  names its broken dependency instead of dying inside a button click.
+ *  Called by the admin "Test fix pipeline" action — not on page render.
+ */
+export async function checkFixPipeline(deps: ReviewerDeps): Promise<{ ok: boolean; steps: { name: string; ok: boolean; detail: string }[] }> {
+	const env = deps.env;
+	const steps: { name: string; ok: boolean; detail: string }[] = [
+		{ name: "GitHub app credentials", ok: !!env.githubAppId && !!env.githubPrivateKey, detail: env.githubAppId && env.githubPrivateKey ? "app id + key set" : "REVIEWER_GITHUB_APP_ID / REVIEWER_GITHUB_APP_PRIVATE_KEY missing" },
+		{ name: "Fly token", ok: !!env.flyApiToken, detail: env.flyApiToken ? "set" : "FLY_API_TOKEN missing on the dashboard deploy — fix requests disabled" },
+		{ name: "Sandbox callback", ok: !!env.webhookSecret && !env.publicUrl.includes("localhost"), detail: env.webhookSecret ? env.publicUrl : "REVIEWER_WEBHOOK_SECRET missing" },
+	];
+	if (env.flyApiToken) {
+		try {
+			const res = await fetch(`https://api.machines.dev/v1/apps/${env.flySandboxApp}/machines`, {
+				headers: { Authorization: `Bearer ${env.flyApiToken}` },
+			});
+			steps.push({ name: `Fly sandbox app (${env.flySandboxApp})`, ok: res.ok, detail: res.ok ? "machines API reachable" : `machines API said ${res.status} — ${res.status === 404 ? "app not found (renamed or deleted?)" : res.status === 401 ? "token rejected" : "see flyctl logs"}` });
+		} catch (e) {
+			steps.push({ name: `Fly sandbox app (${env.flySandboxApp})`, ok: false, detail: `machines API unreachable: ${String(e instanceof Error ? e.message : e).slice(0, 120)}` });
+		}
+	}
+	if (env.githubAppId && env.githubPrivateKey) {
+		try {
+			const [inst] = await db
+				.select({ installationId: reviewerInstallations.installationId })
+				.from(reviewerInstallations)
+				.where(eq(reviewerInstallations.approved, true))
+				.limit(1);
+			if (!inst) {
+				steps.push({ name: "Installation token", ok: false, detail: "no approved reviewer installation to mint a token for" });
+			} else {
+				try {
+					await deps.gh.installToken(inst.installationId);
+					steps.push({ name: "Installation token", ok: true, detail: `minted for installation ${inst.installationId}` });
+				} catch (e) {
+					steps.push({ name: "Installation token", ok: false, detail: `mint failed: ${String(e instanceof Error ? e.message : e).slice(0, 160)}` });
+				}
+			}
+		} catch {
+			// installations table unreadable — the earlier steps already name env causes
+		}
+	}
+	return { ok: steps.every((s) => s.ok), steps };
+}
+
 
 export type FindingFixResultBody = {
 	jobId?: string;
