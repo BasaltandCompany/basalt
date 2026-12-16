@@ -39,7 +39,14 @@ for f in tlaplus/*.tla; do
 	base="$(basename "$f")"
 	[[ "$base" == _* ]] && continue
 	echo "== $f"
-	npx everystate@0.4.3 "$f" > >(tail -2) 2>&1 || fail=1
+	OUT=$(mktemp)
+	if ! npx everystate@0.4.3 "$f" > "$OUT" 2>&1; then
+		cat "$OUT"
+		fail=1
+	else
+		tail -2 "$OUT"
+	fi
+	rm -f "$OUT"
 done
 
 if [[ "$fail" -eq 0 ]]; then

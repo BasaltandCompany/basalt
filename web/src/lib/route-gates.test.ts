@@ -103,9 +103,15 @@ test("classifier flags late gates (fixture self-check)", () => {
 });
 
 test("manifest modules: every RPC export calls requireAdmin (or allowlisted floor)", () => {
-	const violations = Object.keys(MANIFEST).flatMap((spec) =>
-		ungatedRpcs(spec, readFileSync(specToFile(spec), "utf8")),
-	);
+	const violations = Object.keys(MANIFEST).flatMap((spec) => {
+		let src: string;
+		try {
+			src = readFileSync(specToFile(spec), "utf8");
+		} catch (e) {
+			return [`${spec}: manifest entry unreadable (${String(e).slice(0, 80)}) — stale manifest key`];
+		}
+		return ungatedRpcs(spec, src);
+	});
 	expect(violations).toEqual([]);
 });
 
@@ -124,8 +130,15 @@ test("admin routes only import RPC modules that are in the manifest", () => {
 	const violations: string[] = [];
 	for (const route of walkAdminRoutes(adminDir)) {
 		const src = readFileSync(route, "utf8");
-		for (const m of src.matchAll(/from "(~\/lib\/[^"]+)"/g)) {
-			const spec = m[1]!;
+		// catch BOTH ~/lib/… and relative ../../lib/… specifiers — the latter
+		// must not bypass the manifest
+		const specs = [
+			...[...src.matchAll(/from "(~\/lib\/[^"]+)"/g)].map((m) => m[1]!),
+			...[...src.matchAll(/from "((?:\.\.\/)+lib\/[^"]+)"/g)].map(
+				(m) => "~/" + m[1]!.replace(/^(?:\.\.\/)+lib\//, "lib/"),
+			),
+		];
+		for (const spec of specs) {
 			if (spec in MANIFEST) continue;
 			let modSrc: string;
 			try {
