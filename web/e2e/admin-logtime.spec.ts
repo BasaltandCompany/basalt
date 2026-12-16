@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import postgres from "postgres";
 import dotenv from "dotenv";
+import { loginAdmin } from "./helpers";
 
 dotenv.config();
 dotenv.config({ override: true, path: ".env.local" });
@@ -33,6 +34,13 @@ test.beforeAll(async () => {
 	`;
 	await sql.end();
 	if (count === 0) throw new Error("need at least one active project for the log-time form");
+	// Admin role: app_metadata is service-role-writable only — the GoTrue admin
+	// API cannot set it. Same stamp dev-setup.sh gives the manual admin (ISS-181).
+	const grant = postgres(process.env.DATABASE_URL!, { max: 1 });
+	await grant`update auth.users
+		set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role":"admin"}'::jsonb
+		where email = ${ADMIN_EMAIL}`;
+	await grant.end();
 });
 
 test("log time updates the dashboard without an uncaught client exception", async ({ page }) => {
@@ -42,11 +50,7 @@ test("log time updates the dashboard without an uncaught client exception", asyn
 		if (m.type() === "error" && /REACTIVITY|CLEANUP_IN/i.test(m.text())) errors.push(m.text());
 	});
 
-	await page.goto("/admin/login");
-	await page.fill('input[name="email"]', ADMIN_EMAIL);
-	await page.fill('input[name="password"]', PASSWORD);
-	await page.click('button[type="submit"]');
-	await page.waitForTimeout(2000);
+	await loginAdmin(page);
 
 	await page.goto("/admin");
 	await page.waitForSelector('form:has(textarea[name="description"])');

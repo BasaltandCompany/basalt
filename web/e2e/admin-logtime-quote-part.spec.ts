@@ -1,7 +1,7 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import postgres from "postgres";
 import dotenv from "dotenv";
-
+import { loginAdmin, ADMIN_EMAIL, PASSWORD } from "./helpers";
 dotenv.config();
 dotenv.config({ override: true, path: ".env.local" });
 
@@ -9,11 +9,18 @@ dotenv.config({ override: true, path: ".env.local" });
 // per-part burn summary updates, the entry shows its part, and the quote page
 // shows logged hours per line. Covers BOTH log surfaces — the project page
 // form and the dashboard quick-log form.
-const ADMIN_EMAIL = "e2e-admin@basalt.test";
-const PASSWORD = "e2e-cactus-2026!";
+/** The login form is inert until hydration — loginAdmin waits for it. */
+async function login(page: Parameters<typeof loginAdmin>[0]) {
+	await loginAdmin(page);
+}
 
 const sql = postgres(process.env.DATABASE_URL!, { max: 1 });
 const STAMP = Date.now();
+// Admin role: app_metadata is service-role-writable only — the GoTrue admin
+// API cannot set it. Same stamp dev-setup.sh gives the manual admin (ISS-181).
+await sql`update auth.users
+	set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role":"admin"}'::jsonb
+	where email = 'e2e-admin@basalt.test'`;
 const PART_NAME = `Build the thing ${STAMP}`;
 const OPTIONAL_PART_NAME = `Polish pass ${STAMP}`;
 // Dev-mode vite compiles + hydrates this heavy admin page slowly, and the
@@ -63,21 +70,6 @@ test.afterAll(async () => {
 	await sql.end();
 });
 
-/** The login form is inert until hydration — retry the submit until /admin. */
-async function login(page: Page) {
-	await page.goto("/admin/login");
-	for (let i = 0; i < 5; i++) {
-		await page.fill('input[name="email"]', ADMIN_EMAIL);
-		await page.fill('input[name="password"]', PASSWORD);
-		await Promise.all([
-			page.waitForURL("**/admin", { timeout: 4000 }).catch(() => {}),
-			page.click('button[type="submit"]'),
-		]);
-		if (page.url().endsWith("/admin")) return;
-		await page.waitForTimeout(1000);
-	}
-	throw new Error("login never landed on /admin");
-}
 
 async function selectPart(page: Page, name: string) {
 	const partSelect = page.locator('select[name="quote_item_id"]');
