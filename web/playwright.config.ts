@@ -15,7 +15,9 @@ export default defineConfig({
 		baseURL: base,
 	},
 	webServer: {
-		command: `bun run dev -- --port ${port} --strictPort --host 127.0.0.1`,
+		// E2E=1: the app's boot scheduler runs digest/automation jobs that
+		// deadlock fresh-seeded login flows and write behind the fixtures
+		command: `E2E=1 bun run dev -- --port ${port} --strictPort --host 127.0.0.1`,
 		url: base,
 		reuseExistingServer: true,
 		timeout: 60_000,

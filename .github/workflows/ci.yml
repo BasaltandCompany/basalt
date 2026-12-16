@@ -94,7 +94,7 @@ jobs:
         working-directory: web
         # --bun: the runner AND global-setup must run under bun (Bun.SQL, not the
         # removed postgres package — see ISS-237)
-        run: E2E_PORT=3011 bunx --bun playwright test e2e/portal.spec.ts e2e/admin-logtime.spec.ts e2e/admin-logtime-quote-part.spec.ts
+        run: E2E_PORT=3011 E2E=1 bunx --bun playwright test e2e/portal.spec.ts e2e/admin-logtime.spec.ts e2e/admin-logtime-quote-part.spec.ts
       - name: Upload playwright report
         if: failure()
         uses: actions/upload-artifact@v4
