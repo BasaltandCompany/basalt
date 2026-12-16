@@ -9,11 +9,12 @@
 //
 // Server-only (imports ~/db). Client code reaches it through "use server"
 // libs or /api/components/* routes.
-import { and, eq, ilike, isNotNull, or, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, ilike, isNotNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { db } from "~/db";
 import { getRunStages } from "~/lib/funnels";
 import { issueNumber } from "~/lib/issue-key";
+import { looksLikeUuid, resolveId, toShortId } from "~/lib/short-id";
 import {
 	companies,
 	clientMembers,
@@ -76,7 +77,7 @@ const company = defineComponent({
 	table: companies,
 	title: (r) => r.name,
 	subtitle: (r) => (r.aliases ? `aka ${r.aliases}` : null),
-	adminPath: (r) => `/admin/companies/${r.id}`,
+	adminPath: (r, sid) => `/admin/companies/${sid}`,
 	search: { columns: [companies.name, companies.aliases] },
 });
 
@@ -89,7 +90,7 @@ const contact = defineComponent({
 	title: (r) => r.name,
 	subtitle: (r) => r.email,
 	status: { get: (r) => (r.isActive ? "active" : "inactive") },
-	adminPath: (r) => `/admin/contacts/${r.id}`,
+	adminPath: (r, sid) => `/admin/contacts/${sid}`,
 	search: { columns: [clientMembers.name, clientMembers.email] },
 });
 
@@ -101,7 +102,7 @@ const project = defineComponent({
 	title: (r) => r.name,
 	subtitle: (r) => `${r.engagementType} engagement`,
 	status: { get: (r) => r.status },
-	adminPath: (r) => `/admin/projects/${r.id}`,
+	adminPath: (r, sid) => `/admin/projects/${sid}`,
 	search: { columns: [projects.name, projects.notes] },
 	ownerLinks: [{ key: "companyId", column: projects.companyId, kind: "company" }],
 });
@@ -119,7 +120,7 @@ const doc = defineComponent({
 		all: ["draft", "final", "scheduled", "publishing", "published", "failed"],
 		labels: { draft: "draft — awaiting human review" },
 	},
-	adminPath: (r) => `/admin/docs/${r.id}`,
+	adminPath: (r, sid) => `/admin/docs/${sid}`,
 	publicPath: (r) => (r.shareToken ? `/share/${r.shareToken}` : null),
 	search: { columns: [docs.title] },
 });
@@ -215,7 +216,7 @@ const video = defineComponent({
 		all: ["unwatched", "watching", "watched", "completed"],
 	},
 	adminPath: () => `/admin/videos`,
-	publicPath: (r) => `/v/${r.id}`,
+	publicPath: (r, sid) => `/v/${sid}`,
 	search: { columns: [videos.title, videos.description, videos.url] },
 	ownerLinks: [{ key: "prospectId", column: videos.prospectId, kind: "prospect" }],
 });
@@ -235,7 +236,7 @@ const meeting = defineComponent({
 		all: ["client", "draft"],
 		labels: { client: "published", draft: "draft (unpublished)" },
 	},
-	adminPath: (r) => `/admin/meetings/${r.id}`,
+	adminPath: (r, sid) => `/admin/meetings/${sid}`,
 	search: { columns: [documents.title] },
 	ownerLinks: [{ key: "projectId", column: documents.projectId, kind: "project" }],
 });
@@ -282,7 +283,7 @@ const secureShare = defineComponent({
 		all: ["open", "closed", "expired"],
 		labels: { open: "open — accepting uploads", closed: "closed" },
 	},
-	adminPath: (r) => `/admin/secure-shares/${r.id}`,
+	adminPath: (r, sid) => `/admin/secure-shares/${sid}`,
 	publicPath: (r) => `/drop/${r.token}`,
 	search: { columns: [secureShares.title] },
 	ownerLinks: [{ key: "projectId", column: secureShares.projectId, kind: "project" }],
@@ -299,7 +300,7 @@ const invoice = defineComponent({
 		get: (r) => r.status,
 		all: ["draft", "sent", "paid"],
 	},
-	adminPath: (r) => `/admin/projects/${r.projectId}`,
+	adminPath: async (r) => (r.projectId ? `/admin/projects/${await toShortId("project", r.projectId)}` : null),
 	search: { columns: [invoices.number, invoices.notes] },
 	ownerLinks: [{ key: "projectId", column: invoices.projectId, kind: "project" }],
 });
@@ -316,7 +317,7 @@ const deliverable = defineComponent({
 		all: ["planned", "in_progress", "review", "completed"],
 		labels: { in_progress: "in progress" },
 	},
-	adminPath: (r) => `/admin/projects/${r.projectId}`,
+	adminPath: async (r) => (r.projectId ? `/admin/projects/${await toShortId("project", r.projectId)}` : null),
 	search: { columns: [deliverables.title, deliverables.description] },
 	ownerLinks: [{ key: "projectId", column: deliverables.projectId, kind: "project" }],
 });
@@ -358,7 +359,7 @@ const issue = defineComponent({
 			in_review: "in review",
 		},
 	},
-	adminPath: (r) => `/admin/issues/${r.id}`,
+	adminPath: (r, sid) => `/admin/issues/${sid}`,
 	search: { columns: [issues.title, issues.description, issues.assignee] },
 	// parentIssueId is a self-FK: linksFor surfaces it as the sub-issue's owner
 	// AND as the parent's children (the "parent card rolls up its children" rule).
@@ -399,7 +400,7 @@ const projectUpdate = defineComponent({
 		all: ["posted", "emailed"],
 		labels: { posted: "posted — not emailed", emailed: "emailed to stakeholders" },
 	},
-	adminPath: (r) => `/admin/projects/${r.projectId}`,
+	adminPath: async (r) => (r.projectId ? `/admin/projects/${await toShortId("project", r.projectId)}` : null),
 	search: { columns: [projectUpdates.title, projectUpdates.body] },
 	ownerLinks: [{ key: "projectId", column: projectUpdates.projectId, kind: "project" }],
 });
@@ -540,7 +541,7 @@ const quote = defineComponent({
 		all: ["draft", "sent", "accepted", "rejected"],
 		labels: { sent: "sent — awaiting client", accepted: "accepted (signed)", rejected: "rejected" },
 	},
-	adminPath: (r) => `/admin/quotes/${r.id}`,
+	adminPath: (r, sid) => `/admin/quotes/${sid}`,
 	search: { columns: [quotes.title] },
 	ownerLinks: [
 		{ key: "companyId", column: quotes.companyId, kind: "company" },
@@ -561,7 +562,7 @@ const tool = defineComponent({
 		all: ["replaced", "planned"],
 		labels: { replaced: "replaced — savings accruing", planned: "planned — not yet cut over" },
 	},
-	adminPath: (r) => `/admin/companies/${r.companyId}`,
+	adminPath: async (r) => (r.companyId ? `/admin/companies/${await toShortId("company", r.companyId)}` : null),
 	search: { columns: [tools.name, tools.notes] },
 	ownerLinks: [{ key: "companyId", column: tools.companyId, kind: "company" }],
 });
@@ -575,7 +576,7 @@ const funnelRun = defineComponent({
 	title: (r) => r.note ?? `Run ${r.id.slice(0, 8)}`,
 	subtitle: (r) => `funnel run · ${r.source}`,
 	status: { get: (r) => r.status },
-	adminPath: (r) => `/admin/funnels/${r.id}`,
+	adminPath: (r, sid) => `/admin/funnels/${sid}`,
 	search: { columns: [funnelRuns.note, funnelRuns.source] },
 	// no ownerLinks: the parent funnel is static config (six stages), not an
 	// addressable component — linking to an unregistered kind renders deleted cards
@@ -625,7 +626,7 @@ const funnelItem = defineComponent({
 		all: ["pending", "promoted"],
 		labels: { promoted: "promoted to outreach", pending: "in funnel" },
 	},
-	adminPath: (r) => `/admin/funnels/${r.runId}`,
+	adminPath: async (r) => `/admin/funnels/${await toShortId("funnel-run", r.runId)}`,
 	search: { columns: [funnelItems.companyName, funnelItems.city, funnelItems.state] },
 	ownerLinks: [{ key: "runId", column: funnelItems.runId, kind: "funnel-run" }],
 	// a run's roster is the payload — 10 (default) would hide most companies
@@ -640,7 +641,7 @@ const proof = defineComponent({
 	title: (r) => r.publicDraft.slice(0, 80) || "Project proof",
 	subtitle: (r) => r.followUpOn ? `Follow up ${r.followUpOn}` : null,
 	status: { get: (r) => r.publishedAt ? "published" : r.respondedAt ? "reviewed" : r.requestedAt ? "requested" : "collecting" },
-	adminPath: (r) => `/admin/proof/${r.id}`,
+	adminPath: (r, sid) => `/admin/proof/${sid}`,
 	search: { columns: [projectProofs.baseline, projectProofs.result, projectProofs.publicDraft] },
 	ownerLinks: [{ key: "projectId", column: projectProofs.projectId, kind: "project" }],
 });
@@ -866,7 +867,14 @@ export async function loadRow(def: AnyComponentDefinition, id: string): Promise<
 export async function resolveCard(ref: EntityRef): Promise<ComponentCard> {
 	const def = getComponent(ref.kind);
 	if (!def) return deletedCard(ref);
-	const row = await loadRow(def, ref.id);
+	// short ids resolve to uuids at the single generic entry (cards, named reads,
+	// mentions) — slug-keyed kinds (short-link) skip: their ids are already short
+	let id = ref.id;
+	if (def.table && getTableColumns(def.table).id && !looksLikeUuid(id)) {
+		id = (await resolveId(def.kind, id)) ?? "";
+		if (!id) return deletedCard(ref);
+	}
+	const row = await loadRow(def, id);
 	if (!row) return deletedCard(ref);
 	return cardFromRow(def, row);
 }
@@ -880,6 +888,7 @@ function deletedCard(ref: EntityRef): ComponentCard {
 	return {
 		kind: ref.kind,
 		id: ref.id,
+		shortId: null,
 		title: ref.kind,
 		subtitle: null,
 		status: null,
@@ -891,19 +900,23 @@ function deletedCard(ref: EntityRef): ComponentCard {
 	};
 }
 
-function cardFromRow(def: AnyComponentDefinition, row: Record<string, unknown>): ComponentCard {
+async function cardFromRow(def: AnyComponentDefinition, row: Record<string, unknown>): Promise<ComponentCard> {
 	const status = def.status?.get(row) ?? null;
 	const updatedRaw = (row.updatedAt ?? row.createdAt) as { toISOString?: () => string } | null;
+	// the row's own short id — slug-keyed rows (short-link, prompt) are already short
+	const rawId = String(row.id ?? "");
+	const shortId = looksLikeUuid(rawId) ? await toShortId(def.kind, rawId) : null;
 	return {
 		kind: def.kind,
 		// biome-ignore lint/suspicious/noExplicitAny: registry rows are heterogeneous
 		id: String(row.id ?? (row as any).slug ?? ""),
+		shortId,
 		title: def.title(row as never),
 		subtitle: def.subtitle?.(row as never) ?? null,
 		status,
 		statusLabel: status === null ? null : def.status?.labels?.[status] ?? status,
-		adminUrl: def.adminPath?.(row as never) ?? null,
-		publicUrl: def.publicPath?.(row as never) ?? null,
+		adminUrl: (await def.adminPath?.(row as never, shortId)) ?? null,
+		publicUrl: (await def.publicPath?.(row as never, shortId)) ?? null,
 		updatedAt: updatedRaw?.toISOString?.() ?? null,
 		deleted: false,
 	};
@@ -920,8 +933,8 @@ export async function searchAll(q: string, limitPerKind = 5): Promise<{ hits: Co
 	if (number !== null) {
 		const [row] = await db.select().from(issues).where(eq(issues.number, number)).limit(1);
 		if (!row) return { hits: [], truncated: false };
-		const { kind, id, title, subtitle, status, statusLabel } = cardFromRow(issue as AnyComponentDefinition, row);
-		return { hits: [{ kind, id, title, subtitle, status, statusLabel }], truncated: false };
+		const card = await cardFromRow(issue as AnyComponentDefinition, row);
+		return { hits: [{ kind: card.kind, id: card.id, title: card.title, subtitle: card.subtitle, status: card.status, statusLabel: card.statusLabel, shortId: card.shortId }], truncated: false };
 	}
 	const results = await Promise.all(
 		Object.values(COMPONENTS)
@@ -934,18 +947,20 @@ export async function searchAll(q: string, limitPerKind = 5): Promise<{ hits: Co
 					.from(def.table!)
 					.where(and(def.where ?? sql`true`, or(...conds)))
 					.limit(limitPerKind);
-				return rows.map((row: Record<string, unknown>) => {
+				return Promise.all(rows.map(async (row: Record<string, unknown>) => {
 					const status = def.status?.get(row) ?? null;
+					const rawId = String(row.id ?? (row as any).slug ?? "");
+					const shortId = looksLikeUuid(rawId) ? await toShortId(def.kind, rawId) : null;
 					return {
 						kind: def.kind,
-						// biome-ignore lint/suspicious/noExplicitAny: slug-keyed kinds
-						id: String(row.id ?? (row as any).slug ?? ""),
+						id: rawId,
 						title: def.title(row as never),
 						subtitle: def.subtitle?.(row as never) ?? null,
 						status,
 						statusLabel: status === null ? null : def.status?.labels?.[status] ?? status,
+						shortId,
 					} satisfies ComponentSearchHit;
-				});
+				}));
 			}),
 	);
 	const flat = results.flat();
@@ -1009,7 +1024,7 @@ export async function linksFor(ref: EntityRef): Promise<ComponentLinks> {
 						.limit(d.ownerQueryLimit ?? 10);
 					if (rows.length >= (d.ownerQueryLimit ?? 10)) truncated = true;
 					for (const r of rows as Record<string, unknown>[]) {
-						children.push({ via: `${d.kind}.${link.key}`, card: cardFromRow(d, r) });
+						children.push({ via: `${d.kind}.${link.key}`, card: await cardFromRow(d, r) });
 					}
 				}
 			}),

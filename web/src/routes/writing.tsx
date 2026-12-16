@@ -38,7 +38,7 @@ export default function Writing() {
             {(list) => (
               <For each={list}>
                 {(i) => (
-                  <a href={`/newsletter/${i.id}`} class="group block py-6">
+                  <a href={`/newsletter/${i.shortId}`} class="group block py-6">
                     <p class="font-sans text-xs uppercase tracking-[0.25em] text-muted-foreground">
                       The Cactus Dispatch · Issue {String(i.issueNumber).padStart(2, "0")}
                     </p>

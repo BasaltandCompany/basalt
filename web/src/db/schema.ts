@@ -1432,6 +1432,23 @@ export const shortLinks = pgTable("short_links", {
 	createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// Short ids: 12-char nanoid-style public identifiers mapping to internal
+// uuid PKs (lib/short-id.ts). URLs carry the short id; lookups accept both
+// short and raw uuid forever. kind namespaces per registry kind — the same
+// short string can only exist once globally (pk), a row maps once per kind
+// (unique kind+entity). Deleting a row leaves an orphan mapping — harmless,
+// resolution requires the row to exist.
+export const shortIds = pgTable(
+	"short_ids",
+	{
+		shortId: text("short_id").primaryKey(),
+		kind: text("kind").notNull(),
+		entityId: uuid("entity_id").notNull(),
+		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [uniqueIndex("short_ids_kind_entity_uq").on(t.kind, t.entityId)],
+);
+
 // Shareable prompt pages: text pasted into /admin/prompts and shared as
 // /p/<slug>. opens counts human page loads (bot-filtered at the page), copies
 // counts Copy-button hits — anonymous aggregates, server-owned (never

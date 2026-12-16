@@ -23,6 +23,7 @@ type Share = {
 	projectName: string | null;
 	itemCount: number;
 	lastUploadAt: string | null;
+	shortId: string;
 };
 type ProjectOption = { id: string; name: string };
 
@@ -172,7 +173,7 @@ export default function AdminSecureShares() {
 						{(s) => (
 							<TableRow>
 								<TableCell>
-									<a href={`/admin/secure-shares/${s.id}`}>{s.title}</a>
+											<a href={`/admin/secure-shares/${s.shortId}`}>{s.title}</a>
 								</TableCell>
 								<TableCell>
 									<Show when={s.projectName} fallback={<span class="muted">—</span>}>

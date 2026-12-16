@@ -7,6 +7,7 @@ import { asc, eq } from "drizzle-orm";
 import { db } from "~/db";
 import { projects, secureShareItems, secureShares } from "~/db/schema";
 import { getAuthedClient } from "~/lib/session";
+import { resolveId } from "~/lib/short-id";
 
 export async function getShareDetail(id: string): Promise<{
 	share: {
@@ -30,6 +31,8 @@ export async function getShareDetail(id: string): Promise<{
 	}[];
 } | null> {
 	if ((await getAuthedClient()) === null) return null;
+	const rid = await resolveId("secure-share", id);
+	if (!rid) return null;
 	const [share] = await db
 		.select({
 			id: secureShares.id,
@@ -43,7 +46,7 @@ export async function getShareDetail(id: string): Promise<{
 		})
 		.from(secureShares)
 		.leftJoin(projects, eq(secureShares.projectId, projects.id))
-		.where(eq(secureShares.id, id));
+		.where(eq(secureShares.id, rid));
 	if (!share) return null;
 	const items = await db
 		.select({

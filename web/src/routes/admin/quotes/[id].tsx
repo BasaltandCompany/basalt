@@ -250,7 +250,7 @@ export default function AdminQuoteDetail() {
 							</div>
 							<div style={{ display: "flex", "flex-direction": "column", gap: "8px", "align-items": "flex-end" }}>
 								<Show when={q().bodyDoc}>
-									<Button as="a" size="sm" variant="outline" href={`/admin/docs/${q().bodyDoc!.id}`}>
+													<Button as="a" size="sm" variant="outline" href={`/admin/docs/${q().bodyDoc!.shortId}`}>
 										Edit body prose ↗
 									</Button>
 										{/* download attr: without it the solid router intercepts the click and

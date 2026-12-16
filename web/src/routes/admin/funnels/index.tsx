@@ -14,7 +14,7 @@ import type { PoolRow } from "~/lib/sync/merge";
 
 type Stage = { key: string; label: string; gate: string; method: string };
 type Funnel = { id: string; name: string; description: string | null; stages: Stage[]; archivedAt: string | null };
-type Run = { id: string; funnelId: string; funnelName?: string; source: string; status: string; note: string | null; createdAt: string; closedAt: string | null };
+type Run = { id: string; funnelId: string; funnelName?: string; source: string; status: string; note: string | null; createdAt: string; closedAt: string | null; shortId: string };
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
@@ -142,7 +142,7 @@ export default function AdminFunnels() {
 					<For each={runList()}>
 						{(r) => (
 							<tr>
-								<td><a href={`/admin/funnels/${r.id}`}>{r.note || r.id.slice(0, 8)}</a></td>
+								<td><a href={`/admin/funnels/${r.shortId}`}>{r.note || r.id.slice(0, 8)}</a></td>
 								<td>{funnelName(r)}</td>
 								<td>{r.source}</td>
 								<td>{r.status === "open" ? <span class="badge badge-active">open</span> : <span class="muted">closed</span>}</td>

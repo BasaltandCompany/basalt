@@ -8,6 +8,7 @@ import { ensureSavedSearches } from "~/lib/saved-searches";
 import { dateOrNull } from "./queries";
 import { validateParentLink } from "./issue-parents";
 import { UUID_RE } from "~/lib/uuid";
+import { resolveId, shortIdsFor } from "~/lib/short-id";
 import { getAuthedClient, getCurrentUser } from "./session";
 import { requireAdmin } from "./admin-session";
 import { exchangeGithubCode, verifyGithubAuthState } from "./github-prs";
@@ -97,7 +98,9 @@ export { requireAdmin };
 export const getCompaniesQuery = query(async () => {
 	"use server";
 	await requireAdmin();
-	return db.select().from(companies).orderBy(desc(companies.createdAt));
+	const companyRows = await db.select().from(companies).orderBy(desc(companies.createdAt));
+	const companySidMap = await shortIdsFor("company", companyRows.map((c) => c.id));
+	return companyRows.map((c) => ({ ...c, shortId: companySidMap.get(c.id) ?? c.id }));
 }, "admin-companies");
 
 export const createCompanyAction = formAction(async (formData: FormData) => {
@@ -137,6 +140,8 @@ export const getMembersQuery = query(async () => {
 export const getCompanyMembersQuery = query(async (companyId: string) => {
 	"use server";
 	await requireAdmin();
+	const rid = await resolveId("company", companyId);
+	if (!rid) return [];
 	return db
 		.select({
 			...getTableColumns(clientMembers),
@@ -146,7 +151,7 @@ export const getCompanyMembersQuery = query(async (companyId: string) => {
 			clientMembers,
 			eq(clientMembers.id, clientCompanyMembers.memberId),
 		)
-		.where(eq(clientCompanyMembers.companyId, companyId));
+		.where(eq(clientCompanyMembers.companyId, rid));
 }, "admin-company-members");
 
 export const createMemberAction = formAction(async (formData: FormData) => {
@@ -275,7 +280,7 @@ export const toggleMemberActiveAction = formAction(async (formData: FormData) =>
 export const getProjectsForSelectQuery = query(async () => {
 	"use server";
 	await requireAdmin();
-	return db
+	const rows = await db
 		.select({
 			id: projects.id,
 			name: projects.name,
@@ -285,6 +290,8 @@ export const getProjectsForSelectQuery = query(async () => {
 		.from(projects)
 		.innerJoin(companies, eq(companies.id, projects.companyId))
 		.orderBy(projects.name);
+	const sidMap = await shortIdsFor("project", rows.map((r) => r.id));
+	return rows.map((r) => ({ ...r, shortId: sidMap.get(r.id) ?? r.id }));
 }, "admin-projects-select");
 
 export const getCompaniesForSelectQuery = query(async () => {
@@ -298,10 +305,12 @@ export const getCompaniesForSelectQuery = query(async () => {
 export const getDocumentsQuery = query(async (projectId: string) => {
 	"use server";
 	await requireAdmin();
+	const rid = await resolveId("project", projectId);
+	if (!rid) return [];
 	return db
 		.select()
 		.from(documents)
-		.where(eq(documents.projectId, projectId))
+		.where(eq(documents.projectId, rid))
 		.orderBy(desc(documents.createdAt));
 }, "admin-documents");
 
@@ -345,10 +354,12 @@ export const deleteDocumentAction = formAction(async (formData: FormData) => {
 export const getInvoicesQuery = query(async (projectId: string) => {
 	"use server";
 	await requireAdmin();
+	const rid = await resolveId("project", projectId);
+	if (!rid) return [];
 	return db
 		.select()
 		.from(invoices)
-		.where(eq(invoices.projectId, projectId))
+		.where(eq(invoices.projectId, rid))
 		.orderBy(desc(invoices.createdAt));
 }, "admin-invoices");
 
@@ -395,10 +406,12 @@ export const deleteInvoiceAction = formAction(async (formData: FormData) => {
 export const getCompanyToolsQuery = query(async (companyId: string) => {
 	"use server";
 	await requireAdmin();
+	const rid = await resolveId("company", companyId);
+	if (!rid) return [];
 	return db
 		.select()
 		.from(tools)
-		.where(eq(tools.companyId, companyId))
+		.where(eq(tools.companyId, rid))
 		.orderBy(desc(tools.createdAt));
 }, "admin-company-tools");
 
@@ -447,13 +460,15 @@ export const deleteToolAction = formAction(async (formData: FormData) => {
 export const getCompanyValueQuery = query(async (companyId: string) => {
 	"use server";
 	await requireAdmin();
+	const rid = await resolveId("company", companyId);
+	if (!rid) return { grossSaved: 0, fees: 0, net: 0 };
 	const [toolRows, billed] = await Promise.all([
-		db.select().from(tools).where(eq(tools.companyId, companyId)),
+		db.select().from(tools).where(eq(tools.companyId, rid)),
 		db
 			.select({ hours: timeEntries.hours, billable: timeEntries.billable, hourlyRate: projects.hourlyRate })
 			.from(timeEntries)
 			.innerJoin(projects, eq(projects.id, timeEntries.projectId))
-			.where(eq(projects.companyId, companyId)),
+				.where(eq(projects.companyId, rid)),
 	]);
 	const grossSaved = grossSavedForCompany(
 		toolRows.map((t) => ({ name: t.name, monthlyCost: t.monthlyCost, cutoverDate: t.cutoverDate })),
@@ -469,10 +484,12 @@ export const getCompanyValueQuery = query(async (companyId: string) => {
 export const getDeliverablesQuery = query(async (projectId: string) => {
 	"use server";
 	await requireAdmin();
+	const rid = await resolveId("project", projectId);
+	if (!rid) return [];
 	const delvs = await db
 		.select()
 		.from(deliverables)
-		.where(eq(deliverables.projectId, projectId))
+		.where(eq(deliverables.projectId, rid))
 		.orderBy(deliverables.sortOrder);
 
 	if (delvs.length === 0) return [];
@@ -611,6 +628,7 @@ export const getIssuesQuery = query(async () => {
 		.leftJoin(parentIssue, eq(parentIssue.id, issues.parentIssueId))
 		.orderBy(desc(issues.updatedAt));
 	if (rows.length === 0) return [];
+	const issueSidMap = await shortIdsFor("issue", rows.map((r) => r.id));
 	const commentCounts = await db
 		.select({ issueId: issueComments.issueId, n: sql<number>`count(*)`.mapWith(Number) })
 		.from(issueComments)
@@ -630,24 +648,26 @@ export const getIssuesQuery = query(async () => {
 		.groupBy(entityLinks.fromId);
 	const comments = new Map(commentCounts.map((c) => [c.issueId, c.n]));
 	const prs = new Map(prCounts.map((p) => [p.issueId, p.n]));
-	return rows.map((r) => ({ ...r, commentCount: comments.get(r.id) ?? 0, prCount: prs.get(r.id) ?? 0 }));
+	return rows.map((r) => ({ ...r, shortId: issueSidMap.get(r.id) ?? r.id, commentCount: comments.get(r.id) ?? 0, prCount: prs.get(r.id) ?? 0 }));
 }, "admin-issues");
 
 // One issue with its comment thread and linked PRs (detail page).
 export const getIssueQuery = query(async (issueId: string) => {
 	"use server";
 	await requireAdmin();
+	const rid = await resolveId("issue", issueId);
+	if (!rid) return null;
 	const parentIssue = alias(issues, "parent_issue");
 	const [issue] = await db
 		.select({ ...getTableColumns(issues), projectName: projects.name, parentId: parentIssue.id, parentNumber: parentIssue.number, parentTitle: parentIssue.title })
 		.from(issues)
 		.leftJoin(projects, eq(projects.id, issues.projectId))
 		.leftJoin(parentIssue, eq(parentIssue.id, issues.parentIssueId))
-		.where(eq(issues.id, issueId))
+		.where(eq(issues.id, rid))
 		.limit(1);
 	if (!issue) return null;
 	const [comments, prs, events, children] = await Promise.all([
-		db.select().from(issueComments).where(eq(issueComments.issueId, issueId)).orderBy(asc(issueComments.createdAt)),
+		db.select().from(issueComments).where(eq(issueComments.issueId, rid)).orderBy(asc(issueComments.createdAt)),
 		db
 			.select({
 				repo: pullRequests.repo,
@@ -664,18 +684,27 @@ export const getIssueQuery = query(async (issueId: string) => {
 					eq(entityLinks.fromKind, "issue"),
 					eq(entityLinks.toKind, "pull_request"),
 					eq(entityLinks.linkType, "pr"),
-					eq(entityLinks.fromId, issueId),
+					eq(entityLinks.fromId, rid),
 				),
 			),
-		db.select().from(issueEvents).where(eq(issueEvents.issueId, issueId)).orderBy(asc(issueEvents.createdAt)),
+		db.select().from(issueEvents).where(eq(issueEvents.issueId, rid)).orderBy(asc(issueEvents.createdAt)),
 		// sub-issues (ISS-187) — the parent's rollup rides the same query
 		db
 			.select({ id: issues.id, number: issues.number, title: issues.title, status: issues.status, priority: issues.priority })
 			.from(issues)
-			.where(eq(issues.parentIssueId, issueId))
+			.where(eq(issues.parentIssueId, rid))
 			.orderBy(asc(issues.number)),
 	]);
-	return { ...issue, comments, prs, events, children };
+	const issueSidMap = await shortIdsFor("issue", [issue.id, ...children.map((c) => c.id), ...(issue.parentId ? [issue.parentId] : [])]);
+	return {
+		...issue,
+		shortId: issueSidMap.get(issue.id) ?? issue.id,
+		parent: issue.parentId ? { id: issue.parentId, number: issue.parentNumber, title: issue.parentTitle, shortId: issueSidMap.get(issue.parentId) ?? issue.parentId } : null,
+		comments,
+		prs,
+		events,
+		children: children.map((c) => ({ ...c, shortId: issueSidMap.get(c.id) ?? c.id })),
+	};
 }, "admin-issue");
 
 // Attach-existing candidates for the sub-issue picker (ISS-187): standalone
@@ -683,12 +712,14 @@ export const getIssueQuery = query(async (issueId: string) => {
 export const getSubIssueCandidatesQuery = query(async (excludeId: string) => {
 	"use server";
 	await requireAdmin();
+	const rid = await resolveId("issue", excludeId);
+	if (!rid) return [];
 	return db
 		.select({ id: issues.id, number: issues.number, title: issues.title, status: issues.status })
 		.from(issues)
 		.where(and(
 			isNull(issues.parentIssueId),
-			ne(issues.id, excludeId),
+			ne(issues.id, rid),
 			// depth-1 both halves: an issue that already has children can't become
 			// a sub-issue either (its children would nest at depth 2)
 			sql`not exists (select 1 from issues sub where sub.parent_issue_id = ${issues.id})`,
@@ -706,13 +737,17 @@ export const createIssueAction = formAction(async (formData: FormData) => {
 	// sub-issues (ISS-187): validate the parent BEFORE insert — depth-1 rule
 	// lives in validateParentLink (parent exists, isn't itself a sub-issue)
 	const parentIssueId = String(formData.get("parent_issue_id") || "");
+	let parentRid: string | null = null;
 	if (parentIssueId) {
-		// uuid-shape before the db sees it — a malformed value would otherwise
+		// uuid or short id before the db sees it — a malformed value would otherwise
 		// surface as an unhandled Postgres error (500) instead of a validation message
-		if (!UUID_RE.test(parentIssueId)) return { error: "parent_issue_id must be a uuid" };
-		const error = await validateParentLink(crypto.randomUUID(), parentIssueId);
+		parentRid = await resolveId("issue", parentIssueId);
+		if (!parentRid) return { error: "parent_issue_id must be a valid issue id" };
+		const error = await validateParentLink(crypto.randomUUID(), parentRid);
 		if (error) return { error };
 	}
+	const projectRid = projectId ? await resolveId("project", projectId) : null;
+	if (projectId && !projectRid) return { error: "project_id must be a valid project id" };
 	const status = String(formData.get("status") || "backlog") as IssueStatus;
 	const user = await getCurrentUser();
 	const [row] = await db
@@ -723,8 +758,8 @@ export const createIssueAction = formAction(async (formData: FormData) => {
 			status,
 			priority: Number(formData.get("priority") ?? 0) || 0,
 			assignee: String(formData.get("assignee") || "") || null,
-			...(projectId ? { projectId } : {}),
-			...(parentIssueId ? { parentIssueId } : {}),
+			...(projectRid ? { projectId: projectRid } : {}),
+			...(parentRid ? { parentIssueId: parentRid } : {}),
 			createdBy: user?.email ?? null,
 		})
 		.returning({ id: issues.id });
@@ -752,10 +787,12 @@ export const createIssueCommentAction = formAction(async (formData: FormData) =>
 	"use server";
 	await requireAdmin();
 	const issueId = String(formData.get("issue_id"));
+	const rid = await resolveId("issue", issueId);
+	if (!rid) return { error: "Issue not found." };
 	const body = String(formData.get("body") || "").trim();
 	if (!body) return { error: "Comment cannot be empty" };
-	await db.insert(issueComments).values({ issueId, author: "collin", body });
-	await db.update(issues).set({ updatedAt: new Date() }).where(eq(issues.id, issueId));
+	await db.insert(issueComments).values({ issueId: rid, author: "collin", body });
+	await db.update(issues).set({ updatedAt: new Date() }).where(eq(issues.id, rid));
 	await revalidate(getIssueQuery.key);
 	await revalidate(getIssuesQuery.key);
 	const ref = formData.get("_referer");
@@ -766,8 +803,10 @@ export const deleteIssueAction = formAction(async (formData: FormData) => {
 	"use server";
 	await requireAdmin();
 	const id = String(formData.get("id"));
+	const rid = await resolveId("issue", id);
+	if (!rid) return { error: "Issue not found." };
 	try {
-		await db.delete(issues).where(eq(issues.id, id));
+		await db.delete(issues).where(eq(issues.id, rid));
 		await revalidate(getIssuesQuery.key);
 		return { success: "Issue deleted." };
 	} catch (e) {
@@ -839,7 +878,7 @@ export function renderTranscript(blocks: TranscriptBlock[]): string {
 export const getMeetingDraftsQuery = query(async () => {
 	"use server";
 	await requireAdmin();
-	return db
+	const rows = await db
 		.select({
 			id: documents.id,
 			title: documents.title,
@@ -851,12 +890,16 @@ export const getMeetingDraftsQuery = query(async () => {
 		.from(documents)
 		.where(eq(documents.visibility, "draft"))
 		.orderBy(desc(documents.createdAt));
+	const sidMap = await shortIdsFor("meeting", rows.map((r) => r.id));
+	return rows.map((r) => ({ ...r, shortId: sidMap.get(r.id) ?? r.id }));
 }, "admin-meeting-drafts");
 
 export const getMeetingDraftQuery = query(async (id: string) => {
 	"use server";
 	await requireAdmin();
-	const [doc] = await db.select().from(documents).where(eq(documents.id, id)).limit(1);
+	const rid = await resolveId("meeting", id);
+	if (!rid) return null;
+	const [doc] = await db.select().from(documents).where(eq(documents.id, rid)).limit(1);
 	return doc ?? null;
 }, "admin-meeting-draft");
 
@@ -865,12 +908,14 @@ export const saveMeetingDraftAction = formAction(async (formData: FormData) => {
 	"use server";
 	await requireAdmin();
 	const id = String(formData.get("id"));
+	const rid = await resolveId("meeting", id);
+	if (!rid) return { error: "Draft not found." };
 	const title = String(formData.get("title") || "Untitled Transcript");
 	const blocks = parseBlocks(String(formData.get("blocks_json")));
 	await db
 		.update(documents)
 		.set({ title, transcriptJson: JSON.stringify(blocks) })
-		.where(eq(documents.id, id));
+		.where(eq(documents.id, rid));
 	return { success: "Draft saved." };
 }, "saveMeetingDraft");
 
@@ -899,21 +944,24 @@ export const publishMeetingAction = formAction(async (formData: FormData) => {
 	"use server";
 	await requireAdmin();
 	const id = String(formData.get("id"));
+	const rid = await resolveId("meeting", id);
+	if (!rid) return { error: "Draft not found." };
 	const projectId = String(formData.get("project_id") || "");
-	if (!projectId) return { error: "Pick a project before publishing." };
+	const projectRid = await resolveId("project", projectId);
+	if (!projectRid) return { error: "Pick a project before publishing." };
 	const blocks = parseBlocks(String(formData.get("blocks_json")));
 	if (blocks.length === 0) return { error: "Nothing left to publish — all blocks cut." };
 
-	const [doc] = await db.select().from(documents).where(eq(documents.id, id)).limit(1);
+	const [doc] = await db.select().from(documents).where(eq(documents.id, rid)).limit(1);
 	if (!doc) return { error: "Draft not found." };
 
 	const svc = supabaseService();
 	let audioPath = doc.audioPath;
 	let audioFileName = doc.audioFileName;
 
-	// Audio must (a) reflect the cuts and (b) live under `${projectId}/` —
+	// Audio must (a) reflect the cuts and (b) live under `${projectRid}/` —
 	// /api/download authorizes client access by path prefix.
-	const needsRelocate = !!doc.audioPath && !doc.audioPath.startsWith(`${projectId}/`);
+	const needsRelocate = !!doc.audioPath && !doc.audioPath.startsWith(`${projectRid}/`);
 	const needsSplice = !!doc.audioPath;
 	if (doc.audioPath && (needsRelocate || needsSplice)) {
 		const { data: blob, error: dlErr } = await svc.storage
@@ -934,7 +982,7 @@ export const publishMeetingAction = formAction(async (formData: FormData) => {
 		// splice output is always mp3 — force the extension to match, whatever
 		// the draft was uploaded as (m4a re-encoded by the upload route, etc.)
 		const base = (audioFileName || "audio").replace(/\.[^.]*$/, "").replace(/[^a-zA-Z0-9._-]/g, "_");
-		const newPath = `${projectId}/${Date.now()}-${base}.mp3`;
+		const newPath = `${projectRid}/${Date.now()}-${base}.mp3`;
 		const { error: upErr } = await svc.storage.from("portal-docs").upload(newPath, bytes, {
 			contentType: "audio/mpeg",
 		});
@@ -949,14 +997,14 @@ export const publishMeetingAction = formAction(async (formData: FormData) => {
 	await db
 		.update(documents)
 		.set({
-			projectId,
+			projectId: projectRid,
 			content: renderTranscript(blocks),
 			transcriptJson: JSON.stringify(blocks),
 			audioPath,
 			audioFileName,
 			visibility: "client",
 		})
-		.where(eq(documents.id, id));
+		.where(eq(documents.id, rid));
 	return { success: "Published." };
 }, "publishMeeting");
 
@@ -1297,7 +1345,7 @@ export const setOutreachBrainAction = formAction(async (formData: FormData) => {
 export const getVideosQuery = query(async () => {
 	"use server";
 	await requireAdmin();
-	return db
+	const rows = await db
 		.select({
 			video: videos,
 			company: outreachProspects.company,
@@ -1306,6 +1354,8 @@ export const getVideosQuery = query(async () => {
 		.from(videos)
 		.leftJoin(outreachProspects, eq(videos.prospectId, outreachProspects.id))
 		.orderBy(desc(videos.createdAt));
+	const sidMap = await shortIdsFor("video", rows.map((r) => r.video.id));
+	return rows.map((r) => ({ ...r, video: { ...r.video, shortId: sidMap.get(r.video.id) ?? r.video.id } }));
 }, "admin-videos");
 
 // Video link + description for a prospect, on the videos table. Empty
@@ -1755,9 +1805,11 @@ export const getQuotesQuery = query(async () => {
 		.leftJoin(companies, eq(companies.id, quotes.companyId))
 		.leftJoin(projects, eq(projects.id, quotes.projectId))
 		.orderBy(desc(quotes.updatedAt));
+	const sidMap = await shortIdsFor("quote", rows.map((q) => q.id));
 	const allItems = await db.select().from(quoteItems);
 	return rows.map((q) => ({
 		...q,
+		shortId: sidMap.get(q.id) ?? q.id,
 		totals: computeQuoteTotals(allItems.filter((i) => i.quoteId === q.id)),
 	}));
 }, "admin-quotes");
@@ -1765,14 +1817,18 @@ export const getQuotesQuery = query(async () => {
 export const getProjectQuotesQuery = query(async (projectId: string) => {
 	"use server";
 	await requireAdmin();
+	const rid = await resolveId("project", projectId);
+	if (!rid) return [];
 	const rows = await db
 		.select({ id: quotes.id, title: quotes.title, status: quotes.status, updatedAt: quotes.updatedAt, startDate: quotes.startDate, endDate: quotes.endDate })
 		.from(quotes)
-		.where(eq(quotes.projectId, projectId))
+		.where(eq(quotes.projectId, rid))
 		.orderBy(desc(quotes.updatedAt));
+	const quoteSidMap = await shortIdsFor("quote", rows.map((q) => q.id));
 	const allItems = await db.select().from(quoteItems);
 	return rows.map((q) => ({
 		...q,
+		shortId: quoteSidMap.get(q.id) ?? q.id,
 		total: computeQuoteTotals(allItems.filter((i) => i.quoteId === q.id)).total,
 	}));
 }, "admin-project-quotes");
@@ -1782,6 +1838,8 @@ export const getProjectQuotesQuery = query(async (projectId: string) => {
 export const getProjectQuotePartsQuery = query(async (projectId: string) => {
 	"use server";
 	await requireAdmin();
+	const rid = await resolveId("project", projectId);
+	if (!rid) return [];
 	return db
 		.select({
 			id: quoteItems.id,
@@ -1794,7 +1852,7 @@ export const getProjectQuotePartsQuery = query(async (projectId: string) => {
 		})
 		.from(quoteItems)
 		.innerJoin(quotes, eq(quotes.id, quoteItems.quoteId))
-		.where(and(eq(quotes.projectId, projectId), notInArray(quotes.status, ["rejected"])))
+		.where(and(eq(quotes.projectId, rid), notInArray(quotes.status, ["rejected"])))
 		.orderBy(desc(quotes.updatedAt), asc(quoteItems.sortOrder));
 }, "admin-project-quote-parts");
 
@@ -1834,23 +1892,25 @@ export const getLogTargetsQuery = query(async (projectId: string) => {
 export const getQuoteQuery = query(async (id: string) => {
 	"use server";
 	await requireAdmin();
+	const rid = await resolveId("quote", id);
+	if (!rid) return null;
 	const [row] = await db
 		.select({ quote: quotes, companyName: companies.name, projectName: projects.name })
 		.from(quotes)
 		.leftJoin(companies, eq(companies.id, quotes.companyId))
 		.leftJoin(projects, eq(projects.id, quotes.projectId))
-		.where(eq(quotes.id, id))
+		.where(eq(quotes.id, rid))
 		.limit(1);
 	if (!row) return null;
 	const [items, bodyDoc, versions, signatures] = await Promise.all([
-		db.select().from(quoteItems).where(eq(quoteItems.quoteId, id)).orderBy(asc(quoteItems.sortOrder)),
+		db.select().from(quoteItems).where(eq(quoteItems.quoteId, rid)).orderBy(asc(quoteItems.sortOrder)),
 		db
 			.select({ id: docs.id, title: docs.title, markdown: docs.markdown, status: docs.status })
 			.from(docs)
 			.where(eq(docs.id, row.quote.bodyDocId))
 			.limit(1),
-		db.select().from(quoteVersions).where(eq(quoteVersions.quoteId, id)).orderBy(desc(quoteVersions.version)),
-		db.select().from(quoteSignatures).where(eq(quoteSignatures.quoteId, id)).orderBy(desc(quoteSignatures.createdAt)),
+		db.select().from(quoteVersions).where(eq(quoteVersions.quoteId, rid)).orderBy(desc(quoteVersions.version)),
+		db.select().from(quoteSignatures).where(eq(quoteSignatures.quoteId, rid)).orderBy(desc(quoteSignatures.createdAt)),
 	]);
 	// logged hours per line item — the estimate-vs-actual calibration loop
 	const loggedByItem = new Map(
@@ -1863,13 +1923,14 @@ export const getQuoteQuery = query(async (id: string) => {
 			: [] as [string, number][],
 	);
 	const itemsWithLogged = items.map((i) => ({ ...i, loggedHours: loggedByItem.get(i.id) ?? 0 }));
+	const docSidMap = bodyDoc[0] ? await shortIdsFor("doc", [bodyDoc[0].id]) : new Map<string, string>();
 	return {
 		...row.quote,
 		companyName: row.companyName,
 		projectName: row.projectName,
 		items: itemsWithLogged,
 		totals: computeQuoteTotals(items),
-		bodyDoc: bodyDoc[0] ?? null,
+		bodyDoc: bodyDoc[0] ? { ...bodyDoc[0], shortId: docSidMap.get(bodyDoc[0].id) ?? bodyDoc[0].id } : null,
 		versions,
 		signatures,
 		actuals: row.quote.projectId ? await getProjectActuals(row.quote.projectId) : null,
@@ -1901,6 +1962,8 @@ export const updateQuoteMetaAction = formAction(async (formData: FormData) => {
 	"use server";
 	await requireAdmin();
 	const id = String(formData.get("id"));
+	const rid = await resolveId("quote", id);
+	if (!rid) return { error: "Quote not found." };
 	// Partial update (drizzle ignores undefined): the quote detail form
 	// submits every field; the project page sends only id + project_id.
 	const values: Partial<typeof quotes.$inferInsert> = {};
@@ -1910,24 +1973,25 @@ export const updateQuoteMetaAction = formAction(async (formData: FormData) => {
 	}
 	if (formData.has("project_id")) {
 		const projectId = String(formData.get("project_id") || "") || null;
-		if (projectId) {
-			// portal access is company-scoped: a quote may only link to a
-			// project of the same company
+		// empty = clear the project: no lookup, no company check
+		const projectRid = projectId ? await resolveId("project", projectId) : null;
+		if (projectId && !projectRid) return { error: "Project not found." };
+		if (projectRid) {
 			const [project] = await db
 				.select({ companyId: projects.companyId })
 				.from(projects)
-				.where(eq(projects.id, projectId))
+				.where(eq(projects.id, projectRid))
 				.limit(1);
 			const [quote] = await db
 				.select({ companyId: quotes.companyId })
 				.from(quotes)
-				.where(eq(quotes.id, id))
+				.where(eq(quotes.id, rid))
 				.limit(1);
 			if (!project || !quote || project.companyId !== quote.companyId) {
 				return { error: "Quote belongs to a different company." };
 			}
 		}
-		values.projectId = projectId;
+		values.projectId = projectRid;
 	}
 	if (formData.has("valid_days")) values.validDays = Number(formData.get("valid_days")) || 30;
 	if (formData.has("quoted_cap_hours")) {
@@ -1935,7 +1999,7 @@ export const updateQuoteMetaAction = formAction(async (formData: FormData) => {
 	}
 	if (formData.has("start_date")) values.startDate = dateOrNull(formData.get("start_date"));
 	if (formData.has("end_date")) values.endDate = dateOrNull(formData.get("end_date"));
-	await db.update(quotes).set(values).where(eq(quotes.id, id));
+	await db.update(quotes).set(values).where(eq(quotes.id, rid));
 	await revalidate([
 		getQuoteQuery.keyFor(id),
 		getQuotesQuery.key,
@@ -1954,22 +2018,25 @@ export const importQuoteToProjectAction = formAction(async (formData: FormData) 
 	const quoteId = String(formData.get("quote_id") || "");
 	const projectId = String(formData.get("project_id") || "");
 	if (!quoteId || !projectId) return { error: "Quote and project are required." };
-	const [quote] = await db.select().from(quotes).where(eq(quotes.id, quoteId)).limit(1);
-	const [project] = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1);
+	const quoteRid = await resolveId("quote", quoteId);
+	const projectRid = await resolveId("project", projectId);
+	if (!quoteRid || !projectRid) return { error: "Quote or project not found." };
+	const [quote] = await db.select().from(quotes).where(eq(quotes.id, quoteRid)).limit(1);
+	const [project] = await db.select().from(projects).where(eq(projects.id, projectRid)).limit(1);
 	if (!quote || !project) return { error: "Quote or project not found." };
 	if (quote.companyId !== project.companyId) return { error: "Quote belongs to a different company." };
-	if (quote.projectId && quote.projectId !== projectId) return { error: "Quote is attached to another project." };
+	if (quote.projectId && quote.projectId !== projectRid) return { error: "Quote is attached to another project." };
 
-	await db.update(quotes).set({ projectId }).where(eq(quotes.id, quoteId));
+	await db.update(quotes).set({ projectId: projectRid }).where(eq(quotes.id, quoteRid));
 	// accepted quote = the contract: its dates win, but never clear the project's
 	const projectValues: Partial<typeof projects.$inferInsert> = {};
 	if (quote.startDate) projectValues.startDate = quote.startDate;
 	if (quote.endDate) projectValues.endDate = quote.endDate;
 	if (Object.keys(projectValues).length) {
-		await db.update(projects).set(projectValues).where(eq(projects.id, projectId));
+		await db.update(projects).set(projectValues).where(eq(projects.id, projectRid));
 	}
 
-	const imported = await importQuoteDeliverables(db, quoteId, projectId);
+	const imported = await importQuoteDeliverables(db, quoteRid, projectRid);
 	await revalidate([
 		getQuoteQuery.keyFor(quoteId),
 		getQuotesQuery.key,
@@ -1985,8 +2052,10 @@ export const upsertQuoteItemAction = formAction(async (formData: FormData) => {
 	"use server";
 	await requireAdmin();
 	const quoteId = String(formData.get("quote_id"));
+	const rid = await resolveId("quote", quoteId);
+	if (!rid) return { error: "Quote not found." };
 	const values = {
-		quoteId,
+		quoteId: rid,
 		group: (String(formData.get("group") || "required") === "optional" ? "optional" : "required") as "required" | "optional",
 		name: String(formData.get("name") || "").trim(),
 		detail: String(formData.get("detail") || "") || null,
@@ -2006,6 +2075,8 @@ export const deleteQuoteItemAction = formAction(async (formData: FormData) => {
 	"use server";
 	await requireAdmin();
 	const quoteId = String(formData.get("quote_id"));
+	const rid = await resolveId("quote", quoteId);
+	if (!rid) return { error: "Quote not found." };
 	await db.delete(quoteItems).where(eq(quoteItems.id, String(formData.get("item_id"))));
 	await revalidate([getQuoteQuery.keyFor(quoteId), getQuotesQuery.key]);
 	return { success: "Line item removed." };
@@ -2019,34 +2090,36 @@ export const setQuoteStatusAction = formAction(async (formData: FormData) => {
 	"use server";
 	await requireAdmin();
 	const id = String(formData.get("id"));
+	const rid = await resolveId("quote", id);
+	if (!rid) return { error: "Quote not found." };
 	const status = String(formData.get("status")) as QuoteStatus;
 	if (!QUOTE_STATUSES.includes(status)) return { error: "Invalid status." };
-	const [q] = await db.select().from(quotes).where(eq(quotes.id, id)).limit(1);
+	const [q] = await db.select().from(quotes).where(eq(quotes.id, rid)).limit(1);
 	if (!q) return { error: "Quote not found." };
 	if (q.status === status) return { success: `Already ${status}.` };
-	const items = await db.select().from(quoteItems).where(eq(quoteItems.quoteId, id));
+	const items = await db.select().from(quoteItems).where(eq(quoteItems.quoteId, rid));
 	const totals = computeQuoteTotals(items);
 	const [last] = await db
 		.select({ version: quoteVersions.version })
 		.from(quoteVersions)
-		.where(eq(quoteVersions.quoteId, id))
+		.where(eq(quoteVersions.quoteId, rid))
 		.orderBy(desc(quoteVersions.version))
 		.limit(1);
 	await db.insert(quoteVersions).values({
-		quoteId: id,
+		quoteId: rid,
 		version: (last?.version ?? 0) + 1,
 		status,
 		itemsJson: items,
 		subtotal: totals.total,
 	});
-	await db.update(quotes).set({ status }).where(eq(quotes.id, id));
+	await db.update(quotes).set({ status }).where(eq(quotes.id, rid));
 	// accepted → sync the project's fixed price to the everything-in total,
 	// and auto-import its required line items as deliverables (idempotent).
 	let importNote = "";
 	if (status === "accepted") {
 		if (q.projectId) {
 			await db.update(projects).set({ fixedPrice: totals.total }).where(eq(projects.id, q.projectId));
-			const imported = await importQuoteDeliverables(db, id, q.projectId);
+			const imported = await importQuoteDeliverables(db, rid, q.projectId);
 			importNote = acceptanceImportNote(imported, true);
 			if (imported > 0) await revalidate(getDeliverablesQuery.key);
 		} else {
@@ -2061,7 +2134,7 @@ export const setQuoteStatusAction = formAction(async (formData: FormData) => {
 	let notifyNote = "";
 	if (status === "sent" && q.status === "draft" && formData.get("notify") !== "0") {
 		try {
-			const res = await sendQuoteReadyEmail(id);
+			const res = await sendQuoteReadyEmail(rid);
 			if (res.ok) {
 				if (res.delivered > 0) notifyNote = ` Notified ${res.delivered} stakeholder${res.delivered === 1 ? "" : "s"}.`;
 				else if (res.note) notifyNote = ` ${res.note}`;
@@ -2114,10 +2187,12 @@ export const postProjectUpdateAction = formAction(async (formData: FormData) => 
 export const getProjectUpdatesQuery = query(async (projectId: string) => {
 	"use server";
 	await requireAdmin();
+	const rid = await resolveId("project", projectId);
+	if (!rid) return [];
 	return db
 		.select()
 		.from(projectUpdates)
-		.where(eq(projectUpdates.projectId, projectId))
+		.where(eq(projectUpdates.projectId, rid))
 		.orderBy(desc(projectUpdates.createdAt))
 		.limit(20);
 }, "project-updates");
@@ -2153,20 +2228,26 @@ export const getPeopleQuery = query(async () => {
 			.from(outreachProspects)
 			.leftJoin(companies, eq(outreachProspects.companyId, companies.id)),
 	]);
+	const memberSidMap = await shortIdsFor("contact", members.map((m) => m.id));
+	const memberCompanySidMap = await shortIdsFor("company", [...new Set(memberships.map((x) => x.companyId))]);
+	const prospectCompanySidMap = await shortIdsFor("company", [...new Set(prosp.flatMap((p) => (p.companyId ? [p.companyId] : [])))]);
 	return members.map((m) => ({
 		...m,
+		shortId: memberSidMap.get(m.id) ?? m.id,
 		extraEmails: extras.filter((e) => e.memberId === m.id).map((e) => e.email),
-		companies: memberships.filter((x) => x.memberId === m.id).map((x) => ({ id: x.companyId, name: x.companyName })),
+		companies: memberships.filter((x) => x.memberId === m.id).map((x) => ({ id: x.companyId, name: x.companyName, shortId: memberCompanySidMap.get(x.companyId) ?? x.companyId })),
 		prospects: prosp
 			.filter((pr) => pr.contactId === m.id)
-			.map((pr) => ({ id: pr.id, company: pr.company, companyId: pr.companyId ?? null, companyName: pr.companyName ?? null, stage: pr.stage })),
+			.map((pr) => ({ id: pr.id, company: pr.company, companyId: pr.companyId ?? null, companyName: pr.companyName ?? null, stage: pr.stage, shortId: pr.companyId ? prospectCompanySidMap.get(pr.companyId) ?? pr.companyId : null })),
 	}));
 }, "admin-people");
 
 export const getPersonQuery = query(async (id: string) => {
 	"use server";
 	await requireAdmin();
-	return getPersonDossier(id);
+	const rid = await resolveId("contact", id);
+	if (!rid) return null;
+	return getPersonDossier(rid);
 }, "admin-person");
 
 export const getSavedSearchesQuery = query(async () => {

@@ -22,6 +22,7 @@ import { listComponentTypes, getComponent, resolveCard, searchAll, linksFor, loa
 import { linkComponents, listLinks, UnknownKindError } from "~/lib/entity-links";
 import { nameKey, noteRead, requireRead, sessionKey } from "~/lib/read-gate";
 import { issueNumber } from "~/lib/issue-key";
+import { resolveId } from "~/lib/short-id";
 import { namedReadTools, namedWriteTools, NAMED_WRITES, rowForNamedRead } from "~/registry/registry";
 import { createVideo, setProspectVideo } from "~/lib/videos";
 import { createFunnel, createFunnelRun, importRunItems, recordStageVerdict } from "~/lib/funnels";
@@ -248,9 +249,15 @@ function oauthAuthMethod(raw: unknown): OAuthAuthMethod | null {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// uuid passthrough; short id → uuid; unknown → "" (the UUID_RE gates below reject).
+async function resolveKindId(kind: string, raw: string): Promise<string> {
+	if (!raw || UUID_RE.test(raw)) return raw;
+	return (await resolveId(kind, raw)) ?? "";
+}
+
 async function resolveIssueId(id: string): Promise<string> {
 	const number = issueNumber(id);
-	if (number === null) return id;
+	if (number === null) return resolveKindId("issue", id);
 	const [row] = await db.select({ id: issues.id }).from(issues).where(eq(issues.number, number)).limit(1);
 	return row?.id ?? "";
 }
@@ -2235,11 +2242,11 @@ export async function POST(event: APIEvent) {
 								break;
 							}
 							// same id discipline as every component read: validate BEFORE any db round-trip
-							const id = kind === "issue" ? await resolveIssueId(inputId) : inputId;
+							const id = kind === "issue" ? await resolveIssueId(inputId) : await resolveKindId(kind, inputId);
 							if (kind !== "short-link" && !UUID_RE.test(id)) {
 								result = { error: kind === "issue" && issueNumber(inputId) !== null && !id
 									? `no issue ${inputId}`
-									: `"${inputId}" is not a valid ${kind} id (uuid expected${kind === "issue" ? " or ISS-<n> key" : "; short-link takes its slug"})` };
+									: `"${inputId}" is not a valid ${kind} id (uuid or short id expected${kind === "issue" ? " or ISS-<n> key" : "; short-link takes its slug"})` };
 								break;
 							}
 							const card = await resolveCard({ kind, id });
@@ -2477,9 +2484,9 @@ export async function POST(event: APIEvent) {
 							break;
 						}
 						// update_<kind>
-						const rowId = String(toolArgs.id ?? "");
+						const rowId = await resolveKindId(kind, String(toolArgs.id ?? ""));
 						if (!UUID_RE.test(rowId)) {
-							result = { error: `"${rowId}" is not a valid ${kind} id (uuid expected)` };
+							result = { error: `"${toolArgs.id ?? ""}" is not a valid ${kind} id (uuid or short id expected)` };
 							break;
 						}
 						const rows = (await db.select().from(def.table!).where(eq(tbl.id, rowId)).limit(1)) as unknown as Record<string, unknown>[];
@@ -2688,8 +2695,8 @@ export async function POST(event: APIEvent) {
 							break;
 					}
 					case "link_components": {
-						const fromRef = { kind: String(toolArgs.from_kind ?? ""), id: String(toolArgs.from_id ?? "") };
-						const toRef = { kind: String(toolArgs.to_kind ?? ""), id: String(toolArgs.to_id ?? "") };
+						const fromRef = { kind: String(toolArgs.from_kind ?? ""), id: await resolveKindId(String(toolArgs.from_kind ?? ""), String(toolArgs.from_id ?? "")) };
+						const toRef = { kind: String(toolArgs.to_kind ?? ""), id: await resolveKindId(String(toolArgs.to_kind ?? ""), String(toolArgs.to_id ?? "")) };
 								const hint = "read BOTH endpoints first (their get_<kind> read, search_components, or list_links)";
 						const rgFrom = requireRead(readSession, `${fromRef.kind}:${fromRef.id}`, hint);
 						if (!rgFrom.ok) {
@@ -2719,9 +2726,10 @@ export async function POST(event: APIEvent) {
 							result = { error: `unknown kind "${kind}" — call list_component_types` };
 							break;
 						}
-						const links = await listLinks({ kind, id: String(toolArgs.id ?? "") });
+						const id = await resolveKindId(kind, String(toolArgs.id ?? ""));
+						const links = await listLinks({ kind, id });
 						noteRead(readSession,
-							[`${kind}:${String(toolArgs.id ?? "")}`,
+							[`${kind}:${id}`,
 								...links.owners.map((o) => `${o.card.kind}:${o.card.id}`),
 								...links.children.map((c) => `${c.card.kind}:${c.card.id}`),
 								...links.links.map((l) => `${l.card.kind}:${l.card.id}`)],
@@ -3101,9 +3109,9 @@ export async function POST(event: APIEvent) {
 						break;
 					}
 					case "update_quote": {
-						const quoteId = String(toolArgs.quote_id ?? "");
+						const quoteId = await resolveKindId("quote", String(toolArgs.quote_id ?? ""));
 						if (!UUID_RE.test(quoteId)) {
-							result = { error: '"quote_id" is not a valid quote id (uuid expected — get_quote/list_quotes have ids)' };
+							result = { error: '"quote_id" is not a valid quote id (uuid or short id expected — get_quote/list_quotes have ids)' };
 							break;
 						}
 						const [q] = await db.select().from(quotes).where(eq(quotes.id, quoteId)).limit(1);

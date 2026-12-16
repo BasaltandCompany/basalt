@@ -25,9 +25,9 @@ export default function ProofQueue() {
 	createEffect(() => data(), (rows) => {
 		if (rows) ingestKind("proof", rows.flatMap((r) => r.proof ? [r.proof as unknown as PoolRow] : []), { reconcile: true, refetch: () => void revalidate(getProofQueueQuery.key) });
 	});
-	const rows = () => (data() ?? []).map((r) => ({ ...r, proof: r.proof ? poolRow<ProjectProof>("proof", r.proof.id) ?? r.proof : null }));
+	const rows = () => (data() ?? []).map((r) => ({ ...r, proof: r.proof ? { ...(poolRow<ProjectProof>("proof", r.proof.id) ?? r.proof), shortId: r.proof.shortId } : null }));
 	const due = (row: ReturnType<typeof rows>[number]) => !row.proof || !!row.proof.followUpOn && row.proof.followUpOn <= today;
-	const visible = () => rows().filter((r) => (!search.project || r.project.id === search.project) && (!dueOnly() || due(r)));
+	const visible = () => rows().filter((r) => (!search.project || r.project.id === search.project || r.shortId === search.project) && (!dueOnly() || due(r)));
 	async function start(projectId: string) {
 		if (busy()) return;
 		setBusy(projectId); setError("");
@@ -61,10 +61,10 @@ export default function ProofQueue() {
 		<Show when={error()}><p role="alert">{error()}</p></Show>
 		<Table><TableHeader><TableRow><TableHead>Project</TableHead><TableHead>Next step</TableHead><TableHead>Follow-up</TableHead><TableHead>Action</TableHead></TableRow></TableHeader>
 			<TableBody><For each={visible()}>{(r) => <TableRow>
-				<TableCell><a href={`/admin/projects/${r.project.id}`}>{r.project.name}</a><div class="muted">{r.companyName} · {r.project.status}</div></TableCell>
+				<TableCell><a href={`/admin/projects/${r.shortId}`}>{r.project.name}</a><div class="muted">{r.companyName} · {r.project.status}</div></TableCell>
 				<TableCell>{proofStage(r.proof, r.project.companyId)}</TableCell>
 				<TableCell>{r.proof?.followUpOn ?? (r.proof ? "Not scheduled" : "At kickoff")}<Show when={r.proof && due(r)}><strong> · Due</strong></Show></TableCell>
-				<TableCell><Show when={r.proof} fallback={<Button type="button" disabled={!!busy()} onClick={() => void start(r.project.id)}>{busy() === r.project.id ? "Creating…" : "Capture baseline"}</Button>}>{(p) => <a href={`/admin/proof/${p().id}`}>Open proof</a>}</Show></TableCell>
+				<TableCell><Show when={r.proof} fallback={<Button type="button" disabled={!!busy()} onClick={() => void start(r.project.id)}>{busy() === r.project.id ? "Creating…" : "Capture baseline"}</Button>}>{(p) => <a href={`/admin/proof/${r.proof!.shortId}`}>Open proof</a>}</Show></TableCell>
 			</TableRow>}</For></TableBody>
 		</Table>
 		<Show when={data() && visible().length === 0}><p class="muted">No projects match this view.</p></Show>
