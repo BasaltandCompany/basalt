@@ -1,5 +1,6 @@
 import { query } from "@solidjs/router";
 import { getCurrentUser } from "./session";
+import { requireAdmin } from "./admin-session";
 import { supabaseService } from "~/lib/supabase";
 
 const BUCKET_COUNT = 2400; // ~1.5s per bucket for a 1h meeting
@@ -15,6 +16,7 @@ export interface Waveform {
  *  Returns null when unauthorized or audio missing. */
 export const getWaveformQuery = query(async (path: string) => {
 	"use server";
+	await requireAdmin();
 	const user = await getCurrentUser();
 	if (!user) return null;
 	return computeWaveform(path);

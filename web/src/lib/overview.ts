@@ -3,6 +3,7 @@ import { redirect } from "@solidjs/web";
 import { eq, and, inArray, desc, sql, getTableColumns, count } from "drizzle-orm";
 import { Resend } from "resend";
 import { getAuthedClient } from "./session";
+import { requireAdmin } from "./admin-session";
 import { db } from "~/db";
 import {
 	deliverables,
@@ -223,6 +224,7 @@ export const DELIVERABLE_STATUS_META: Record<
 
 export const getOverviewQuery = query(async (): Promise<OverviewData> => {
 	"use server";
+	await requireAdmin();
 	const supabase = await getAuthedClient();
 	if (!supabase) throw redirect("/admin/login");
 

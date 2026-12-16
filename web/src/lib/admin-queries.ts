@@ -2419,6 +2419,7 @@ export const getGithubLinkPreviewQuery = query(
 
 export const linkGithubIdentityAction = formAction(async (formData: FormData) => {
 	"use server";
+	await requireAdmin();
 	const supabase = await getAuthedClient();
 	if (!supabase) throw redirect("/admin/login");
 	const user = await getCurrentUser();
