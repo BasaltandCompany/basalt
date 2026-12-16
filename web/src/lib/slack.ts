@@ -150,13 +150,3 @@ export async function syncSlack(opts: { days?: number; maxChannels?: number } = 
 
 	return { users, channels, messages };
 }
-
-/** Newest slack message time — used to skip extraction when nothing new. */
-export async function newestSlackMessageAt(): Promise<Date | null> {
-	const [row] = await db
-		.select({ at: slackMessages.messageAt })
-		.from(slackMessages)
-		.orderBy(desc(slackMessages.messageAt))
-		.limit(1);
-	return row?.at ?? null;
-}

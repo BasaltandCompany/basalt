@@ -19,6 +19,7 @@ function noStore() { getRequestEvent()?.response.headers.set("Cache-Control", "p
 
 export const getProofQueueQuery = query(async () => {
 	"use server";
+	await requireAdmin();
 	noStore();
 	const rows = await db.select({ project: projects, proof: projectProofs, companyName: companies.name })
 		.from(projects).innerJoin(companies, eq(projects.companyId, companies.id))

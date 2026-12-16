@@ -4,7 +4,7 @@
 // drizzle schema/singleton directly (the separate service's db.ts is gone).
 import { and, eq, gte, notLike, sql } from "drizzle-orm";
 import { db } from "~/db";
-import { companies, entityLinks, pullRequests, reviewerInstallations, reviewerReviews } from "~/db/schema";
+import { entityLinks, pullRequests, reviewerInstallations, reviewerReviews } from "~/db/schema";
 import type { Lane } from "./caps";
 
 export type ReviewRow = typeof reviewerReviews.$inferInsert;
@@ -40,24 +40,8 @@ export async function setApproved(installationId: number, approved: boolean) {
 	await db.update(reviewerInstallations).set({ approved }).where(eq(reviewerInstallations.installationId, installationId));
 }
 
-export async function setEnabled(installationId: number, enabled: boolean) {
-	await db.update(reviewerInstallations).set({ enabled }).where(eq(reviewerInstallations.installationId, installationId));
-}
-
-export async function setSteward(installationId: number, steward: boolean) {
-	await db.update(reviewerInstallations).set({ steward }).where(eq(reviewerInstallations.installationId, installationId));
-}
-
-export async function setApprovalsMode(installationId: number, mode: string) {
-	await db.update(reviewerInstallations).set({ approvalsMode: mode }).where(eq(reviewerInstallations.installationId, installationId));
-}
-
 export async function setCompany(installationId: number, companyId: string | null) {
 	await db.update(reviewerInstallations).set({ companyId }).where(eq(reviewerInstallations.installationId, installationId));
-}
-
-export async function listInstallations() {
-	return db.select().from(reviewerInstallations).orderBy(reviewerInstallations.createdAt);
 }
 
 /** Sandbox callbacks survive service restarts: the in-memory pending map is
@@ -74,10 +58,6 @@ export async function claimSpawnedJob(jobId: string): Promise<ReviewRow | null> 
 		.where(and(eq(reviewerReviews.sandboxTaskId, jobId), eq(reviewerReviews.status, "spawned")))
 		.returning();
 	return claimed ?? null;
-}
-
-export async function listCompanies() {
-	return db.select({ id: companies.id, name: companies.name }).from(companies).orderBy(companies.name);
 }
 
 export async function recordReview(row: ReviewRow) {
@@ -158,11 +138,6 @@ export async function linkEntity(fromKind: string, fromId: string, toKind: strin
 		.insert(entityLinks)
 		.values({ fromKind, fromId, toKind, toId, linkType: "fix", createdBy: "agent", context: context ?? null })
 		.onConflictDoNothing();
-}
-
-/** Recent reviews for the /admin page. */
-export async function recentReviews(limit = 20) {
-	return db.select().from(reviewerReviews).orderBy(sql`${reviewerReviews.createdAt} desc`).limit(limit);
 }
 
 export type FixAttempts = { in24h: number; atSha: number };

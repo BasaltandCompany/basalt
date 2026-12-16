@@ -276,11 +276,6 @@ export async function ensureIcpFunnel() {
 	}
 }
 
-export async function getFunnel(funnelId: string) {
-	const [f] = await db.select().from(funnels).where(eq(funnels.id, funnelId)).limit(1);
-	return f ?? null;
-}
-
 /** Stage keys of the funnel a run belongs to. */
 export async function getRunStages(runId: string): Promise<{ run: typeof funnelRuns.$inferSelect; stages: FunnelStage[] } | null> {
 	const [row] = await db

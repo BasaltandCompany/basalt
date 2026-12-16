@@ -1,20 +1,20 @@
 name: Model check
 
 # TLA+ models of the repo's implicit state machines (tlaplus/*.tla) are
-# checked with everystate (TLC-compatible, no Java). Every model header
-# cites the source file(s) it mirrors; a PR that touches either side
-# re-checks them, so a race fix that regresses fails CI with a trace.
+# checked with everystate (TLC-compatible, no Java). scripts/check-tla-coverage.sh
+# is the whole gate: stale citations, manifest coverage (every stateful source
+# in tlaplus/stateful-sources.txt must be modeled), and everystate on every
+# model. Triggers are deliberately wide (all of web/src/lib + api routes):
+# over-running a fast check beats a state machine change that slips through.
 #
-# Run locally:  npx everystate@0.4.3 tlaplus/EmailOutbox.tla   (etc.)
+# Run locally:  bun run tla:check
 on:
   pull_request:
     paths:
       - 'tlaplus/**'
-      - 'web/src/lib/email-outbox.ts'
-      - 'web/src/lib/scheduler.ts'
-      - 'web/src/lib/docs.ts'
-      - 'web/src/lib/brain/cycle-runner.ts'
-      - 'web/src/lib/client-queries.ts'
+      - 'web/src/lib/**'
+      - 'web/src/routes/api/**'
+      - 'scripts/check-tla-coverage.sh'
   push:
     branches: [main]
     paths: ['tlaplus/**']
@@ -30,11 +30,5 @@ jobs:
         with:
           node-version: 22
 
-      - name: Check all models
-        run: |
-          fail=0
-          for f in tlaplus/*.tla; do
-            echo "== $f"
-            npx everystate@0.4.3 "$f" || fail=1
-          done
-          exit $fail
+      - name: Coverage + model check
+        run: scripts/check-tla-coverage.sh

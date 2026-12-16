@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
-import postgres from "postgres";
+import { SQL } from "bun";
 import dotenv from "dotenv";
+import { loginAdmin } from "./helpers";
 
 dotenv.config();
 dotenv.config({ override: true, path: ".env.local" });
@@ -27,12 +28,24 @@ test.beforeAll(async () => {
 		throw new Error(`admin seed failed: ${res.status} ${JSON.stringify(body).slice(0, 200)}`);
 	}
 	// A project to log time against.
-	const sql = postgres(process.env.DATABASE_URL!, { max: 1 });
+	const sql = new SQL(process.env.DATABASE_URL!, { max: 1 });
 	const [{ count }] = await sql`
 		select count(*)::int as count from projects where status = 'active'
 	`;
-	await sql.end();
+	await sql.close();
 	if (count === 0) throw new Error("need at least one active project for the log-time form");
+	// Admin role: app_metadata is service-role-writable only — the GoTrue admin
+	// API cannot set it. Same stamp dev-setup.sh gives the manual admin (ISS-181).
+	// auth.users lives in the AUTH database (SUPABASE_URL's postgres db —
+	// API port + 1), NOT the app's DATABASE_URL (locally the app's madcactus
+	// db; in CI they coincide).
+	const authUrl = new URL(process.env.SUPABASE_URL!);
+	authUrl.port = String(Number(authUrl.port) + 1);
+	const grant = new SQL(`postgresql://postgres:postgres@${authUrl.host}/postgres`, { max: 1 });
+	const granted = await grant`update auth.users
+		set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role":"admin"}'::jsonb
+		where email = ${ADMIN_EMAIL} returning email`;
+	if (granted.length !== 1) throw new Error(`admin role grant updated ${granted.length} rows — seed failed?`);
 });
 
 test("log time updates the dashboard without an uncaught client exception", async ({ page }) => {
@@ -42,11 +55,7 @@ test("log time updates the dashboard without an uncaught client exception", asyn
 		if (m.type() === "error" && /REACTIVITY|CLEANUP_IN/i.test(m.text())) errors.push(m.text());
 	});
 
-	await page.goto("/admin/login");
-	await page.fill('input[name="email"]', ADMIN_EMAIL);
-	await page.fill('input[name="password"]', PASSWORD);
-	await page.click('button[type="submit"]');
-	await page.waitForTimeout(2000);
+	await loginAdmin(page);
 
 	await page.goto("/admin");
 	await page.waitForSelector('form:has(textarea[name="description"])');

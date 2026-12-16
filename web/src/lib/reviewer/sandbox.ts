@@ -49,10 +49,6 @@ export function getPending(jobId: string): Pending | undefined {
 export function dropPending(jobId: string): void {
 	pending.delete(jobId);
 }
-export function markStopped(jobId: string): void {
-	const p = pending.get(jobId);
-	if (p) p.stopped = true;
-}
 export function pendingStopped(jobId: string): boolean {
 	return pending.get(jobId)?.stopped ?? false;
 }

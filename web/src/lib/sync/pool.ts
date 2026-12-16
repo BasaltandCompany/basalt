@@ -172,7 +172,3 @@ export function settleTxGuards(tx: { kind: string; rowId: string; op: string; ch
 	}
 	for (const [field, guard] of guards) guards.set(field, { to: guard.to, until } satisfies Guard);
 }
-
-export function hasLiveGuards(kind: string, id: string): boolean {
-	return guardedFields(overlay, kind, id).size > 0;
-}

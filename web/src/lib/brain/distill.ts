@@ -752,8 +752,6 @@ ${patterns.map((p) => `- [${p.id}] ${p.direction}: "${p.rule}" matches /${p.patt
 
 // ── cycle orchestrator ─────────────────────────────────────────────
 
-const CYCLE_STALE_MS = 24 * 3600_000;
-
 /** Full brain cycle: deterministic phases, then LLM distillation. */
 export async function runCycle(
 	opts: { skipLlm?: boolean; reprocessTranscripts?: boolean; slack?: boolean } = {},
@@ -817,12 +815,4 @@ export async function runCycle(
 	out.weight = await recomputeWeight();
 	await setCursor("last_cycle_at", new Date().toISOString());
 	return out;
-}
-
-/** Lazy trigger: run the cycle in the background if it's been >24h. */
-export async function maybeRunCycle(): Promise<boolean> {
-	const last = await getCursor("last_cycle_at");
-	if (last && Date.now() - new Date(last).getTime() < CYCLE_STALE_MS) return false;
-	void runCycle().catch(() => {});
-	return true;
 }

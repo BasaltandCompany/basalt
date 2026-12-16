@@ -1,0 +1,18 @@
+# Declared stateful sources — every line must be cited by a tlaplus/*.tla
+# header (`Code: <path>`), or scripts/check-tla-coverage.sh fails with the
+# exact artifact to create. New state machine here = new model in tlaplus/.
+web/src/lib/email-outbox.ts          # EmailOutbox
+web/src/lib/scheduler.ts             # EmailOutbox (cron tick drives the outbox)
+web/src/lib/docs.ts                  # DocPublish
+web/src/lib/brain/cycle-runner.ts    # BrainCycle
+web/src/lib/client-queries.ts        # QuoteSign
+web/src/lib/sync/transactions.ts     # SyncTx
+web/src/routes/api/tx.ts             # SyncTx
+web/src/lib/admin-session.ts         # AccessGate
+web/src/lib/videos.ts                # VideoWatch
+web/src/lib/funnels.ts               # FunnelRun
+web/src/lib/funnel-scheduler.ts      # FunnelRun
+web/src/lib/drop-share.ts            # SecureShare
+web/src/routes/api/secure-shares/[id].ts  # SecureShare
+web/src/routes/api/brain-mcp.ts      # IssueStatus (issue transitions in the MCP tools)
+web/src/lib/sync/sync-server.ts      # IssueStatus (tx vocabulary gate)

@@ -90,21 +90,3 @@ export const assignAgentRunAction = formAction(async (fd: FormData) => {
 	await revalidate(getDeliverableAgentTotalsQuery.key);
 	return { success: "Linked. Agent runtime and usage now appear on the deliverable." };
 }, "assignAgentRun");
-
-export const dismissAgentRunAction = formAction(async (fd: FormData) => {
-	"use server";
-	await requireAdmin();
-	const id = String(fd.get("id") ?? "");
-	if (!uuid.test(id)) return { error: "Agent run not found." };
-	const changed = await db.transaction(async (tx) => {
-		const [run] = await tx.select({ id: agentRuns.id }).from(agentRuns).where(eq(agentRuns.id, id)).limit(1).for("update");
-		if (!run) return false;
-		await tx.delete(entityLinks).where(and(eq(entityLinks.fromKind, "agent-run"), eq(entityLinks.fromId, id), eq(entityLinks.linkType, "attribution")));
-		await tx.update(agentRuns).set({ status: "dismissed" }).where(eq(agentRuns.id, id));
-		return true;
-	});
-	if (!changed) return { error: "Agent run not found." };
-	await revalidate(getAgentRunsQuery.key);
-	await revalidate(getDeliverableAgentTotalsQuery.key);
-	return { success: "Excluded from deliverable totals; raw usage retained." };
-}, "dismissAgentRun");

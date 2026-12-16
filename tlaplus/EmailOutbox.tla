@@ -4,6 +4,7 @@
 (* with the atomic claim + dispatch-token fix applied. Code:               *)
 (* web/src/db/schema.ts (email_outbox.dispatch_token),                     *)
 (* web/src/lib/email-outbox.ts (sendOutboxInner: conditional claim UPDATE  *)
+(* scheduler tick: web/src/lib/scheduler.ts                                *)
 (* ... WHERE status IN (draft, failed) AND gmail_message_id IS NULL;       *)
 (* sent/failed writes guarded by dispatch_token), web/src/lib/             *)
 (* scheduler.ts (stale reclaim clears the token, so a dead send's settle   *)

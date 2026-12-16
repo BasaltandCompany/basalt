@@ -35,3 +35,8 @@ bun run db:generate   # drizzle-kit generate → supabase/migrations/<timestamp>
 - Don't run migration SQL manually.
 - CI (`.github/workflows/migrations.yml`) replays every migration in filename order on a fresh database and fails if any `.sql` is missing from the journal. Run the same replay locally before pushing if you touched migrations.
 - If history is already broken (dup/misnumbered file): delete the bad `.sql` + its snapshot + journal entry, regenerate from schema.ts, and guard any table that may already exist on prod with `CREATE TABLE IF NOT EXISTS` — see `20260908213612_short_links_voice_lesson_reviews.sql`.
+- Merge conflicts in `supabase/migrations/meta/*` (snapshot idx/prevId collisions when main moves fast) follow `docs/drizzle-snapshot-conflicts.md` — fix the chain BEFORE regenerating your delta on top of it, and never accept a regen diff containing tables you didn't touch (that's a stale snapshot emitting drops).
+
+## Formal models (TLA+) — mechanical, not optional
+
+State machines carry a checked model in `tlaplus/`. The gate is `bun run tla:check` (CI: `model-check.yml`): it fails when a source in `tlaplus/stateful-sources.txt` has no model citing it, when a model cites a deleted file, or when any model fails everystate. Adding or changing a state machine: copy `tlaplus/_TEMPLATE.tla` + `.cfg` to `tlaplus/<Name>.tla`, mirror the transitions, cite `Code: <path>` in the header, and add any new stateful source to `stateful-sources.txt` — the failure message names the exact artifact. Conjunction bullets in `.tla` files must align at the first `/\` column; deeper indentation silently detaches them.

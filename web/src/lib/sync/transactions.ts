@@ -44,9 +44,6 @@ let draining = false;
 let backoff = 0;
 let booted = false;
 
-export function pendingCount(kind?: string): number {
-	return queue.filter((id) => !kind || txStore[id]?.kind === kind).length;
-}
 
 /**
  * One UI interaction = one transaction. Applies the patch to the pool
@@ -205,18 +202,6 @@ export async function bootSyncQueue(): Promise<void> {
 	kickDrain();
 }
 
-/** A page just seeded `kind` — replay any pending txs for it so the seed
- *  (server state) doesn't erase locally-pending changes from a previous tab
- *  session. Called from sync-client's ingestKind. */
-export function replayForKind(kind: string): void {
-	for (const tx of Object.values(txStore)) {
-		if (tx.kind !== kind || tx.status !== "pending") continue;
-		if (!poolRow(kind, tx.rowId) && tx.op === "update") continue; // row gone server-side; drain will resolve it
-		applyTxToPool(tx);
-		guardTx(tx);
-	}
-	kickDrain();
-}
 
 // retry hooks: network back, tab visible again
 if (typeof window !== "undefined") {

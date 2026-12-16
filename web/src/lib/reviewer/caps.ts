@@ -36,11 +36,6 @@ export function startModel(lane: Lane, install: Verdict, global: Verdict, primar
 	return fallbacks[0] ?? primary;
 }
 
-/** True when only free-tier models may serve at all. */
-export function fallbackOnly(global: Verdict, install: Verdict): boolean {
-	return global === "fallback-only" || install === "fallback-only";
-}
-
 export function installCaps(env: ReviewerEnv): Caps {
 	return { fast: env.installMonthlyReviews, deep: env.installMonthlyDeep, fix: env.installMonthlyFixes, audit: env.installMonthlyPrAudits };
 }

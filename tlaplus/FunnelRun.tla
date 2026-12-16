@@ -8,6 +8,7 @@
 (* 2. funnel_schedules enrichment day-claim (funnel-scheduler.ts:83-94):   *)
 (*    lastEnrichAt stamps BEFORE the slow run; claim is a conditional       *)
 (*    UPDATE with the guard re-checked in the outer WHERE (atomic).        *)
+(* Code: web/src/lib/funnels.ts, web/src/lib/funnel-scheduler.ts           *)
 (***************************************************************************)
 EXTENDS Naturals
 

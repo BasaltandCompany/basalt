@@ -6,9 +6,9 @@
 import { Resend } from "resend";
 import type { Doc } from "~/db/schema";
 import { postToLinkedIn, commentOnLinkedIn } from "~/lib/social";
-import { markdownToPostText, newsletterSubject, markdownToHtml, renderIssueBody, renderIssueEmail, emailFooterHtml, EMAIL_FOOTER_HTML } from "~/lib/publish-core";
+import { markdownToPostText, newsletterSubject, markdownToHtml, renderIssueBody, renderIssueEmail, EMAIL_FOOTER_HTML } from "~/lib/publish-core";
 
-export { markdownToPostText, newsletterSubject, markdownToHtml, renderIssueBody, renderIssueEmail, emailFooterHtml, EMAIL_FOOTER_HTML };
+export { markdownToPostText, newsletterSubject, markdownToHtml, renderIssueBody, renderIssueEmail, EMAIL_FOOTER_HTML };
 
 const ALERT_EMAIL = process.env.ALERT_EMAIL ?? "cpfeifer@basalt.ac";
 const NEWSLETTER_FROM = process.env.NEWSLETTER_FROM ?? "Collin Pfeifer <dispatch@basalt.ac>";

@@ -31,8 +31,6 @@ import {
 import { SPEC, pt, CONTENT_W, CONTENT_H } from "~/lib/page-spec";
 import { normalizeDocMarkdown } from "~/lib/doc-markdown";
 
-export const PAGEBREAK_MD = "<!-- pagebreak -->";
-
 // ── inline ────────────────────────────────────────────────────────────────
 // ponytail: flat regex tokenizer — **bold**, *italic*, `code`, [text](url).
 // No nesting (bold-italic, links inside bold). Upgrade path: walk the inline

@@ -148,6 +148,13 @@ export async function tick(): Promise<{ docs: number; emails: number }> {
 const KEY = Symbol.for("madcactus.publish-scheduler");
 
 export function startScheduler(): void {
+	if (process.env.E2E === "1") {
+		// e2e: the boot tick's digest/automation jobs deadlock fresh-seeded
+		// login flows (weekly digest held project_updates while the first
+		// admin login's SSR read them) and background writes break
+		// deterministic fixtures. Playwright's webServer sets E2E=1.
+		return;
+	}
 	const g = globalThis as Record<symbol, unknown>;
 	if (g[KEY]) return;
 	g[KEY] = true;

@@ -1,18 +1,19 @@
 import { test, expect, type Page } from "@playwright/test";
-import postgres from "postgres";
+import { SQL } from "bun";
 import dotenv from "dotenv";
-
+import { loginAdmin, ADMIN_EMAIL, PASSWORD } from "./helpers";
 dotenv.config();
-dotenv.config({ override: true, path: ".env.local" });
 
 // Hours per quote part: Log Time attributes entries to a quote line item, the
 // per-part burn summary updates, the entry shows its part, and the quote page
 // shows logged hours per line. Covers BOTH log surfaces — the project page
 // form and the dashboard quick-log form.
-const ADMIN_EMAIL = "e2e-admin@basalt.test";
-const PASSWORD = "e2e-cactus-2026!";
+/** The login form is inert until hydration — loginAdmin waits for it. */
+async function login(page: Parameters<typeof loginAdmin>[0]) {
+	await loginAdmin(page);
+}
 
-const sql = postgres(process.env.DATABASE_URL!, { max: 1 });
+const sql = new SQL(process.env.DATABASE_URL!, { max: 1 });
 const STAMP = Date.now();
 const PART_NAME = `Build the thing ${STAMP}`;
 const OPTIONAL_PART_NAME = `Polish pass ${STAMP}`;
@@ -36,7 +37,19 @@ test.beforeAll(async () => {
 	if (!res.ok && body.error_code !== "email_exists") {
 		throw new Error(`admin seed failed: ${res.status} ${JSON.stringify(body).slice(0, 200)}`);
 	}
-	// Fresh company → project → quote with two parts, self-contained per run.
+	// Admin role: app_metadata is service-role-writable only — the GoTrue admin
+	// API cannot set it. AFTER the seed above, same stamp dev-setup.sh gives
+	// the manual admin (ISS-181). auth.users lives in the AUTH database
+	// (SUPABASE_URL's postgres db — API port + 1), NOT the app's DATABASE_URL,
+	// which locally points at the app's madcactus db. In CI they coincide.
+	const authUrl = new URL(process.env.SUPABASE_URL!);
+	authUrl.port = String(Number(authUrl.port) + 1);
+	const authDb = new SQL(`postgresql://postgres:postgres@${authUrl.host}/postgres`, { max: 1 });
+	const granted = await authDb`update auth.users
+		set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role":"admin"}'::jsonb
+		where email = ${ADMIN_EMAIL} returning email`;
+	await authDb.close();
+	if (granted.length !== 1) throw new Error(`admin role grant updated ${granted.length} rows — seed failed?`);
 	[companyId] = (await sql`
 		insert into companies (name) values (${"e2e parts co " + STAMP}) returning id`).map((r) => r.id);
 	[projectId] = (await sql`
@@ -60,24 +73,9 @@ test.afterAll(async () => {
 	// Cascade deletes: project → quote/doc/entries.
 	await sql`delete from projects where id = ${projectId}`;
 	await sql`delete from companies where id = ${companyId}`;
-	await sql.end();
+	await sql.close();
 });
 
-/** The login form is inert until hydration — retry the submit until /admin. */
-async function login(page: Page) {
-	await page.goto("/admin/login");
-	for (let i = 0; i < 5; i++) {
-		await page.fill('input[name="email"]', ADMIN_EMAIL);
-		await page.fill('input[name="password"]', PASSWORD);
-		await Promise.all([
-			page.waitForURL("**/admin", { timeout: 4000 }).catch(() => {}),
-			page.click('button[type="submit"]'),
-		]);
-		if (page.url().endsWith("/admin")) return;
-		await page.waitForTimeout(1000);
-	}
-	throw new Error("login never landed on /admin");
-}
 
 async function selectPart(page: Page, name: string) {
 	const partSelect = page.locator('select[name="quote_item_id"]');
@@ -95,8 +93,9 @@ test("project page: log time against a quote part updates the burn summary, entr
 
 	// The Quote part select lists the quote's line items with quoted hours.
 	const partSelect = page.locator('select[name="quote_item_id"]');
-	await expect(partSelect).toBeVisible();
-	await expect(partSelect.locator("option", { hasText: PART_NAME })).toHaveText(/quoted 2h/);
+	// cold vite compiles the heavy project route on first load — 20s for the first assertions
+	await expect(partSelect).toBeVisible({ timeout: 20_000 });
+	await expect(partSelect.locator("option", { hasText: PART_NAME })).toHaveText(/quoted 2h/, { timeout: 20_000 });
 
 	// Burn summary starts at 0h logged for both parts.
 	const burn = page.locator("div", { hasText: "Hours per quote part" }).locator("visible=true").first();

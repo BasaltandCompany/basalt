@@ -56,11 +56,6 @@ export function renderReview(
 	return parts.join("\n") + FOOTER;
 }
 
-/** Markdown fallback when every model attempt failed to produce JSON. */
-export function renderRawFallback(text: string): string {
-	return text.trim() + FOOTER;
-}
-
 // ── Audit lane rendering (OpenSec-style) ─────────────────────────────
 // AuditFinding is structurally what the runner reports; importing the type
 // would make render depend on audit (audit already imports render).

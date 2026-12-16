@@ -1,5 +1,5 @@
 import { writeFileSync, mkdirSync } from "node:fs";
-import postgres from "postgres";
+import { SQL } from "bun";
 import dotenv from "dotenv";
 
 dotenv.config();
@@ -11,7 +11,7 @@ dotenv.config({ override: true, path: ".env.local" });
 const SUPABASE_URL = process.env.SUPABASE_URL!;
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY!;
 const SITE = (process.env.PUBLIC_SITE_URL ?? "http://localhost:3011").replace(/\/$/, "");
-const MAILPIT = "http://127.0.0.1:54324";
+const MAILPIT = process.env.MAILPIT_URL ?? "http://127.0.0.1:54324";
 const CLIENT_EMAIL = "e2e-client-a@basalt.test";
 const RIVAL_EMAIL = "e2e-client-b@basalt.test";
 const PASSWORD = "e2e-cactus-2026!";
@@ -30,7 +30,7 @@ async function healthCheck() {
 }
 
 async function seed() {
-	const sql = postgres(process.env.DATABASE_URL!, { max: 1 });
+	const sql = new SQL(process.env.DATABASE_URL!, { max: 1 });
 	try {
 		// Deterministic reruns: drop last run's fixtures, then reseed.
 		await sql.unsafe(`
@@ -68,7 +68,7 @@ async function seed() {
 		const rival = (await sql`select id from projects where name = 'E2E Project B'`)[0];
 		return rival.id as string;
 	} finally {
-		await sql.end();
+		await sql.close();
 	}
 }
 
