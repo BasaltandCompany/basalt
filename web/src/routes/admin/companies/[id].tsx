@@ -20,9 +20,6 @@ import {
 	deleteInvoiceAction,
 	updateCompanyAliasesAction,
 	getCompanyToolsQuery,
-	createToolAction,
-	updateToolAction,
-	deleteToolAction,
 	getCompanyValueQuery,
 	getReviewerReviewsQuery,
 	getCompanyReviewerUsageQuery,
@@ -94,9 +91,6 @@ export default function CompanyDetail() {
 	const reviewerUsage = createMemo(() => getCompanyReviewerUsageQuery(companyId()), { deferStream: true });
 	const companyReviews = createMemo(() => getReviewerReviewsQuery(companyId()), { deferStream: true });
 	const companyValue = createMemo(() => getCompanyValueQuery(companyId()), { deferStream: true });
-	const addTool = useAction(createToolAction);
-	const updateTool = useAction(updateToolAction);
-	const deleteTool = useAction(deleteToolAction);
 
 	const referer = () => `/admin/companies/${companyId()}`;
 	const today = new Date().toISOString().slice(0, 10);

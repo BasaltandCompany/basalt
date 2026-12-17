@@ -85,10 +85,23 @@ marks a kind read-only over the tx API (workflows only).
   Drafts, send, schedule, unsubscribe keep their existing flows.
 - **Outreach** — drag-to-stage and advance-with-preset are txs (pure /api/tx
   path; `nextActionAt` preset computed client-side via `STAGE_NEXT_DAYS`);
-  the `overrides` signal deleted.
+  the `overrides` signal deleted. The prospect edit dialog's stage +
+  next-action save is one tx too (`setOutreachStageAction`/
+  `setOutreachNextActionAction` deleted — they were the second copy of the
+  same write).
+- **Secure shares** — detail status toggle (close/reopen) is a tx; delete
+  keeps its endpoint (best-effort storage cleanup).
 - **Projects** — index list renders from the pool; detail status select and
   edit-dialog fields (name/rates/cap/dates/notes) are txs; company and
   engagement-type changes keep the action (FK + enum wiring).
+
+Not migrated, deliberately: `Layout`/`PortalLayout` `useLiveQueries`
+(poll→revalidate is the live-read layer for query-fed surfaces, not a
+second write path), `ConfirmButton` (UI plumbing around whichever path
+the call site chose), brain run/close-loop buttons (workflows), agent-run
+assignment (validates the FK target exists — beyond what validateTx can
+check), and the whole portal until the portal tx auth mode exists (Wave
+5 rule).
 
 ## Rollout guide: the rest of admin + client portal
 

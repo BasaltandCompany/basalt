@@ -1,10 +1,13 @@
 import { Title } from "@solidjs/meta";
-import { createMemo } from "solid-js";
-import { revalidate, useNavigate, useParams } from "@solidjs/router";
-import { createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import { useNavigate, revalidate, useParams } from "@solidjs/router";
+import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import ConfirmButton from "~/components/ConfirmButton";
 import Layout from "~/components/Layout";
 import { getShareDetail } from "~/lib/secure-share-queries";
+import { ingestKind } from "~/lib/sync/sync-client";
+import { transact } from "~/lib/sync/transactions";
+import { poolRow, poolSeeded } from "~/lib/sync/pool";
+import type { PoolRow } from "~/lib/sync/merge";
 import { Button } from "@basaltac/ui";
 
 const IDLE_LOCK_MS = 30_000; // his number — contents blur after 30s without input
@@ -15,6 +18,20 @@ export default function SecureShareDetail() {
 	const params = useParams();
 	const navigate = useNavigate();
 	const detail = createMemo(() => getShareDetail(params.id ?? ""), { deferStream: true });
+	// Pool-first share row: status flips render + apply optimistically; items stay query-fed.
+	createEffect(
+		() => detail()?.share,
+		(share) => {
+			if (!share) return;
+			ingestKind("secure-share", [share as unknown as PoolRow], { reconcile: false, refetch: () => void revalidate() });
+		},
+	);
+	const share = () => {
+		const d = detail()?.share;
+		if (!d) return undefined;
+		const row = poolSeeded("secure-share") ? poolRow("secure-share", params.id ?? "") : undefined;
+		return (row as unknown as typeof d) ?? d;
+	};
 	const [copied, setCopied] = createSignal(false);
 	const [viewed, setViewed] = createSignal<{ id: string; text: string } | null>(null);
 	const [viewError, setViewError] = createSignal("");
@@ -52,13 +69,12 @@ export default function SecureShareDetail() {
 		setViewed({ id: item.id, text: body.text });
 	}
 
+	const [statusError, setStatusError] = createSignal("");
+
 	async function toggleStatus(status: "open" | "closed") {
-		await fetch(`/api/secure-shares/${params.id}`, {
-			method: "PATCH",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ status }),
-		});
-		void revalidate();
+		setStatusError("");
+		const r = await transact({ kind: "secure-share", rowId: params.id ?? "", patch: { status }, label: status === "open" ? "Reopen link" : "Close link" });
+		if (r === "failed") setStatusError("Could not save the status — check your connection and try again.");
 	}
 
 	async function remove() {
@@ -68,7 +84,7 @@ export default function SecureShareDetail() {
 	}
 
 	const statusLabel = () => {
-		const s = detail()?.share;
+		const s = share();
 		if (!s) return "";
 		return s.expiresAt && new Date(s.expiresAt).getTime() < Date.now() ? "expired" : s.status;
 	};
@@ -82,12 +98,15 @@ export default function SecureShareDetail() {
 						<h1 class="page-title" style={{ display: "flex", "justify-content": "space-between", "align-items": "center", gap: "16px", "margin-bottom": "4px" }}>
 							{d().share.title}
 							<span style={{ display: "inline-flex", gap: "8px" }}>
-								<Button variant="outline" size="sm" type="button" onClick={() => void toggleStatus(d().share.status === "open" ? "closed" : "open")}>
-									{d().share.status === "open" ? "Close link" : "Reopen link"}
+								<Button variant="outline" size="sm" type="button" onClick={() => void toggleStatus(share()?.status === "open" ? "closed" : "open")}>
+									{share()?.status === "open" ? "Close link" : "Reopen link"}
 								</Button>
 								<ConfirmButton label="Delete" danger onConfirm={remove} />
 							</span>
 						</h1>
+						<Show when={statusError()}>
+							<p class="muted" style={{ margin: "0 0 8px", "font-size": "13px" }}>{statusError()}</p>
+						</Show>
 						<p class="page-subtitle">
 							{statusLabel()}
 							<Show when={d().share.projectName}> · {d().share.projectName}</Show>
