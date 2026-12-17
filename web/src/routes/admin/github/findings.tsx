@@ -4,7 +4,7 @@ import { revalidate, useAction } from "@solidjs/router";
 import { For, Show, Loading } from "solid-js";
 import Layout from "~/components/Layout";
 import { getUserQuery } from "~/lib/queries";
-import { getReviewerFindingsQuery, createFixRequestAction } from "~/lib/admin-queries";
+import { getReviewerFindingsQuery, createFixRequestAction, testFixPipelineAction } from "~/lib/admin-queries";
 import { transact } from "~/lib/sync/transactions";
 import { Button, Card } from "@basaltac/ui";
 
@@ -15,6 +15,26 @@ export default function AdminReviewerFindings() {
 	const user = createMemo(() => getUserQuery(), { deferStream: true });
 	const data = createMemo(() => getReviewerFindingsQuery(), { deferStream: true });
 	const fix = useAction(createFixRequestAction);
+	const testPipeline = useAction(testFixPipelineAction);
+	const [pipelineBusy, setPipelineBusy] = createSignal(false);
+	const [pipelineResult, setPipelineResult] = createSignal("");
+
+	async function submitPipelineTest() {
+		setPipelineBusy(true);
+		setPipelineResult("");
+		try {
+			const r = await testPipeline();
+			if (!r) {
+				setPipelineResult("No response from the pipeline check — check the server logs.");
+				return;
+			}
+			setPipelineResult(`${r.ok ? "ready" : "broken"} — ${r.steps.map((s) => `${s.ok ? "✓" : "✗"} ${s.name}: ${s.detail}`).join(" · ")}`);
+		} catch (err) {
+			setPipelineResult(`Pipeline check failed: ${err instanceof Error ? err.message : String(err)}`);
+		} finally {
+			setPipelineBusy(false);
+		}
+	}
 	// status filter — "all" or a lifecycle status
 	const [filter, setFilter] = createSignal("all");
 
@@ -50,14 +70,20 @@ export default function AdminReviewerFindings() {
 				</p>
 			</div>
 			<div style={{ display: "flex", gap: "8px", "flex-wrap": "wrap", "margin-bottom": "16px" }}>
-				<For each={STATUSES}>
-					{(s) => (
-						<Button size="sm" variant={filter() === s ? "default" : "outline"} onClick={() => setFilter(s)}>
-							{s}
-						</Button>
-					)}
-				</For>
-			</div>
+			<For each={STATUSES}>
+				{(s) => (
+					<Button size="sm" variant={filter() === s ? "default" : "outline"} onClick={() => setFilter(s)}>
+						{s}
+					</Button>
+				)}
+			</For>
+			<Button size="sm" variant="outline" disabled={pipelineBusy()} onClick={() => void submitPipelineTest()} title="Probes each dependency of the fix-PR pipeline and names the broken one">
+				{pipelineBusy() ? "Testing pipeline…" : "Test fix pipeline"}
+			</Button>
+		</div>
+		<Show when={pipelineResult()}>
+			<p class="muted" style={{ "font-size": "12px", "margin-bottom": "16px" }}>{pipelineResult()}</p>
+		</Show>
 			<Loading fallback={<p class="muted">Loading…</p>}>
 				<Show
 					when={visible().length}

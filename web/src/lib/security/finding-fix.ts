@@ -221,6 +221,97 @@ export async function createFixRequest(deps: ReviewerDeps, source: FixRequestSou
 
 	return { id: row!.id };
 }
+/** Named-step readiness check for the one-click fix pipeline. Env checks are
+ *  free; the Fly + GitHub steps are real network probes so a broken deploy
+ *  names its broken dependency instead of dying inside a button click.
+ *  Called by the admin "Test fix pipeline" action — not on page render.
+ */
+export async function checkFixPipeline(deps: ReviewerDeps): Promise<{ ok: boolean; steps: { name: string; ok: boolean; detail: string }[] }> {
+	const env = deps.env;
+	const steps: { name: string; ok: boolean; detail: string }[] = [
+		{ name: "GitHub app credentials", ok: !!env.githubAppId && !!env.githubPrivateKey, detail: env.githubAppId && env.githubPrivateKey ? "app id + key set" : "REVIEWER_GITHUB_APP_ID / REVIEWER_GITHUB_APP_PRIVATE_KEY missing" },
+		{ name: "Fly token", ok: !!env.flyApiToken, detail: env.flyApiToken ? "set" : "FLY_API_TOKEN missing on the dashboard deploy — fix requests disabled" },
+		{
+			name: "Fly sandbox app",
+			ok: !!env.flySandboxApp,
+			detail: !env.flySandboxApp
+				? "FLY_SANDBOX_APP missing — set it to the sandbox app name"
+				: env.flySandboxApp === "basalt-reviewer-sandbox"
+					? `${env.flySandboxApp} (default — set FLY_SANDBOX_APP if your sandbox app is named differently)`
+					: env.flySandboxApp,
+		},
+		{
+			name: "Sandbox callback",
+			ok: !!env.webhookSecret && !!(env.publicUrl ?? "") && !env.publicUrl.includes("localhost"),
+			detail: !env.webhookSecret
+				? "REVIEWER_WEBHOOK_SECRET missing"
+				: !env.publicUrl
+					? "PUBLIC_URL missing — the sandbox cannot call back"
+					: env.publicUrl.includes("localhost")
+						? `${env.publicUrl} — localhost: the sandbox cannot call back; set PUBLIC_URL to the deployed origin`
+						: env.publicUrl,
+		},
+	];
+	if (env.flyApiToken && env.flySandboxApp) {
+		try {
+			const res = await fetch(`https://api.machines.dev/v1/apps/${env.flySandboxApp}/machines`, {
+				headers: { Authorization: `Bearer ${env.flyApiToken}` },
+				signal: AbortSignal.timeout(10_000),
+			});
+			// A 200 with zero machines is the spun-down/deleted sandbox case (the
+			// December outage mode) — "reachable" would be a false-ready.
+			const machines = res.ok ? ((await res.json()) as { id?: string }[] | null) : null;
+			const machineCount = Array.isArray(machines) ? machines.length : -1;
+			steps.push({
+				name: `Fly sandbox app (${env.flySandboxApp})`,
+				ok: res.ok && machineCount !== 0,
+				detail: !res.ok
+					? `machines API said ${res.status} — ${res.status === 404 ? "app not found (renamed or deleted?)" : res.status === 401 ? "token rejected" : "see flyctl logs"}`
+					: machineCount === 0
+						? "app reachable but 0 machines — spun down or scaled to zero; fix-request spawns would need the app started"
+						: `machines API reachable (${machineCount} machine${machineCount === 1 ? "" : "s"})`,
+			});
+		} catch (e) {
+			steps.push({ name: `Fly sandbox app (${env.flySandboxApp})`, ok: false, detail: `machines API unreachable: ${String(e instanceof Error ? e.message : e).slice(0, 120)}` });
+		}
+	}
+	if (env.githubAppId && env.githubPrivateKey) {
+		try {
+			const [inst] = await db
+				.select({ installationId: reviewerInstallations.installationId })
+				.from(reviewerInstallations)
+				.where(eq(reviewerInstallations.approved, true))
+				.limit(1);
+			if (!inst) {
+				steps.push({ name: "Installation token", ok: false, detail: "no approved reviewer installation to mint a token for" });
+			} else {
+				let timerId: ReturnType<typeof setTimeout> | undefined;
+				try {
+					// Late-rejection guard: if the timeout wins the race and the mint later
+					// fails, an unhandled rejection would crash the server. The catch is
+					// attached to the ORIGINAL promise (not raced through) so fast failures
+					// still reach the race and name the broken step.
+					const mint = deps.gh.installToken(inst.installationId);
+					mint.catch(() => {});
+					const timeout = new Promise<never>((_, reject) => {
+						timerId = setTimeout(() => reject(new Error("timed out after 10s")), 10_000);
+					});
+					await Promise.race([mint, timeout]);
+					steps.push({ name: "Installation token", ok: true, detail: `minted for installation ${inst.installationId}` });
+				} catch (e) {
+					steps.push({ name: "Installation token", ok: false, detail: `mint failed: ${String(e instanceof Error ? e.message : e).slice(0, 160)}` });
+				} finally {
+					if (timerId) clearTimeout(timerId); // a fast mint must not leave a 10s dangling timer
+				}
+			}
+		} catch (e) {
+			// a transient DB failure must never read as "ready" with the mint untested
+			steps.push({ name: "Installation token", ok: false, detail: `could not read reviewer installations: ${String(e instanceof Error ? e.message : e).slice(0, 140)}` });
+		}
+	}
+	return { ok: steps.every((s) => s.ok), steps };
+}
+
 
 export type FindingFixResultBody = {
 	jobId?: string;

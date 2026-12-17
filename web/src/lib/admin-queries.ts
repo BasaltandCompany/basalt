@@ -2485,3 +2485,18 @@ export const fixAllOpenFindingsAction = formAction(async (formData: FormData) =>
 	const note = errors.length ? ` ${errors.length} failed: ${errors.join("; ")}` : "";
 	return { success: `Started ${started} fix review${started === 1 ? "" : "s"} — PR links appear on each finding as they open.${note}` };
 }, "fix-all-open-findings");
+
+export const testFixPipelineAction = formAction(async () => {
+	"use server";
+	await requireAdmin();
+	const { checkFixPipeline } = await import("~/lib/security/finding-fix");
+	const { reviewerDeps } = await import("~/lib/reviewer/deps");
+	let result;
+	try {
+		result = await checkFixPipeline(reviewerDeps());
+	} catch (err) {
+		// reviewerDeps() throws on missing required env — that IS the diagnosis
+		return { ok: false, steps: [{ name: "Environment", ok: false, detail: err instanceof Error ? err.message : String(err) }] };
+	}
+	return result;
+}, "test-fix-pipeline");
