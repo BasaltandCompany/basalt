@@ -1,6 +1,6 @@
-// Shared chrome for the content pages (iu, brain, newsletter, contact,
-// writing, careers). The landing page (/) has its own fixed-stage chrome and
-// does NOT use these.
+// Shared chrome for the content pages (careers, case-study, contact, gift,
+// msa, proof, thesis). The landing page (/) has its own fixed-stage chrome
+// and does NOT use these.
 import { Meta, Title } from "@solidjs/meta"
 import type { JSX } from "@solidjs/web"
 import { Logo } from "@/brand/logo"
@@ -36,7 +36,6 @@ export function SiteHeader() {
       <nav class="flex items-center gap-6">
         <NavLink href="/proof">Case studies</NavLink>
         <NavLink href="/contact">Contact</NavLink>
-        <NavLink href="/writing">Writing</NavLink>
         <NavLink href="/careers">Careers</NavLink>
       </nav>
     </header>
