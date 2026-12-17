@@ -37,6 +37,18 @@ bun run db:generate   # drizzle-kit generate → supabase/migrations/<timestamp>
 - If history is already broken (dup/misnumbered file): delete the bad `.sql` + its snapshot + journal entry, regenerate from schema.ts, and guard any table that may already exist on prod with `CREATE TABLE IF NOT EXISTS` — see `20260908213612_short_links_voice_lesson_reviews.sql`.
 - Merge conflicts in `supabase/migrations/meta/*` (snapshot idx/prevId collisions when main moves fast) follow `docs/drizzle-snapshot-conflicts.md` — fix the chain BEFORE regenerating your delta on top of it, and never accept a regen diff containing tables you didn't touch (that's a stale snapshot emitting drops).
 
+## Verification — the ladder, not a vibe
+
+Match the strongest gate that reaches your change: `bun run test:e2e` proves a flow works in the real product (Playwright against a running `supabase start` stack; specs seed their own fixtures via the GoTrue admin API + direct SQL, no `.env.local`), the CI ssr-probe proves a page renders on the prod server (client-style relative `fetch()` and thrown `redirect()`s fail only there), `bun run test` covers pure lib logic (money math, tokens, progress), and `bun run typecheck` alone verifies a type-only change. A UI or flow change proves itself through the browser. When unclear how to verify a change, ask rather than ship unverified.
+
+## Dead code — knip, zero baseline
+
+CI fails on unused files, dependencies, unlisted deps, binaries, and exports (`bun run knip`, web only — the export baseline was pruned to zero in ISS-234). A new unused export is deleted, or justified with a narrow entry in `web/knip.jsonc`: one file in `ignore`, one package in `ignoreDependencies` (the current entries are all load-mechanism explanations, not preferences). Keep entries that specific.
+
+## Duplicate code — extract on the second paste
+
+No automated duplication gate. When a block is about to be pasted a second time, extract it into `packages/ui` or a `web/src/lib` module; route pages stay thin against the registry. Deciding to add a threshold gate (jscpd-style) is an explicit team decision, not a drive-by.
+
 ## Formal models (TLA+) — mechanical, not optional
 
 State machines carry a checked model in `tlaplus/`. The gate is `bun run tla:check` (CI: `model-check.yml`): it fails when a source in `tlaplus/stateful-sources.txt` has no model citing it, when a model cites a deleted file, or when any model fails everystate. Adding or changing a state machine: copy `tlaplus/_TEMPLATE.tla` + `.cfg` to `tlaplus/<Name>.tla`, mirror the transitions, cite `Code: <path>` in the header, and add any new stateful source to `stateful-sources.txt` — the failure message names the exact artifact. Conjunction bullets in `.tla` files must align at the first `/\` column; deeper indentation silently detaches them.
