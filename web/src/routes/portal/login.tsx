@@ -41,15 +41,17 @@ export default function ClientLogin() {
 			setLinkExpired(true);
 		// Strip the one-time invite token (query or fragment) from the URL.
 		// The router re-applies its captured URL when it initializes (which can be
-		// well after hydration), so strip until it STAYS stripped; the explicit
-		// "#" defeats the spec's fragment-inheritance for replaceState.
+		// well after hydration), so strip until the URL MATCHES the intended clean
+		// one (returnTo preserved, nothing else); the explicit "#" defeats the
+		// spec's fragment-inheritance for replaceState.
 		const cleanUrl = proofPath ? `${window.location.pathname}?returnTo=${encodeURIComponent(proofPath)}` : window.location.pathname;
 		let stripTries = 0;
 		const stripTimer = setInterval(() => {
-			const dirty = window.location.hash || (proofPath ? false : window.location.search);
-			if (!dirty || ++stripTries > 60)
+			const now = window.location.pathname + window.location.search + window.location.hash;
+			const want = `${cleanUrl}${window.location.hash ? "#" : ""}`;
+			if (now === want || ++stripTries > 60)
 				return clearInterval(stripTimer);
-			history.replaceState(null, "", `${cleanUrl}${window.location.hash ? "#" : ""}`);
+			history.replaceState(null, "", want);
 		}, 150);
 	});
 
