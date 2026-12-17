@@ -121,7 +121,6 @@ export function Site(props: { heroVideo: string | null }) {
         <Logo variant="word" redDot suffix="& Company" class="text-[24px]" />
         <nav class="flex flex-col items-end gap-2 pt-2">
           <LinkText href="/contact">Contact</LinkText>
-          <LinkText href="/writing">Writing</LinkText>
           <LinkText href="/proof">Case studies</LinkText>
           <LinkText href="/careers">Careers</LinkText>
           <LinkText href="/portal/login">Clients</LinkText>
