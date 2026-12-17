@@ -37,7 +37,7 @@ Format (the evidence-checklist pattern for any feature):
     docker exec gate-replay pg_isready -U postgres || { echo 'DB not ready'; exit 1; }
     docker exec gate-replay psql -U postgres -q -c "create schema extensions; create schema storage; create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint)"
     for f in supabase/migrations/*.sql; do awk '!/CREATE EXTENSION/ || /vector|pg_trgm/' "$f" | sed -E '/ALTER PUBLICATION/d; /\\(un)?restrict/d' | docker exec -i gate-replay psql -U postgres -v ON_ERROR_STOP=1 -q || { echo "FAILED: $f"; exit 1; }; done
-    ok=$(docker exec gate-replay psql -U postgres -t -c "select relrowsecurity from pg_class where relname='project_proofs'" | grep -q t && docker exec gate-replay psql -U postgres -t -c "select count(*) from pg_policies where tablename='project_proofs'" | grep -q 0 && echo yes || echo no)
+    ok=$(docker exec gate-replay psql -U postgres -t -c "select relrowsecurity from pg_class where relname='project_proofs'" | grep -q t && docker exec gate-replay psql -U postgres -t -c "select count(*) from pg_policies where tablename='project_proofs'" | grep -qE '^[[:space:]]*0[[:space:]]*$' && echo yes || echo no)
     docker rm -f gate-replay
     [ "$ok" = "yes" ] && echo G5_OK || exit 1
   EXPECT: G5_OK (replay completed, relrowsecurity=true, pg_policies count=0). CI runs the same replay as migrations.yml.
@@ -50,6 +50,6 @@ Format (the evidence-checklist pattern for any feature):
 
 - [ ] G7: Browser review covers client consent, login return-to-review, approved public proof, and immediate withdrawal; unauthenticated admin proof access redirects to sign-in. No client email or production publication occurs.
   CHECK: |
-    Not commandable — it is a human/agent browser walkthrough (Orca browser). Run it against a local stack with synthetic isolated-DB records only:
+    MANUAL/BROWSER GATE — not a shell command by design: it is a human/agent walkthrough (Orca browser). Run it against a local stack with synthetic isolated-DB records only:
     /proof (consent form, 390×844 + desktop), /portal/proof/<id> (login return-to-review), /proof/<approved-id> (public proof), withdraw action, /admin/proof signed out (must redirect to /admin/login).
   EXPECT: Orca-browser screenshots at those routes (390×844 included), both authed and unauthenticated; withdrawal removes the proof from public detail and index; no client email or production publication occurs.
