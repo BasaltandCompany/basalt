@@ -1,16 +1,26 @@
 name: Docker Hub login (optional)
 description: >
-  Detects DOCKERHUB_USERNAME/TOKEN secrets and logs into Docker Hub when both
-  are present. With no or broken secrets this degrades silently to anonymous
-  pulls. Composite action: secrets stay confined to these two steps.
+  Detects the provided Docker Hub credentials and logs into Docker Hub when
+  both are present. With none or broken credentials this degrades silently to
+  anonymous pulls. Composite actions do not receive the secrets context, so
+  the caller passes the secrets as inputs.
+inputs:
+  dockerhub-username:
+    description: Docker Hub username (empty skips login)
+    required: false
+    default: ""
+  dockerhub-token:
+    description: Docker Hub access token (empty skips login)
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
     - id: dockerhub
       shell: bash
       env:
-        DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-        DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        DOCKERHUB_USERNAME: ${{ inputs.dockerhub-username }}
+        DOCKERHUB_TOKEN: ${{ inputs.dockerhub-token }}
       run: |
         if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
           echo "has=true" >> "$GITHUB_OUTPUT"
@@ -21,5 +31,5 @@ runs:
       if: steps.dockerhub.outputs.has == 'true'
       uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
       with:
-        username: ${{ secrets.DOCKERHUB_USERNAME }}
-        password: ${{ secrets.DOCKERHUB_TOKEN }}
+        username: ${{ inputs.dockerhub-username }}
+        password: ${{ inputs.dockerhub-token }}
