@@ -29,8 +29,15 @@ Format (the evidence-checklist pattern for any feature):
   CWD: web
 
 - [ ] G5: Generated migrations replay from an empty PostgreSQL database and the proof table is RLS-enabled with no policies.
-  CHECK: fresh-DB replay of all journaled migrations (CI: migrations.yml; local: ephemeral postgres)
-  EXPECT: replay completes; `relrowsecurity=true` on proofs; pg_policies count=0
+  CHECK: |
+    docker rm -f gate-replay >/dev/null 2>&1 || true
+    docker run -d --name gate-replay -e POSTGRES_PASSWORD=postgres pgvector/pgvector:pg17
+    for i in $(seq 30); do docker exec gate-replay pg_isready -U postgres >/dev/null 2>&1 && break || sleep 2; done
+    docker exec gate-replay psql -U postgres -q -c "create schema extensions; create schema storage; create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint)"
+    for f in supabase/migrations/*.sql; do awk '!/CREATE EXTENSION/ || /vector|pg_trgm/' "$f" | sed -E '/ALTER PUBLICATION/d; /\\(un)?restrict/d' | docker exec -i gate-replay psql -U postgres -v ON_ERROR_STOP=1 -q || { echo "FAILED: $f"; exit 1; }; done
+    docker exec gate-replay psql -U postgres -t -c "select relrowsecurity from pg_class where relname='project_proofs'" | grep -q t && docker exec gate-replay psql -U postgres -t -c "select count(*) from pg_policies where tablename='project_proofs'" | grep -q 0 && echo G5_OK
+    docker rm -f gate-replay
+  EXPECT: G5_OK (replay completed, relrowsecurity=true, pg_policies count=0). CI runs the same replay as migrations.yml.
 
 - [ ] G6: The actual workflow enforces tenant isolation, signed reviewer identity, stale-copy rejection, private feedback, explicit publication, and withdrawal.
   CHECK: DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55435/proof_verify SUPABASE_SERVICE_KEY=isolated-proof-test-key bun scripts/verify-proof.ts
@@ -38,4 +45,7 @@ Format (the evidence-checklist pattern for any feature):
   CWD: web
 
 - [ ] G7: Browser review covers client consent, login return-to-review, approved public proof, and immediate withdrawal; unauthenticated admin proof access redirects to sign-in. No client email or production publication occurs.
-  EXPECT: Orca-browser screenshots at the changed routes (390×844 included), both authed and unauthenticated; synthetic isolated-DB records only.
+  CHECK: |
+    Not commandable — it is a human/agent browser walkthrough (Orca browser). Run it against a local stack with synthetic isolated-DB records only:
+    /proof (consent form, 390×844 + desktop), /portal/proof/<id> (login return-to-review), /proof/<approved-id> (public proof), withdraw action, /admin/proof signed out (must redirect to /admin/login).
+  EXPECT: Orca-browser screenshots at those routes (390×844 included), both authed and unauthenticated; withdrawal removes the proof from public detail and index; no client email or production publication occurs.
