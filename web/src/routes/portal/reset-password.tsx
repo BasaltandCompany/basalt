@@ -1,7 +1,7 @@
 import { Title } from "@solidjs/meta";
-import { createMemo } from "solid-js";
+import { Show, createMemo, createSignal, onSettled } from "solid-js";
 import { useAction } from "@solidjs/router";
-import { Show, createSignal, onSettled } from "solid-js";
+import { clearReturnTo, readReturnTo } from "~/lib/portal-return";
 import {
 	getPortalMemberQuery,
 	clientForgotPasswordAction,
@@ -20,6 +20,8 @@ export default function ClientResetPassword() {
 	} | null>(null);
 	const [requested, setRequested] = createSignal(false);
 	const [error, setError] = createSignal("");
+	const [email, setEmail] = createSignal("");
+	const [returnTo, setReturnTo] = createSignal("");
 
 	// Recovery links land here as an implicit-flow fragment
 	// (#access_token=…&type=recovery) or a PKCE query (?token_hash=…) — the
@@ -35,7 +37,26 @@ export default function ClientResetPassword() {
 			setToken({ tokenHash: query.get("token_hash")! });
 		else if (hash.get("error") || hash.get("error_description"))
 			setError("This reset link is invalid or has expired. Request a new one.");
-		history.replaceState(null, "", window.location.pathname);
+		const prefillEmail = query.get("email");
+		if (prefillEmail) setEmail(prefillEmail);
+		// Survives the email round trip (the recovery redirect drops params); set
+		// by the login page when it sent the member here from a proof review.
+		// Read-only here: the request page and the emailed-link page are two
+		// separate page loads (often separate TABS — email clients); removed
+		// only on final submit.
+		const stored = readReturnTo();
+		if (stored) setReturnTo(stored);
+		// Strip the one-time recovery token (query or fragment) from the URL so
+		// it doesn't leak via history entries or the Referer on later navigations.
+		// The router re-applies its captured URL when it initializes (which can be
+		// well after hydration), so strip until it STAYS stripped; the explicit
+		// "#" defeats the spec's fragment-inheritance for replaceState.
+		let stripTries = 0;
+		const stripTimer = setInterval(() => {
+			if ((!window.location.hash && !window.location.search) || ++stripTries > 60)
+				return clearInterval(stripTimer);
+			history.replaceState(null, "", `${window.location.pathname}${window.location.hash ? "#" : ""}`);
+		}, 150);
 	});
 
 	async function handleForgot(e: Event) {
@@ -54,7 +75,8 @@ export default function ClientResetPassword() {
 			setError("Passwords don't match.");
 			return;
 		}
-		// Success path throws redirect("/portal") server-side; the router follows it.
+		// Success path throws redirect server-side; the router follows it.
+		clearReturnTo();
 		const result = await reset(fd);
 		if (result?.error) setError(result.error);
 	}
@@ -81,6 +103,7 @@ export default function ClientResetPassword() {
 					<form onSubmit={handleReset}>
 						<input type="hidden" name="access_token" value={token()!.accessToken ?? ""} />
 						<input type="hidden" name="token_hash" value={token()!.tokenHash ?? ""} />
+						<input type="hidden" name="returnTo" value={returnTo()} />
 						<div class="form-group">
 							<label for="new-password">New password</label>
 							<input
@@ -179,6 +202,8 @@ export default function ClientResetPassword() {
 								autocomplete="email"
 								placeholder="you@company.com"
 								spellcheck={false}
+								value={email()}
+								onInput={(e) => setEmail(e.currentTarget.value)}
 							/>
 						</div>
 						<Show when={error()}>
