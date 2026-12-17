@@ -126,12 +126,17 @@ jobs:
           for i in $(seq 30); do curl -sf http://localhost:3177/ >/dev/null && break || sleep 1; done
           fail=0
           # /admin/* beyond login 302s to login unauthed, so only the shell is probed
-          for p in / /writing /case-study /newsletter /gift /iu /admin/login; do
+          # retired routes 302 from middleware, so they're asserted below, not in the 200 loop
+          for p in / /case-study /newsletter /gift /iu /admin/login; do
             code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:3177$p")
             echo "$p -> $code"
             [ "$code" = "200" ] || { echo "FAIL: $p -> $code"; fail=1; }
           done
           curl -s http://localhost:3177/iu | grep -q 'http-equiv="refresh"' || { echo 'FAIL: /iu lost its meta refresh'; fail=1; }
+          # /writing is a deliberate 302 (middleware redirect map) — assert it, and where it lands
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3177/writing)
+          loc=$(curl -s -o /dev/null -w '%{redirect_url}' http://localhost:3177/writing)
+          [ "$code" = "302" ] && [ "$loc" = "http://localhost:3177/newsletter" ] || { echo "FAIL: /writing -> $code $loc"; fail=1; }
           exit $fail
 
   docker-build:
