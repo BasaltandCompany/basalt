@@ -27,9 +27,15 @@ runs:
         else
           echo "has=false" >> "$GITHUB_OUTPUT"
         fi
-    - name: Login
+    - id: login
+      name: Login
+      continue-on-error: true
       if: steps.dockerhub.outputs.has == 'true'
       uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
       with:
         username: ${{ inputs.dockerhub-username }}
         password: ${{ inputs.dockerhub-token }}
+    - name: Warn on failed login
+      if: steps.dockerhub.outputs.has == 'true' && steps.login.outcome == 'failure'
+      shell: bash
+      run: echo "::warning::Docker Hub login failed although credentials are configured — CI degrades to anonymous pulls and may hit rate limits. Check DOCKERHUB_USERNAME / DOCKERHUB_TOKEN."
