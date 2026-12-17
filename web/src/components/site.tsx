@@ -1,5 +1,6 @@
-// Shared chrome for the content pages (newsletter, contact, careers).
-// The landing page (/) has its own fixed-stage chrome and does NOT use these.
+// Shared chrome for the content pages (careers, case-study, contact, gift,
+// msa, proof, thesis). The landing page (/) has its own fixed-stage chrome
+// and does NOT use these.
 import { Meta, Title } from "@solidjs/meta"
 import type { JSX } from "@solidjs/web"
 import { Logo } from "@/brand/logo"
