@@ -3882,7 +3882,11 @@ ALTER TABLE public.project_proofs ENABLE ROW LEVEL SECURITY;
 -- identities exist; pg_dump --schema-only dropped the rows.
 INSERT INTO public.users ("name", "kind") VALUES ('collin', 'human'), ('agent:pi', 'agent') ON CONFLICT ("name") DO NOTHING;
 
--- ── Platform bits the schema-only dump cannot carry ──────────────────
+-- ── Platform bits the schema-only dump cannot carry ──
+
+-- Tighten the public schema (from the September baseline, line 1305): the
+-- dump ran with --no-privileges, which silently dropped it.
+REVOKE USAGE ON SCHEMA "public" FROM PUBLIC;
 -- Cron schedules + storage.buckets rows are DATA, not schema: pg_dump
 -- --schema-only drops them. Recovered verbatim from the squashed history
 -- (chronological order; each block keeps its original replay guard).
