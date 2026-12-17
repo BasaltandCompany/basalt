@@ -25,18 +25,20 @@ Format (the evidence-checklist pattern for any feature):
 
 - [ ] G4: Production build and client-bundle secret checks pass.
   CHECK: DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55435/proof_verify SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=proof-test-anon SUPABASE_SERVICE_KEY=isolated-proof-test-key PUBLIC_SITE_URL=http://127.0.0.1:4311 bun --bun run build
-  EXPECT: client-bundle check: N chunks clean (N = current chunk count)
+  EXPECT: exit 0; output ends with '<N> chunks clean' (any N — the secret check inside the build is what must pass)
   CWD: web
 
 - [ ] G5: Generated migrations replay from an empty PostgreSQL database and the proof table is RLS-enabled with no policies.
   CHECK: |
+    trap 'docker rm -f gate-replay >/dev/null 2>&1' EXIT
     docker rm -f gate-replay >/dev/null 2>&1 || true
     docker run -d --name gate-replay -e POSTGRES_PASSWORD=postgres pgvector/pgvector:pg17
     for i in $(seq 30); do docker exec gate-replay pg_isready -U postgres >/dev/null 2>&1 && break || sleep 2; done
     docker exec gate-replay psql -U postgres -q -c "create schema extensions; create schema storage; create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint)"
     for f in supabase/migrations/*.sql; do awk '!/CREATE EXTENSION/ || /vector|pg_trgm/' "$f" | sed -E '/ALTER PUBLICATION/d; /\\(un)?restrict/d' | docker exec -i gate-replay psql -U postgres -v ON_ERROR_STOP=1 -q || { echo "FAILED: $f"; exit 1; }; done
-    docker exec gate-replay psql -U postgres -t -c "select relrowsecurity from pg_class where relname='project_proofs'" | grep -q t && docker exec gate-replay psql -U postgres -t -c "select count(*) from pg_policies where tablename='project_proofs'" | grep -q 0 && echo G5_OK
+    ok=$(docker exec gate-replay psql -U postgres -t -c "select relrowsecurity from pg_class where relname='project_proofs'" | grep -q t && docker exec gate-replay psql -U postgres -t -c "select count(*) from pg_policies where tablename='project_proofs'" | grep -q 0 && echo yes || echo no)
     docker rm -f gate-replay
+    [ "$ok" = "yes" ] && echo G5_OK || exit 1
   EXPECT: G5_OK (replay completed, relrowsecurity=true, pg_policies count=0). CI runs the same replay as migrations.yml.
 
 - [ ] G6: The actual workflow enforces tenant isolation, signed reviewer identity, stale-copy rejection, private feedback, explicit publication, and withdrawal.
