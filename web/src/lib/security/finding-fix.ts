@@ -275,9 +275,12 @@ export async function checkFixPipeline(deps: ReviewerDeps): Promise<{ ok: boolea
 			} else {
 				let timerId: ReturnType<typeof setTimeout> | undefined;
 				try {
-					// .catch no-ops a late rejection: if the timeout wins the race and the mint
-					// later fails, an unhandled rejection would crash the server process
-					const mint = deps.gh.installToken(inst.installationId).catch(() => {});
+					// Late-rejection guard: if the timeout wins the race and the mint later
+					// fails, an unhandled rejection would crash the server. The catch is
+					// attached to the ORIGINAL promise (not raced through) so fast failures
+					// still reach the race and name the broken step.
+					const mint = deps.gh.installToken(inst.installationId);
+					mint.catch(() => {});
 					const timeout = new Promise<never>((_, reject) => {
 						timerId = setTimeout(() => reject(new Error("timed out after 10s")), 10_000);
 					});
