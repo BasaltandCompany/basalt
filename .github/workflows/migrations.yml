@@ -44,7 +44,8 @@ jobs:
           else
             echo "has=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Docker Hub login (raises anonymous pull limits; secrets optional)
+      - name: Docker Hub login (raises anonymous pull limits; secrets optional; bad secrets degrade to anonymous)
+        continue-on-error: true
         if: steps.dockerhub.outputs.has == 'true'
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
