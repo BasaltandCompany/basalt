@@ -20,6 +20,8 @@ export default function ClientLogin() {
 	} | null>(null);
 	const [linkExpired, setLinkExpired] = createSignal(false);
 	const [returnTo, setReturnTo] = createSignal("");
+	const [needsSetup, setNeedsSetup] = createSignal(false);
+	const [setupEmail, setSetupEmail] = createSignal("");
 
 	// Invite emails land on /portal/login#access_token=…&type=invite — the
 	// implicit-flow token only exists in the fragment, so the server never sees
@@ -43,9 +45,16 @@ export default function ClientLogin() {
 	async function handleSubmit(e: Event) {
 		e.preventDefault();
 		setError("");
+		setNeedsSetup(false);
 		const fd = new FormData(e.target as HTMLFormElement);
 		const result = await login(fd);
-		if (result?.error) setError(result.error);
+		if (result?.error) {
+			setError(result.error);
+			if ("needsSetup" in result && result.needsSetup) {
+				setNeedsSetup(true);
+				setSetupEmail(String(fd.get("email") || ""));
+			}
+		}
 	}
 
 	async function handleSetPassword(e: Event) {
@@ -158,6 +167,19 @@ export default function ClientLogin() {
 						</div>
 						<Show when={error()}>
 							<p class="login-error">{error()}</p>
+						</Show>
+						<Show when={needsSetup()}>
+							<p class="muted" style={{ "margin": "0 0 8px", "font-size": "13px" }}>
+								Set one up now — we'll email you a link.
+							</p>
+							<Button
+								type="button"
+								as="a"
+								href={`/portal/reset-password?email=${encodeURIComponent(setupEmail())}`}
+								style={{ width: "100%", "margin-bottom": "8px" }}
+							>
+								Set up your password
+							</Button>
 						</Show>
 						<Button type="submit"  style={{ width: "100%", "margin-top": "8px" }}>
 							Sign in

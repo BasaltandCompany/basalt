@@ -20,6 +20,7 @@ export default function ClientResetPassword() {
 	} | null>(null);
 	const [requested, setRequested] = createSignal(false);
 	const [error, setError] = createSignal("");
+	const [email, setEmail] = createSignal("");
 
 	// Recovery links land here as an implicit-flow fragment
 	// (#access_token=…&type=recovery) or a PKCE query (?token_hash=…) — the
@@ -35,7 +36,8 @@ export default function ClientResetPassword() {
 			setToken({ tokenHash: query.get("token_hash")! });
 		else if (hash.get("error") || hash.get("error_description"))
 			setError("This reset link is invalid or has expired. Request a new one.");
-		history.replaceState(null, "", window.location.pathname);
+		const prefillEmail = query.get("email");
+		if (prefillEmail) setEmail(prefillEmail);
 	});
 
 	async function handleForgot(e: Event) {
@@ -179,6 +181,8 @@ export default function ClientResetPassword() {
 								autocomplete="email"
 								placeholder="you@company.com"
 								spellcheck={false}
+								value={email()}
+								onInput={(e) => setEmail(e.currentTarget.value)}
 							/>
 						</div>
 						<Show when={error()}>

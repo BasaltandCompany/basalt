@@ -548,7 +548,8 @@ export const clientLoginAction = formAction(async (formData: FormData) => {
 	const email = String(formData.get("email"));
 	const password = String(formData.get("password"));
 	const result = await clientSignIn(email, password);
-	if (result.error) return { error: result.error };
+	if (result.error)
+		return { error: result.error, needsSetup: "needsSetup" in result };
 	throw redirect(proofReviewReturnTo(formData.get("returnTo")) ?? "/portal");
 }, "client-login");
 
