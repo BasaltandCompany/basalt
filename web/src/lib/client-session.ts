@@ -56,8 +56,13 @@ export async function clientSignIn(email: string, password: string) {
 			password,
 		});
 		if (error) {
+			// GoTrue checks the password before email confirmation, so this error
+			// only fires for the CORRECT password of an unconfirmed (never-setup)
+			// member — safe to reveal the setup path, and it rides GoTrue's own
+			// password-attempt rate limiting. Wrong passwords stay indistinguishable
+			// from unknown emails (anti-enumeration).
 			if (/not confirmed|verify your email|invite/i.test(error.message))
-				return { error: "Check your invite email to set your password, then sign in." };
+				return { error: "Looks like you haven't set a password yet.", needsSetup: true };
 			return { error: "Invalid credentials" };
 		}
 	} catch (e) {
