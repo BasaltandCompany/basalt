@@ -82,4 +82,3 @@ export const GET = async (event: APIEvent) => {
 	);
 };
 
-export const POST = GET;

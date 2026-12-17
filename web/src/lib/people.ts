@@ -47,7 +47,6 @@ export async function emailsForPerson(memberId: string): Promise<string[]> {
 	return [...new Set([member.email, ...extra.map((r) => r.email)].map(normalizeEmail))];
 }
 
-export type PersonDossier = Awaited<ReturnType<typeof getPersonDossier>>;
 
 /** Everything the firm knows about one person. Sections stay independent —
  *  an empty corpus renders empty states, never a failed query. */

@@ -4,38 +4,59 @@ OWNS: web/src/**, web/scripts/verify-proof.ts, supabase/migrations/**, docs/proo
 
 Scope: Project-linked evidence and follow-ups, authenticated honest client feedback, exact-copy publication permission, and deliberately published proof without automatic email sends.
 
-- [x] G1: Proof decisions reject missing evidence, stale consent, private permission, invalid input, and forged or expired client sessions.
+Format (the evidence-checklist pattern for any feature):
+- Each gate = one re-runnable CHECK command + an EXPECT line a fresh agent can match mechanically.
+- EVIDENCE is recorded where the run happened (PR description or session log) — command, exit code, output hash from YOUR worktree. Never commit another worktree's evidence; hashes only mean something next to the tree that produced them.
+
+- [ ] G1: Proof decisions reject missing evidence, stale consent, private permission, invalid input, and forged or expired client sessions.
   CHECK: bun run test src/lib/proof.test.ts src/lib/client-session-token.test.ts src/lib/portal-return.test.ts src/lib/sync/sync-server.test.ts
   EXPECT: 0 fail
   CWD: web
-  EVIDENCE: automatic-evidence=v1; definition-sha256=72cf61c7cefd9ce60047e07dade5d205cc0d7b0966bce0066823131def77977b; exit=0; EXPECT=matched; output-sha256=cca87031e6d45d826d3939f6ab05d32c9b5da756b89e2e0c13e1bac154ac4ece; output-bytes=46562; shell=/bin/sh; cwd=/Users/collinpfeifer/orca/workspaces/basalt/asptr-235-should-i-sell-my-service-for-free-for/web; path=5a47da0e4805/62 entries
 
-- [x] G2: All TypeScript checks pass.
+- [ ] G2: All TypeScript checks pass.
   CHECK: bun run typecheck
-  EXPECT: tsc --noEmit
+  EXPECT: No type errors
   CWD: web
-  EVIDENCE: automatic-evidence=v1; definition-sha256=45cc930de655d5a6b17f82c1a6d25edfb8cb88b8c289f6aa802670d9ddb92b28; exit=0; EXPECT=matched; output-sha256=1383d3b3e514b0940d50f6b0e77596f839420a9680372de8c536ec57c0ce6e98; output-bytes=44; shell=/bin/sh; cwd=/Users/collinpfeifer/orca/workspaces/basalt/asptr-235-should-i-sell-my-service-for-free-for/web; path=5a47da0e4805/62 entries
 
-- [x] G3: The existing unit suite passes.
+- [ ] G3: The existing unit suite passes.
   CHECK: bun run test
   EXPECT: 0 fail
   CWD: web
-  EVIDENCE: automatic-evidence=v1; definition-sha256=edce7f1d89603b6f1a3602de147673daca1183f9fcac3493a62a4fe274b7c2fb; exit=0; EXPECT=matched; output-sha256=a92abb7d193527599ded5477e7ddff42be660dea0caca54fddd92e1ef4710017; output-bytes=46187; shell=/bin/sh; cwd=/Users/collinpfeifer/orca/workspaces/basalt/asptr-235-should-i-sell-my-service-for-free-for/web; path=5a47da0e4805/62 entries
 
-- [x] G4: Production build and client-bundle secret checks pass.
+- [ ] G4: Production build and client-bundle secret checks pass.
   CHECK: DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55435/proof_verify SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=proof-test-anon SUPABASE_SERVICE_KEY=isolated-proof-test-key PUBLIC_SITE_URL=http://127.0.0.1:4311 bun --bun run build
-  EXPECT: client-bundle check: 125 chunks clean
+  EXPECT: exit 0; output ends with '<N> chunks clean' (any N — the secret check inside the build is what must pass)
   CWD: web
-  EVIDENCE: automatic-evidence=v1; definition-sha256=d05bb0996ab474c09e5f9532d1b1024c8ed73f5e3d150f888296ebe8fc617682; exit=0; EXPECT=matched; output-sha256=9f438a4135eb0a57b2c5f475c9dfc1586416400a175d4838595337455e43e389; output-bytes=57073; shell=/bin/sh; cwd=/Users/collinpfeifer/orca/workspaces/basalt/asptr-235-should-i-sell-my-service-for-free-for/web; path=5a47da0e4805/62 entries
 
-- [x] G5: Generated migrations replay from an empty PostgreSQL database and the proof table is RLS-enabled with no policies.
-  EVIDENCE: Replayed all 42 journaled migrations on a fresh ephemeral PostgreSQL database; `relrowsecurity=true`; `pg_policies` count=0.
+- [ ] G5: Generated migrations replay from an empty PostgreSQL database and the proof table is RLS-enabled with no policies.
+  CHECK: |
+    # Replay is a FILTERED approximation, not verbatim: the pgvector image is
+    # plain Postgres, so lines only Supabase can serve are dropped —
+    #   CREATE EXTENSION (kept only for vector/pg_trgm, which the image ships)
+    #   ALTER PUBLICATION (the supabase_realtime publication doesn't exist here)
+    #   \restrict / \unrestrict (psql meta-commands, version-dependent)
+    # On Supabase these classes exist platform-side; a verbatim replay there is
+    # exactly what `supabase db reset` runs for real environments.
+    trap 'docker rm -f gate-replay >/dev/null 2>&1' EXIT
+    docker rm -f gate-replay >/dev/null 2>&1 || true
+    docker run -d --name gate-replay -e POSTGRES_PASSWORD=postgres pgvector/pgvector:pg17
+    for i in $(seq 30); do docker exec gate-replay pg_isready -U postgres >/dev/null 2>&1 && break || sleep 2; done
+    docker exec gate-replay pg_isready -U postgres || { echo 'DB not ready'; exit 1; }
+    docker exec gate-replay psql -U postgres -q -c "create schema extensions; create schema storage; create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint)"
+    for f in supabase/migrations/*.sql; do awk '!/CREATE EXTENSION/ || /vector|pg_trgm/' "$f" | sed -E '/ALTER PUBLICATION/d; /\\(un)?restrict/d' | docker exec -i gate-replay psql -U postgres -v ON_ERROR_STOP=1 -q || { echo "FAILED: $f"; exit 1; }; done
+    ok=$(docker exec gate-replay psql -U postgres -t -c "select relrowsecurity from pg_class where relname='project_proofs'" | grep -q t && docker exec gate-replay psql -U postgres -t -c "select count(*) from pg_policies where tablename='project_proofs'" | grep -qE '^[[:space:]]*0[[:space:]]*$' && echo yes || echo no)
+    docker rm -f gate-replay
+    [ "$ok" = "yes" ] && echo G5_OK || exit 1
+  EXPECT: G5_OK (replay completed, relrowsecurity=true, pg_policies count=0). CI runs the same replay as migrations.yml.
+  CWD: repo root
 
-- [x] G6: The actual workflow enforces tenant isolation, signed reviewer identity, stale-copy rejection, private feedback, explicit publication, and withdrawal.
+- [ ] G6: The actual workflow enforces tenant isolation, signed reviewer identity, stale-copy rejection, private feedback, explicit publication, and withdrawal.
   CHECK: DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55435/proof_verify SUPABASE_SERVICE_KEY=isolated-proof-test-key bun scripts/verify-proof.ts
   EXPECT: Proof integration passed
   CWD: web
-  EVIDENCE: automatic-evidence=v1; definition-sha256=eec7b7502b953c0946a4165bd6c8205d0da05ce50e08edea96d60eb33f787de3; exit=0; EXPECT=matched; output-sha256=ac3e58931112af43ab2d3259a71ea4c32ad5a012befcab6ac39ab404eb0961d2; output-bytes=138; shell=/bin/sh; cwd=/Users/collinpfeifer/orca/workspaces/basalt/asptr-235-should-i-sell-my-service-for-free-for/web; path=5a47da0e4805/62 entries
 
-- [x] G7: Browser review covers client consent, login return-to-review, approved public proof, and immediate withdrawal; unauthenticated admin proof access redirects to sign-in. No client email or production publication occurs.
-  EVIDENCE: Orca browser verified the client form at 390×844, approved case on `/proof`, login return path `/portal/proof/<id>`, private-save removal from both public detail and index, and `/admin/proof` → `/admin/login` without admin auth. Synthetic isolated-DB records only.
+- [ ] G7: Browser review covers client consent, login return-to-review, approved public proof, and immediate withdrawal; unauthenticated admin proof access redirects to sign-in. No client email or production publication occurs.
+  CHECK: |
+    MANUAL/BROWSER GATE — not a shell command by design: it is a human/agent walkthrough (Orca browser). Run it against a local stack with synthetic isolated-DB records only:
+    /proof (consent form, 390×844 + desktop), /portal/proof/<id> (login return-to-review), /proof/<approved-id> (public proof), withdraw action, /admin/proof signed out (must redirect to /admin/login).
+  EXPECT: Orca-browser screenshots at those routes (390×844 included), both authed and unauthenticated; withdrawal removes the proof from public detail and index; no client email or production publication occurs.
