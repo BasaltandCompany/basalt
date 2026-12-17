@@ -1,0 +1,41 @@
+name: Docker Hub login (optional)
+description: >
+  Detects the provided Docker Hub credentials and logs into Docker Hub when
+  both are present. With none or broken credentials this degrades silently to
+  anonymous pulls. Composite actions do not receive the secrets context, so
+  the caller passes the secrets as inputs.
+inputs:
+  dockerhub-username:
+    description: Docker Hub username (empty skips login)
+    required: false
+    default: ""
+  dockerhub-token:
+    description: Docker Hub access token (empty skips login)
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - id: dockerhub
+      shell: bash
+      env:
+        DOCKERHUB_USERNAME: ${{ inputs.dockerhub-username }}
+        DOCKERHUB_TOKEN: ${{ inputs.dockerhub-token }}
+      run: |
+        if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+          echo "has=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "has=false" >> "$GITHUB_OUTPUT"
+        fi
+    - id: login
+      name: Login
+      continue-on-error: true
+      if: steps.dockerhub.outputs.has == 'true'
+      uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+      with:
+        username: ${{ inputs.dockerhub-username }}
+        password: ${{ inputs.dockerhub-token }}
+    - name: Warn on failed login
+      if: steps.dockerhub.outputs.has == 'true' && steps.login.outcome == 'failure'
+      shell: bash
+      run: echo "::warning::Docker Hub login failed although credentials are configured — CI degrades to anonymous pulls and may hit rate limits. Check DOCKERHUB_USERNAME / DOCKERHUB_TOKEN."

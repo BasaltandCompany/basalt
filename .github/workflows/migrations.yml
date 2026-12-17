@@ -33,6 +33,10 @@ jobs:
           print(f'{len(files)} migration files, all registered in journal')
           EOF
 
+      - uses: ./.github/actions/dockerhub-login
+        with:
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Replay on fresh database
         run: |
           docker run -d --name db -e POSTGRES_PASSWORD=postgres -p 54399:5432 pgvector/pgvector:pg17
