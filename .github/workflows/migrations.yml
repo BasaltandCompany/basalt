@@ -51,7 +51,7 @@ jobs:
 
           for f in supabase/migrations/*.sql; do
             echo "== applying $f"
-            awk '!/CREATE EXTENSION/ || /"vector"|pg_trgm/' "$f" | sed '/ALTER PUBLICATION/d' \
+            awk '!/CREATE EXTENSION/ || /[ "]vector[ ";]|pg_trgm/' "$f" | sed -E '/ALTER PUBLICATION/d; /\\(un)?restrict/d' \
               | docker exec -i db psql -U postgres -v ON_ERROR_STOP=1 -q || { echo "FAILED: $f"; exit 1; }
           done
           echo "All migrations replayed cleanly."

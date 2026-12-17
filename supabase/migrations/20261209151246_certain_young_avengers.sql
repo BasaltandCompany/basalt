@@ -1,2 +1,0 @@
-ALTER TABLE "issue_comments" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
-ALTER TABLE "issues" ENABLE ROW LEVEL SECURITY;
