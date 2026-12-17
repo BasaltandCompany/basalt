@@ -1,1 +1,0 @@
-ALTER TABLE "project_proofs" ENABLE ROW LEVEL SECURITY;

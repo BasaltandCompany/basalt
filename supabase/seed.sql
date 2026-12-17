@@ -1,3 +1,8 @@
+-- Pin search_path: the CLI may seed on a connection where a prior
+-- migration left it empty (pg_dump's set_config) — unqualified inserts
+-- would then resolve to nothing.
+SELECT pg_catalog.set_config('search_path', 'public', false);
+
 -- Mad Cactus seed — a full fake corpus so a fresh clone is immediately
 -- explorable: CRM, engagements, email, docs with agent/human version pairs,
 -- meeting transcripts, slack chatter, outreach pipeline.
