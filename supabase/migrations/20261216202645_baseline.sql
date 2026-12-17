@@ -51,6 +51,12 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
 --
 
 CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS "pg_cron" WITH SCHEMA "pg_catalog";
+CREATE EXTENSION IF NOT EXISTS "pg_net" WITH SCHEMA "public";
+CREATE EXTENSION IF NOT EXISTS "pg_stat_statements" WITH SCHEMA "extensions";
+CREATE EXTENSION IF NOT EXISTS "pgcrypto" WITH SCHEMA "extensions";
+CREATE EXTENSION IF NOT EXISTS "supabase_vault" WITH SCHEMA "vault";
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA "extensions";
 
 
 --
@@ -3870,6 +3876,11 @@ ALTER TABLE public.project_proofs ENABLE ROW LEVEL SECURITY;
 --
 
 
+
+
+-- Users seed (from 20261130161233): the assignee picker assumes these
+-- identities exist; pg_dump --schema-only dropped the rows.
+INSERT INTO public.users ("name", "kind") VALUES ('collin', 'human'), ('agent:pi', 'agent') ON CONFLICT ("name") DO NOTHING;
 
 -- ── Platform bits the schema-only dump cannot carry ──────────────────
 -- Cron schedules + storage.buckets rows are DATA, not schema: pg_dump
