@@ -21,6 +21,7 @@ export default function ClientResetPassword() {
 	const [requested, setRequested] = createSignal(false);
 	const [error, setError] = createSignal("");
 	const [email, setEmail] = createSignal("");
+	const [returnTo, setReturnTo] = createSignal("");
 
 	// Recovery links land here as an implicit-flow fragment
 	// (#access_token=…&type=recovery) or a PKCE query (?token_hash=…) — the
@@ -38,6 +39,12 @@ export default function ClientResetPassword() {
 			setError("This reset link is invalid or has expired. Request a new one.");
 		const prefillEmail = query.get("email");
 		if (prefillEmail) setEmail(prefillEmail);
+		// Survives the email round trip (the recovery redirect drops params); set
+		// by the login page when it sent the member here from a proof review.
+		// Read-only here: the request page and the emailed-link page are two
+		// separate page loads, so the key is only removed on final submit.
+		const stored = sessionStorage.getItem("portal-returnTo");
+		if (stored) setReturnTo(stored);
 	});
 
 	async function handleForgot(e: Event) {
@@ -56,7 +63,8 @@ export default function ClientResetPassword() {
 			setError("Passwords don't match.");
 			return;
 		}
-		// Success path throws redirect("/portal") server-side; the router follows it.
+		// Success path throws redirect server-side; the router follows it.
+		sessionStorage.removeItem("portal-returnTo");
 		const result = await reset(fd);
 		if (result?.error) setError(result.error);
 	}
@@ -83,6 +91,7 @@ export default function ClientResetPassword() {
 					<form onSubmit={handleReset}>
 						<input type="hidden" name="access_token" value={token()!.accessToken ?? ""} />
 						<input type="hidden" name="token_hash" value={token()!.tokenHash ?? ""} />
+						<input type="hidden" name="returnTo" value={returnTo()} />
 						<div class="form-group">
 							<label for="new-password">New password</label>
 							<input

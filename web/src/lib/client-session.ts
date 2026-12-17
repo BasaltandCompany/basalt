@@ -1,6 +1,6 @@
 import { getCookie, setCookie } from "~/lib/http";
-import { and, eq, sql } from "drizzle-orm";
-import { db, raw } from "~/db";
+import { and, eq } from "drizzle-orm";
+import { db } from "~/db";
 import { clientMembers } from "~/db/schema";
 import { supabaseAdmin } from "./supabase";
 import { signClientSession, verifyClientSession } from "./client-session-token";
@@ -50,21 +50,19 @@ export async function clientSignIn(email: string, password: string) {
 
 	if (!row || !row.isActive) return { error: "Invalid credentials" };
 
-	// Never-confirmed members have no usable password, but GoTrue checks the
-	// password before email confirmation, so a wrong guess returns plain
-	// invalid_credentials — detect the setup state up front instead.
-	const [authUser] = await raw<{ email_confirmed_at: string | null }>(
-		sql`select email_confirmed_at from auth.users where lower(email) = ${emailLower} limit 1`,
-	);
-	if (authUser && !authUser.email_confirmed_at)
-		return { error: "Looks like you haven't set a password yet.", needsSetup: true };
-
 	try {
 		const { error } = await supabaseAdmin().auth.signInWithPassword({
 			email: emailLower,
 			password,
 		});
 		if (error) {
+			// GoTrue checks the password before email confirmation, so this error
+			// only fires for the CORRECT password of an unconfirmed (never-setup)
+			// member — safe to reveal the setup path, and it rides GoTrue's own
+			// password-attempt rate limiting. Wrong passwords stay indistinguishable
+			// from unknown emails (anti-enumeration).
+			if (/not confirmed|verify your email|invite/i.test(error.message))
+				return { error: "Looks like you haven't set a password yet.", needsSetup: true };
 			return { error: "Invalid credentials" };
 		}
 	} catch (e) {

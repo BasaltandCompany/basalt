@@ -650,7 +650,7 @@ export const clientResetPasswordAction = formAction(async (formData: FormData) =
 	if (error) return { error: `Could not update password: ${error.message}` };
 
 	setClientSessionCookie(member.id);
-	throw redirect("/portal");
+	throw redirect(proofReviewReturnTo(formData.get("returnTo")) ?? "/portal");
 }, "client-reset-password");
 
 // Consumes the token Supabase appends to /portal/login after an invite-email
