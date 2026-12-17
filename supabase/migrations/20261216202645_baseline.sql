@@ -2,7 +2,6 @@
 -- PostgreSQL database dump
 --
 
-\restrict 2gveXOS2wvjM2c6KKmO14h6C2rmL27WNePTHcFiDZLafwy6pQNTML7jZuH1EMcl
 
 -- Dumped from database version 17.11 (Debian 17.11-1.pgdg12+2)
 -- Dumped by pg_dump version 17.11 (Debian 17.11-1.pgdg12+2)
@@ -3870,7 +3869,6 @@ ALTER TABLE public.project_proofs ENABLE ROW LEVEL SECURITY;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 2gveXOS2wvjM2c6KKmO14h6C2rmL27WNePTHcFiDZLafwy6pQNTML7jZuH1EMcl
 
 
 -- ── Platform bits the schema-only dump cannot carry ──────────────────
