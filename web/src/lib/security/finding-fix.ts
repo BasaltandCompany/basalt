@@ -258,7 +258,19 @@ export async function checkFixPipeline(deps: ReviewerDeps): Promise<{ ok: boolea
 				headers: { Authorization: `Bearer ${env.flyApiToken}` },
 				signal: AbortSignal.timeout(10_000),
 			});
-			steps.push({ name: `Fly sandbox app (${env.flySandboxApp})`, ok: res.ok, detail: res.ok ? "machines API reachable" : `machines API said ${res.status} — ${res.status === 404 ? "app not found (renamed or deleted?)" : res.status === 401 ? "token rejected" : "see flyctl logs"}` });
+			// A 200 with zero machines is the spun-down/deleted sandbox case (the
+			// December outage mode) — "reachable" would be a false-ready.
+			const machines = res.ok ? ((await res.json()) as { id?: string }[] | null) : null;
+			const machineCount = Array.isArray(machines) ? machines.length : -1;
+			steps.push({
+				name: `Fly sandbox app (${env.flySandboxApp})`,
+				ok: res.ok && machineCount !== 0,
+				detail: !res.ok
+					? `machines API said ${res.status} — ${res.status === 404 ? "app not found (renamed or deleted?)" : res.status === 401 ? "token rejected" : "see flyctl logs"}`
+					: machineCount === 0
+						? "app reachable but 0 machines — spun down or scaled to zero; fix-request spawns would need the app started"
+						: `machines API reachable (${machineCount} machine${machineCount === 1 ? "" : "s"})`,
+			});
 		} catch (e) {
 			steps.push({ name: `Fly sandbox app (${env.flySandboxApp})`, ok: false, detail: `machines API unreachable: ${String(e instanceof Error ? e.message : e).slice(0, 120)}` });
 		}
