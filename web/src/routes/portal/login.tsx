@@ -8,7 +8,7 @@ import {
 } from "~/lib/client-queries";
 import { Button, Card } from "@basaltac/ui";
 import Brand from "~/components/Brand";
-import { proofReviewReturnTo } from "~/lib/portal-return";
+import { proofReviewReturnTo, storeReturnTo } from "~/lib/portal-return";
 
 export default function ClientLogin() {
 	const login = useAction(clientLoginAction);
@@ -20,6 +20,8 @@ export default function ClientLogin() {
 	} | null>(null);
 	const [linkExpired, setLinkExpired] = createSignal(false);
 	const [returnTo, setReturnTo] = createSignal("");
+	const [needsSetup, setNeedsSetup] = createSignal(false);
+	const [setupEmail, setSetupEmail] = createSignal("");
 
 	// Invite emails land on /portal/login#access_token=…&type=invite — the
 	// implicit-flow token only exists in the fragment, so the server never sees
@@ -37,15 +39,38 @@ export default function ClientLogin() {
 			setInvite({ tokenHash: query.get("token_hash")! });
 		else if (hash.get("error") || hash.get("error_description"))
 			setLinkExpired(true);
-		history.replaceState(null, "", proofPath ? `${window.location.pathname}?returnTo=${encodeURIComponent(proofPath)}` : window.location.pathname);
+		// Strip the one-time invite token (query or fragment) from the URL.
+		// The router re-applies its captured URL when it initializes (which can be
+		// well after hydration), so strip until the URL MATCHES the intended clean
+		// one (returnTo preserved, nothing else); the explicit "#" defeats the
+		// spec's fragment-inheritance for replaceState.
+		const cleanUrl = proofPath ? `${window.location.pathname}?returnTo=${encodeURIComponent(proofPath)}` : window.location.pathname;
+		let stripTries = 0;
+		const stripTimer = setInterval(() => {
+			const now = window.location.pathname + window.location.search + window.location.hash;
+			const want = `${cleanUrl}${window.location.hash ? "#" : ""}`;
+			if (now === want || ++stripTries > 60)
+				return clearInterval(stripTimer);
+			history.replaceState(null, "", want);
+		}, 150);
 	});
 
 	async function handleSubmit(e: Event) {
 		e.preventDefault();
 		setError("");
+		setNeedsSetup(false);
 		const fd = new FormData(e.target as HTMLFormElement);
 		const result = await login(fd);
-		if (result?.error) setError(result.error);
+		if (result?.error) {
+			setError(result.error);
+			if ("needsSetup" in result && result.needsSetup) {
+				setNeedsSetup(true);
+				setSetupEmail(String(fd.get("email") || ""));
+				// The setup link's redirect drops query params, so carry returnTo
+				// through the email round trip client-side instead.
+				if (returnTo()) storeReturnTo(returnTo());
+			}
+		}
 	}
 
 	async function handleSetPassword(e: Event) {
@@ -159,12 +184,25 @@ export default function ClientLogin() {
 						<Show when={error()}>
 							<p class="login-error">{error()}</p>
 						</Show>
+						<Show when={needsSetup()}>
+							<p class="muted" style={{ "margin": "0 0 8px", "font-size": "13px" }}>
+								Set one up now — we'll email you a link.
+							</p>
+							<Button
+								type="button"
+								as="a"
+								href={`/portal/reset-password?email=${encodeURIComponent(setupEmail())}`}
+								style={{ width: "100%", "margin-bottom": "8px" }}
+							>
+								Set up your password
+							</Button>
+						</Show>
 						<Button type="submit"  style={{ width: "100%", "margin-top": "8px" }}>
 							Sign in
 						</Button>
 					</form>
 					<p class="muted" style={{ "text-align": "center", "margin-top": "12px", "font-size": "13px" }}>
-						<a href="/portal/reset-password">Forgot password?</a>
+						<a href="/portal/reset-password">Set up or reset your password</a>
 					</p>
 				</Show>
 			</Card>
