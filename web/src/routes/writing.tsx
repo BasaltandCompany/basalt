@@ -7,13 +7,13 @@
 import { Meta, Title } from "@solidjs/meta"
 
 export default function WritingRedirect() {
-	return (
-		<main class="mx-auto max-w-3xl px-6 pb-24 pt-14">
-			<Title>Redirecting… | Basalt &amp; Company</Title>
-			<Meta http-equiv="refresh" content="0;url=/newsletter" />
-			<p>
-				This page moved. <a href="/newsletter">Read the newsletter</a>.
-			</p>
-		</main>
-	)
+  return (
+    <main class="mx-auto max-w-3xl px-6 pb-24 pt-14">
+      <Title>Redirecting… | Basalt &amp; Company</Title>
+      <Meta http-equiv="refresh" content="0;url=/newsletter" />
+      <p>
+        This page moved. <a href="/newsletter">Read the newsletter</a>.
+      </p>
+    </main>
+  )
 }
