@@ -1,5 +1,5 @@
 import { query, formAction, revalidate } from "@solidjs/router";
-import { and, asc, desc, eq, isNotNull, isNull, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import { db } from "~/db";
 import { emailOutbox } from "~/db/schema";
 import { requireAdmin } from "~/lib/admin-session";
@@ -58,7 +58,9 @@ export const getInboxQuery = query(async (opts: { q?: string } = {}) => {
 	const drafts = await db
 		.select()
 		.from(emailOutbox)
-		.where(and(eq(emailOutbox.status, "draft"), isNull(emailOutbox.sendAt)))
+		// failed too: a manual send that 403'd (sendAt still null) must stay in the
+		// Drafts list for retry, not vanish like it did to the BCW weekly digest
+		.where(and(inArray(emailOutbox.status, ["draft", "failed"]), isNull(emailOutbox.sendAt)))
 		.orderBy(desc(emailOutbox.createdAt));
 	// Outbox — the scheduled-send queue (status≠sent; sent mail lives in the
 	// Sent tab via Gmail sync). Failed scheduled sends stay visible here.
