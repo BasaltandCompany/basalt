@@ -66,7 +66,11 @@ export default function ClientLogin() {
 				setSetupEmail(String(fd.get("email") || ""));
 				// The setup link's redirect drops query params, so carry returnTo
 				// through the email round trip client-side instead.
-				if (returnTo()) sessionStorage.setItem("portal-returnTo", returnTo());
+				if (returnTo())
+					localStorage.setItem(
+						"portal-returnTo",
+						JSON.stringify({ path: returnTo(), exp: Date.now() + 15 * 60_000 }),
+					);
 			}
 		}
 	}
