@@ -39,7 +39,18 @@ export default function ClientLogin() {
 			setInvite({ tokenHash: query.get("token_hash")! });
 		else if (hash.get("error") || hash.get("error_description"))
 			setLinkExpired(true);
-		history.replaceState(null, "", proofPath ? `${window.location.pathname}?returnTo=${encodeURIComponent(proofPath)}` : window.location.pathname);
+		// Strip the one-time invite token (query or fragment) from the URL.
+		// The router re-applies its captured URL when it initializes (which can be
+		// well after hydration), so strip until it STAYS stripped; the explicit
+		// "#" defeats the spec's fragment-inheritance for replaceState.
+		const cleanUrl = proofPath ? `${window.location.pathname}?returnTo=${encodeURIComponent(proofPath)}` : window.location.pathname;
+		let stripTries = 0;
+		const stripTimer = setInterval(() => {
+			const dirty = window.location.hash || (proofPath ? false : window.location.search);
+			if (!dirty || ++stripTries > 60)
+				return clearInterval(stripTimer);
+			history.replaceState(null, "", `${cleanUrl}${window.location.hash ? "#" : ""}`);
+		}, 150);
 	});
 
 	async function handleSubmit(e: Event) {

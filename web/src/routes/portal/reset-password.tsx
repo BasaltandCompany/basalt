@@ -45,6 +45,17 @@ export default function ClientResetPassword() {
 		// separate page loads, so the key is only removed on final submit.
 		const stored = sessionStorage.getItem("portal-returnTo");
 		if (stored) setReturnTo(stored);
+		// Strip the one-time recovery token (query or fragment) from the URL so
+		// it doesn't leak via history entries or the Referer on later navigations.
+		// The router re-applies its captured URL when it initializes (which can be
+		// well after hydration), so strip until it STAYS stripped; the explicit
+		// "#" defeats the spec's fragment-inheritance for replaceState.
+		let stripTries = 0;
+		const stripTimer = setInterval(() => {
+			if ((!window.location.hash && !window.location.search) || ++stripTries > 60)
+				return clearInterval(stripTimer);
+			history.replaceState(null, "", `${window.location.pathname}${window.location.hash ? "#" : ""}`);
+		}, 150);
 	});
 
 	async function handleForgot(e: Event) {
