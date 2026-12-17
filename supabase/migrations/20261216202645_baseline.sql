@@ -3940,6 +3940,7 @@ update storage.buckets set file_size_limit = 10485760 -- 10 MiB, matches MAX_FIL
  where id = 'secure-shares';
 
 
+-- Private bucket for weekly security reports (HTML + PDF), served to portal
 -- clients via signed URLs. Drizzle doesn't model storage.buckets; appended
 -- here (baseline precedent) so replay provisions it.
 insert into storage.buckets (id, name, public)
