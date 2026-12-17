@@ -8,7 +8,7 @@ import {
 } from "~/lib/client-queries";
 import { Button, Card } from "@basaltac/ui";
 import Brand from "~/components/Brand";
-import { proofReviewReturnTo } from "~/lib/portal-return";
+import { proofReviewReturnTo, storeReturnTo } from "~/lib/portal-return";
 
 export default function ClientLogin() {
 	const login = useAction(clientLoginAction);
@@ -68,11 +68,7 @@ export default function ClientLogin() {
 				setSetupEmail(String(fd.get("email") || ""));
 				// The setup link's redirect drops query params, so carry returnTo
 				// through the email round trip client-side instead.
-				if (returnTo())
-					localStorage.setItem(
-						"portal-returnTo",
-						JSON.stringify({ path: returnTo(), exp: Date.now() + 15 * 60_000 }),
-					);
+				if (returnTo()) storeReturnTo(returnTo());
 			}
 		}
 	}

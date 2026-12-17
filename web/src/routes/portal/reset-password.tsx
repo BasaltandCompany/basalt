@@ -1,7 +1,7 @@
 import { Title } from "@solidjs/meta";
 import { Show, createMemo, createSignal, onSettled } from "solid-js";
 import { useAction } from "@solidjs/router";
-import { proofReviewReturnTo } from "~/lib/portal-return";
+import { clearReturnTo, readReturnTo } from "~/lib/portal-return";
 import {
 	getPortalMemberQuery,
 	clientForgotPasswordAction,
@@ -42,17 +42,10 @@ export default function ClientResetPassword() {
 		// Survives the email round trip (the recovery redirect drops params); set
 		// by the login page when it sent the member here from a proof review.
 		// Read-only here: the request page and the emailed-link page are two
-		// separate page loads (often separate TABS — email clients), so this is
-		// localStorage with an embedded expiry and only removed on final submit.
-		try {
-			const stored = JSON.parse(localStorage.getItem("portal-returnTo") || "null");
-			const path = proofReviewReturnTo(stored?.path);
-			if (path && typeof stored.exp === "number" && stored.exp > Date.now())
-				setReturnTo(path);
-			else if (stored) localStorage.removeItem("portal-returnTo");
-		} catch {
-			localStorage.removeItem("portal-returnTo");
-		}
+		// separate page loads (often separate TABS — email clients); removed
+		// only on final submit.
+		const stored = readReturnTo();
+		if (stored) setReturnTo(stored);
 		// Strip the one-time recovery token (query or fragment) from the URL so
 		// it doesn't leak via history entries or the Referer on later navigations.
 		// The router re-applies its captured URL when it initializes (which can be
@@ -83,7 +76,7 @@ export default function ClientResetPassword() {
 			return;
 		}
 		// Success path throws redirect server-side; the router follows it.
-		localStorage.removeItem("portal-returnTo");
+		clearReturnTo();
 		const result = await reset(fd);
 		if (result?.error) setError(result.error);
 	}
