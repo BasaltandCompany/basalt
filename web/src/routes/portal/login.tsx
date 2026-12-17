@@ -202,7 +202,7 @@ export default function ClientLogin() {
 						</Button>
 					</form>
 					<p class="muted" style={{ "text-align": "center", "margin-top": "12px", "font-size": "13px" }}>
-						<a href="/portal/reset-password">Forgot password?</a>
+						<a href="/portal/reset-password">Set up or reset your password</a>
 					</p>
 				</Show>
 			</Card>
