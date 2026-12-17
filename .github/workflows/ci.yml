@@ -75,24 +75,7 @@ jobs:
         with:
           bun-version: 1
       - run: bun install
-      - name: Detect Docker Hub secrets (login is optional)
-        id: dockerhub
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
-            echo "has=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has=false" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Docker Hub login (raises anonymous pull limits; secrets optional; bad secrets degrade to anonymous)
-        continue-on-error: true
-        if: steps.dockerhub.outputs.has == 'true'
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: ./.github/actions/dockerhub-login
       - name: Start supabase stack (default ports)
         # warm runner VMs (same PR, back-to-back runs) can carry stale supabase
         # containers that hold the default ports — clear them before start
@@ -163,24 +146,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Detect Docker Hub secrets (login is optional)
-        id: dockerhub
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
-            echo "has=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has=false" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Docker Hub login (raises anonymous pull limits; secrets optional; bad secrets degrade to anonymous)
-        continue-on-error: true
-        if: steps.dockerhub.outputs.has == 'true'
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: ./.github/actions/dockerhub-login
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
