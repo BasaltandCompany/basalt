@@ -4,7 +4,7 @@ import { revalidate, useAction } from "@solidjs/router";
 import { For, Show, Loading, createMemo as memo } from "solid-js";
 import Layout from "~/components/Layout";
 import { getUserQuery } from "~/lib/queries";
-import { getSecurityFindingsQuery, createFixRequestAction, fixAllOpenFindingsAction } from "~/lib/admin-queries";
+import { getSecurityFindingsQuery, createFixRequestAction, fixAllOpenFindingsAction, testFixPipelineAction } from "~/lib/admin-queries";
 import { transact } from "~/lib/sync/transactions";
 import { Button, Card } from "@basaltac/ui";
 import { toast } from "~/lib/toast";
@@ -18,6 +18,25 @@ export default function AdminSecurity() {
 	const data = createMemo(() => getSecurityFindingsQuery(), { deferStream: true });
 	const fix = useAction(createFixRequestAction);
 	const runFixAll = useAction(fixAllOpenFindingsAction);
+	const testPipeline = useAction(testFixPipelineAction);
+	const [pipelineBusy, setPipelineBusy] = createSignal(false);
+
+	async function submitPipelineTest() {
+		setPipelineBusy(true);
+		try {
+			const r = await testPipeline();
+			if (!r) {
+				toast("No response from the pipeline check — check the server logs.", "error");
+				return;
+			}
+			const lines = r.steps.map((s) => `${s.ok ? "✓" : "✗"} ${s.name}: ${s.detail}`);
+			toast(lines.join(" · "), r.ok ? "success" : "error");
+		} catch (err) {
+			toast(`Pipeline check failed: ${err instanceof Error ? err.message : String(err)}`, "error");
+		} finally {
+			setPipelineBusy(false);
+		}
+	}
 	// company filter — "all" or a company id
 	const [company, setCompany] = createSignal("all");
 
@@ -139,6 +158,14 @@ export default function AdminSecurity() {
 						{fixAllBusy() ? "Starting fixes…" : "Fix open findings"}
 					</Button>
 				</Show>
+				<Button
+					variant="outline"
+					disabled={pipelineBusy()}
+					onClick={() => void submitPipelineTest()}
+					title="Probes each dependency of the fix-PR pipeline and names the broken one"
+				>
+					{pipelineBusy() ? "Testing pipeline…" : "Test fix pipeline"}
+				</Button>
 			</div>
 
 			<Loading fallback={<p class="muted">Loading…</p>}>
