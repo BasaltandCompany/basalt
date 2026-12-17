@@ -30,6 +30,13 @@ Format (the evidence-checklist pattern for any feature):
 
 - [ ] G5: Generated migrations replay from an empty PostgreSQL database and the proof table is RLS-enabled with no policies.
   CHECK: |
+    # Replay is a FILTERED approximation, not verbatim: the pgvector image is
+    # plain Postgres, so lines only Supabase can serve are dropped —
+    #   CREATE EXTENSION (kept only for vector/pg_trgm, which the image ships)
+    #   ALTER PUBLICATION (the supabase_realtime publication doesn't exist here)
+    #   \restrict / \unrestrict (psql meta-commands, version-dependent)
+    # On Supabase these classes exist platform-side; a verbatim replay there is
+    # exactly what `supabase db reset` runs for real environments.
     trap 'docker rm -f gate-replay >/dev/null 2>&1' EXIT
     docker rm -f gate-replay >/dev/null 2>&1 || true
     docker run -d --name gate-replay -e POSTGRES_PASSWORD=postgres pgvector/pgvector:pg17
