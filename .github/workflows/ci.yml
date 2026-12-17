@@ -76,6 +76,9 @@ jobs:
           bun-version: 1
       - run: bun install
       - uses: ./.github/actions/dockerhub-login
+        with:
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Start supabase stack (default ports)
         # warm runner VMs (same PR, back-to-back runs) can carry stale supabase
         # containers that hold the default ports — clear them before start
@@ -147,6 +150,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/dockerhub-login
+        with:
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
