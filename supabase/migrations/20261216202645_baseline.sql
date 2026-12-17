@@ -2690,10 +2690,15 @@ ALTER TABLE ONLY public.webhook_claims
 
 --
 -- Name: buckets buckets_pkey; Type: CONSTRAINT; Schema: storage; Owner: -
+-- Conditional: CI/e2e stubs pre-create storage.buckets with the key so the
+-- ON CONFLICT bucket rows below replay; bare environments get it added here.
 --
-
-ALTER TABLE ONLY storage.buckets
-    ADD CONSTRAINT buckets_pkey PRIMARY KEY (id);
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'buckets_pkey') THEN
+    ALTER TABLE ONLY storage.buckets ADD CONSTRAINT buckets_pkey PRIMARY KEY (id);
+  END IF;
+END $$;
 
 
 --
