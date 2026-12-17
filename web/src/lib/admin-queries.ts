@@ -263,17 +263,6 @@ export const getSignedInEmailsQuery = query(async () => {
 		.map((u) => u.email!);
 }, "admin-signed-in-emails");
 
-export const toggleMemberActiveAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	const id = String(formData.get("id"));
-	const isActive = formData.get("is_active") === "true";
-	await db
-		.update(clientMembers)
-		.set({ isActive: !isActive })
-		.where(eq(clientMembers.id, id));
-	throw redirect("/admin/companies");
-}, "toggleMemberActive");
 
 // ── Projects (for select dropdowns) ───────────────────────────────
 
@@ -415,46 +404,6 @@ export const getCompanyToolsQuery = query(async (companyId: string) => {
 		.orderBy(desc(tools.createdAt));
 }, "admin-company-tools");
 
-export const createToolAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	await db.insert(tools).values({
-		companyId: String(formData.get("company_id")),
-		name: String(formData.get("name")),
-		monthlyCost: Number(formData.get("monthly_cost") || 0),
-		cutoverDate: formData.get("cutover_date") ? new Date(String(formData.get("cutover_date"))) : null,
-		notes: String(formData.get("notes") || "") || null,
-		// unchecked checkbox = field absent; only the admin UI calls these actions
-		clientVisible: formData.get("client_visible") !== null,
-	});
-	await revalidate(getCompanyValueQuery.key);
-	throw redirect(String(formData.get("_referer") || "/admin/companies"));
-}, "createTool");
-
-export const updateToolAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	await db
-		.update(tools)
-		.set({
-			name: String(formData.get("name")),
-			monthlyCost: Number(formData.get("monthly_cost") || 0),
-			cutoverDate: formData.get("cutover_date") ? new Date(String(formData.get("cutover_date"))) : null,
-			notes: String(formData.get("notes") || "") || null,
-			clientVisible: formData.get("client_visible") !== null,
-		})
-		.where(eq(tools.id, String(formData.get("id"))));
-	await revalidate(getCompanyValueQuery.key);
-	throw redirect(String(formData.get("_referer") || "/admin/companies"));
-}, "updateTool");
-
-export const deleteToolAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	await db.delete(tools).where(eq(tools.id, String(formData.get("id"))));
-	await revalidate(getCompanyValueQuery.key);
-	return { success: "Tool removed." };
-}, "deleteTool");
 
 /** Gross saved, billable fees, and net ROI for one company (admin-only view). */
 export const getCompanyValueQuery = query(async (companyId: string) => {
@@ -1171,26 +1120,6 @@ export const STAGE_NEXT_DAYS: Partial<Record<OutreachStage, number>> = {
 	meeting: 1,
 };
 
-export const setOutreachStageAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	const id = String(formData.get("id"));
-	const stage = String(formData.get("stage")) as OutreachStage;
-	if (!OUTREACH_STAGES.includes(stage)) return { error: "Unknown stage." };
-	const presetNext = String(formData.get("preset_next") || "") === "1";
-	const days = STAGE_NEXT_DAYS[stage];
-	await db
-		.update(outreachProspects)
-		.set({
-			stage,
-			...(presetNext && days
-				? { nextActionAt: new Date(Date.now() + days * 86_400_000) }
-				: {}),
-		})
-		.where(eq(outreachProspects.id, id));
-	await revalidate(getOutreachQuery.key);
-	return { success: `Stage → ${stage}.` };
-}, "setOutreachStage");
 
 // ICP qualification — researched by Collin (or the sourcing automation), never
 // asked of the lead. icpApproved=yes is the gate that lets the connect
@@ -1337,21 +1266,6 @@ export const setOutreachContactAction = formAction(async (formData: FormData) =>
 	return { success: "Contact saved." };
 }, "setOutreachContact");
 
-export const setOutreachNextActionAction = formAction(async (formData: FormData) => {
-	"use server";
-	await requireAdmin();
-	const id = String(formData.get("id"));
-	const raw = String(formData.get("next_action_at") || "");
-	await db
-		.update(outreachProspects)
-		.set({
-			nextActionAt: raw ? new Date(raw) : null,
-			nextActionNote: String(formData.get("next_action_note") || "").trim() || null,
-		})
-		.where(eq(outreachProspects.id, id));
-	await revalidate(getOutreachQuery.key);
-	return { success: "Next action saved." };
-}, "setOutreachNextAction");
 
 // ── Outreach campaigns (sequences; the board tracks people, these track sends) ──
 
