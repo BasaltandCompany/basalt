@@ -36,8 +36,6 @@ CREATE SCHEMA IF NOT EXISTS extensions;
 -- Name: storage; Type: SCHEMA; Schema: -; Owner: -
 --
 
-CREATE SCHEMA IF NOT EXISTS storage;
-
 
 --
 -- Name: pg_trgm; Type: EXTENSION; Schema: -; Owner: -
@@ -1826,16 +1824,6 @@ CREATE TABLE IF NOT EXISTS public.webhook_claims (
 );
 
 
---
--- Name: buckets; Type: TABLE; Schema: storage; Owner: -
---
-
-CREATE TABLE IF NOT EXISTS storage.buckets (
-    id text NOT NULL,
-    name text,
-    public boolean,
-    file_size_limit bigint
-);
 
 
 --
@@ -2693,17 +2681,6 @@ ALTER TABLE ONLY public.webhook_claims
     ADD CONSTRAINT webhook_claims_pkey PRIMARY KEY (key);
 
 
---
--- Name: buckets buckets_pkey; Type: CONSTRAINT; Schema: storage; Owner: -
--- Conditional: CI/e2e stubs pre-create storage.buckets with the key so the
--- ON CONFLICT bucket rows below replay; bare environments get it added here.
---
-DO $$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'buckets_pkey') THEN
-    ALTER TABLE ONLY storage.buckets ADD CONSTRAINT buckets_pkey PRIMARY KEY (id);
-  END IF;
-END $$;
 
 
 --
