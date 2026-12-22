@@ -70,9 +70,9 @@ export function cumulativeSavingsSeries(tools: ToolRow[], now: Date = new Date()
 		const nextMonth = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
 		const bucketEnd = nextMonth > now ? now : nextMonth;
 		points.push({
-		// Deterministic label — toLocaleString's year separator drifted across ICU
-		// versions ("Mar 25" → "Mar ’25") and broke CI on a runner bun bump.
-		label: `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][cursor.getMonth()]} ${String(cursor.getFullYear()).slice(-2)}`,
+			// Deterministic label — toLocaleString's year separator drifted across ICU
+			// versions ("Mar 25" → "Mar ’25") and broke CI on a runner bun bump.
+			label: `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][cursor.getMonth()]} ${String(cursor.getFullYear()).slice(-2)}`,
 			saved: grossSavedForCompany(tools, bucketEnd),
 		});
 	}

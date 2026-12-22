@@ -65,8 +65,8 @@ test("project page opens by short id without 500", async ({ page }) => {
 		from companies c limit 1
 		returning id`;
 	if (!project) throw new Error("need at least one company to seed against");
-	// 12 chars like lib/short-id.ts SHORT_ID_LEN.
-	const shortId = ("e2e" + Math.random().toString(36).slice(2, 12)).slice(0, 12);
+	// 12 chars like lib/short-id.ts SHORT_ID_LEN; UUID hex — no collisions short of 2.8e14.
+	const shortId = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
 	await sql`insert into short_ids (short_id, kind, entity_id)
 		values (${shortId}, 'project', ${project.id})`;
 	const [{ id: deliverableId }] = await sql`
