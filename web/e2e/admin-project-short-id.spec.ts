@@ -10,6 +10,23 @@ dotenv.config({ override: true, path: ".env.local" });
 // uuid column deliverables.project_id → Postgres 22P02 → the page's server
 // function 500'd. Pins the resolveId fix.
 
+// Rows this spec seeded, deleted in afterAll so repeat runs stay clean
+// (entity_links and short_ids have no FK to the project row — explicit deletes).
+let seeded: { projectId: string; shortId: string; runId: string } | null = null;
+
+test.afterAll(async () => {
+	if (!seeded) return;
+	const sql = new SQL(process.env.DATABASE_URL!, { max: 1 });
+	try {
+		await sql`delete from entity_links where from_kind = 'agent-run' and from_id = ${seeded.runId}`;
+		await sql`delete from agent_runs where id = ${seeded.runId}`;
+		await sql`delete from short_ids where kind = 'project' and entity_id = ${seeded.projectId}`;
+		await sql`delete from projects where id = ${seeded.projectId}`;
+	} finally {
+		await sql.close();
+	}
+});
+
 test.beforeAll(async () => {
 	// Seed the admin user + role if missing (same as admin-logtime.spec.ts —
 	// idempotent, so both specs can own it).
@@ -41,29 +58,27 @@ test("project page opens by short id without 500", async ({ page }) => {
 	const sql = new SQL(process.env.DATABASE_URL!, { max: 1 });
 	// Seed: project + short id + a deliverable with one confirmed agent run,
 	// linked via entity_links — exactly what getDeliverableAgentTotalsQuery joins.
-	const [{ id: projectId }] = await sql`
+	const [project] = await sql`
 		insert into projects (name, company_id)
 		select 'e2e short-id project ' || floor(random() * 1e6)::text, c.id
 		from companies c limit 1
 		returning id`;
-	if (!projectId) throw new Error("need at least one company to seed against");
 	// 12 chars like lib/short-id.ts SHORT_ID_LEN.
 	const shortId = ("e2e" + Math.random().toString(36).slice(2, 12)).slice(0, 12);
 	await sql`insert into short_ids (short_id, kind, entity_id)
-		values (${shortId}, 'project', ${projectId})
+		values (${shortId}, 'project', ${project.id})
 		on conflict do nothing`;
 	const [{ id: deliverableId }] = await sql`
-		insert into deliverables (project_id, title) values (${projectId}, 'e2e DEL') returning id`;
+		insert into deliverables (project_id, title) values (${project.id}, 'e2e DEL') returning id`;
 	const usage = JSON.stringify([{ provider: "zai", model: "glm-test", input: 100, output: 50, cacheRead: 0, cacheWrite: 0, totalTokens: 150, apiCostUsd: 0.25 }]);
-	await sql`
-		with run as (
-			insert into agent_runs (session_id, run_id, started_at, ended_at, elapsed_ms, title, usage, status)
-			values (gen_random_uuid()::text, gen_random_uuid()::text, now() - interval '5 minutes', now(), 300000, 'e2e agent run', ${usage}::jsonb, 'confirmed')
-			returning id
-		)
-		insert into entity_links (from_kind, from_id, to_kind, to_id, link_type, created_by)
-		select 'agent-run', run.id, 'deliverable', ${deliverableId}, 'attribution', 'human' from run`;
+	const [run] = await sql`
+		insert into agent_runs (session_id, run_id, started_at, ended_at, elapsed_ms, title, usage, status)
+		values (gen_random_uuid()::text, gen_random_uuid()::text, now() - interval '5 minutes', now(), 300000, 'e2e agent run', ${usage}::jsonb, 'confirmed')
+		returning id`;
+	await sql`insert into entity_links (from_kind, from_id, to_kind, to_id, link_type, created_by)
+		values ('agent-run', ${run.id}, 'deliverable', ${deliverableId}, 'attribution', 'human')`;
 	await sql.close();
+	seeded = { projectId: project.id, shortId, runId: run.id };
 
 	const errors: string[] = [];
 	page.on("response", (r) => {
