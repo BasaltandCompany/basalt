@@ -43,10 +43,11 @@ test.beforeAll(async () => {
 		throw new Error(`admin seed failed: ${res.status} ${JSON.stringify(body).slice(0, 200)}`);
 	}
 	// Admin role: app_metadata is service-role-writable only — GoTrue admin API
-	// can't set it. auth.users lives in the AUTH database (SUPABASE_URL port + 1).
+	// can't set it. auth.users lives in the AUTH database (SUPABASE_URL port + 1;
+	// AUTH_DATABASE_URL overrides the supabase-local default in other environments).
 	const authUrl = new URL(process.env.SUPABASE_URL!);
 	authUrl.port = String(Number(authUrl.port) + 1);
-	const grant = new SQL(`postgresql://postgres:postgres@${authUrl.host}/postgres`, { max: 1 });
+	const grant = new SQL(process.env.AUTH_DATABASE_URL ?? `postgresql://postgres:postgres@${authUrl.host}/postgres`, { max: 1 });
 	const granted = await grant`update auth.users
 		set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role":"admin"}'::jsonb
 		where email = ${ADMIN_EMAIL} returning email`;
@@ -63,11 +64,11 @@ test("project page opens by short id without 500", async ({ page }) => {
 		select 'e2e short-id project ' || floor(random() * 1e6)::text, c.id
 		from companies c limit 1
 		returning id`;
+	if (!project) throw new Error("need at least one company to seed against");
 	// 12 chars like lib/short-id.ts SHORT_ID_LEN.
 	const shortId = ("e2e" + Math.random().toString(36).slice(2, 12)).slice(0, 12);
 	await sql`insert into short_ids (short_id, kind, entity_id)
-		values (${shortId}, 'project', ${project.id})
-		on conflict do nothing`;
+		values (${shortId}, 'project', ${project.id})`;
 	const [{ id: deliverableId }] = await sql`
 		insert into deliverables (project_id, title) values (${project.id}, 'e2e DEL') returning id`;
 	const usage = JSON.stringify([{ provider: "zai", model: "glm-test", input: 100, output: 50, cacheRead: 0, cacheWrite: 0, totalTokens: 150, apiCostUsd: 0.25 }]);
