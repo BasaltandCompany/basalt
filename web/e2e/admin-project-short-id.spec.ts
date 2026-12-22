@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { SQL } from "bun";
 import dotenv from "dotenv";
-import { loginAdmin } from "./helpers";
+import { ADMIN_EMAIL, PASSWORD, loginAdmin } from "./helpers";
 
 dotenv.config();
 dotenv.config({ override: true, path: ".env.local" });
@@ -9,8 +9,6 @@ dotenv.config({ override: true, path: ".env.local" });
 // getDeliverableAgentTotalsQuery passed the raw short-id URL param into the
 // uuid column deliverables.project_id → Postgres 22P02 → the page's server
 // function 500'd. Pins the resolveId fix.
-const ADMIN_EMAIL = "e2e-admin@basalt.test";
-const PASSWORD = "e2e-cactus-2026!";
 
 test.beforeAll(async () => {
 	// Seed the admin user + role if missing (same as admin-logtime.spec.ts —
