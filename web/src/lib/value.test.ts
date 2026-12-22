@@ -82,7 +82,8 @@ describe("cumulativeSavingsSeries", () => {
 			{ name: "Fathom", monthlyCost: 24, cutoverDate: new Date("2025-04-02T00:00:00Z") },
 		];
 		const series = cumulativeSavingsSeries(tools, NOW);
-		expect(series[0].label).toBe("Mar 25");
+		// Pins the deterministic label format (locale formatting drifted "Mar 25" → "Mar ’25" across ICU versions).
+		expect(series.map((p) => p.label)).toEqual(["Mar 25", "Apr 25", "May 25", "Jun 25", "Jul 25"]);
 		expect(series.length).toBe(5); // Mar, Apr, May, Jun, Jul
 		const saved = series.map((p) => p.saved);
 		expect(saved[0]).toBeCloseTo((30 * 17) / DAYS_PER_MONTH, 1);

@@ -47,6 +47,12 @@ test.beforeAll(async () => {
 	// AUTH_DATABASE_URL overrides the supabase-local default in other environments).
 	const authUrl = new URL(process.env.SUPABASE_URL!);
 	authUrl.port = String(Number(authUrl.port) + 1);
+	// Default-credential fallback is only safe against the local stack — refuse
+	// to silently target a remote auth DB with postgres:postgres.
+	const isLocalAuth = ["localhost", "127.0.0.1", "::1"].includes(authUrl.hostname);
+	if (!process.env.AUTH_DATABASE_URL && !isLocalAuth) {
+		throw new Error(`AUTH_DATABASE_URL required when SUPABASE_URL is not localhost (got ${authUrl.hostname})`);
+	}
 	const grant = new SQL(process.env.AUTH_DATABASE_URL ?? `postgresql://postgres:postgres@${authUrl.host}/postgres`, { max: 1 });
 	const granted = await grant`update auth.users
 		set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role":"admin"}'::jsonb
