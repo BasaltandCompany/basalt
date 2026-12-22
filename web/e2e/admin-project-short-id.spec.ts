@@ -12,7 +12,7 @@ dotenv.config({ override: true, path: ".env.local" });
 
 // Rows this spec seeded, deleted in afterAll so repeat runs stay clean
 // (entity_links and short_ids have no FK to the project row — explicit deletes).
-let seeded: { projectId: string; shortId: string; runId: string } | null = null;
+let seeded: { projectId: string; deliverableId: string; shortId: string; runId: string } | null = null;
 
 test.afterAll(async () => {
 	if (!seeded) return;
@@ -21,6 +21,7 @@ test.afterAll(async () => {
 		await sql`delete from entity_links where from_kind = 'agent-run' and from_id = ${seeded.runId}`;
 		await sql`delete from agent_runs where id = ${seeded.runId}`;
 		await sql`delete from short_ids where kind = 'project' and entity_id = ${seeded.projectId}`;
+		await sql`delete from deliverables where id = ${seeded.deliverableId}`;
 		await sql`delete from projects where id = ${seeded.projectId}`;
 	} finally {
 		await sql.close();
@@ -85,7 +86,7 @@ test("project page opens by short id without 500", async ({ page }) => {
 	await sql`insert into entity_links (from_kind, from_id, to_kind, to_id, link_type, created_by)
 		values ('agent-run', ${run.id}, 'deliverable', ${deliverableId}, 'attribution', 'human')`;
 	await sql.close();
-	seeded = { projectId: project.id, shortId, runId: run.id };
+	seeded = { projectId: project.id, deliverableId, shortId, runId: run.id };
 
 	const errors: string[] = [];
 	page.on("response", (r) => {
