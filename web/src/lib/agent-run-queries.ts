@@ -4,6 +4,7 @@ import { db } from "~/db";
 import { agentRuns, deliverables, entityLinks, issues, projects } from "~/db/schema";
 import { totals } from "~/lib/agent-runs";
 import { requireAdmin } from "~/lib/admin-session";
+import { resolveId } from "~/lib/short-id";
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
 
@@ -44,6 +45,8 @@ export const getAgentRunsQuery = query(async () => {
 export const getDeliverableAgentTotalsQuery = query(async (projectId: string) => {
 	"use server";
 	await requireAdmin();
+	const rid = await resolveId("project", projectId);
+	if (!rid) return {};
 	const rows = await db.select({ id: deliverables.id, usage: agentRuns.usage, elapsedMs: agentRuns.elapsedMs })
 		.from(deliverables)
 		.innerJoin(entityLinks, and(
@@ -51,7 +54,7 @@ export const getDeliverableAgentTotalsQuery = query(async (projectId: string) =>
 			sql`${entityLinks.toId} = ${deliverables.id}::text`,
 		))
 		.innerJoin(agentRuns, and(sql`${entityLinks.fromId} = ${agentRuns.id}::text`, eq(agentRuns.status, "confirmed")))
-		.where(eq(deliverables.projectId, projectId));
+		.where(eq(deliverables.projectId, rid));
 	const result: Record<string, { elapsedMs: number; tokens: number; apiCostUsd: number }> = {};
 	for (const r of rows) {
 		const current = result[r.id] ?? { elapsedMs: 0, tokens: 0, apiCostUsd: 0 };
