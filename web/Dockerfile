@@ -5,7 +5,7 @@
 # main after CI). To verify a build without releasing, run this from the
 # repo root — from web/ the COPY of packages/ui/package.json fails:
 #   flyctl deploy --build-only --push --config web/fly.toml --dockerfile web/Dockerfile
-FROM oven/bun:1.4 AS builder
+FROM oven/bun:1.5 AS builder
 WORKDIR /app
 
 COPY package.json bun.lock* bun.lockb* ./
@@ -20,6 +20,11 @@ WORKDIR /app/web
 # failed tick is caught+logged. Runtime uses the real fly secret.
 ENV DATABASE_URL=postgres://dummy@localhost:5/dummy
 RUN bun run build
+# AOT server: SSR code + all npm deps + dist/client + api fonts embedded in one
+# executable. `bun compile` type-checks and builds for the build platform only —
+# this RUN always executes inside the linux/amd64 builder (CI + fly remote builder).
+RUN bun compile --asset dist/client --asset src/routes/api/fonts scripts/bun-server.ts --outfile dist/basalt-server \
+    && bun compile --asset dist/client --asset src/routes/api/fonts scripts/aot-probe.ts --outfile dist/aot-probe
 
 # ═══ pi (headless review brain for the reviewer lanes) ═══
 # Installed in a node stage exactly like the proven basalt-reviewer image;
@@ -28,8 +33,8 @@ RUN bun run build
 FROM node:24-bookworm-slim AS pi
 RUN npm install -g @earendil-works/pi-coding-agent # scripts required — newer pi generates cli-runtime.js at install
 
-# ═══ Runner: prod deps + compiled output ═══
-FROM oven/bun:1.4 AS runner
+# ═══ Runner: AOT executable + ffmpeg + pi lanes ═══
+FROM debian:bookworm-slim AS runner
 WORKDIR /app
 
 # ffmpeg: re-encodes oversized meeting audio before Supabase upload
@@ -38,16 +43,12 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
-# The SSR bundle externalizes node_modules deps, and bun nests the app's
-# deps under web/node_modules (root keeps only workspace links) — copy both.
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/web/node_modules ./web/node_modules
-
-COPY --from=builder /app/web/dist ./web/dist
-COPY --from=builder /app/packages/ui ./packages/ui
-
-# web/scripts holds bun-server.ts (the production entry) and prerender.ts
-COPY --from=builder /app/web/scripts ./web/scripts
+# The AOT binary embeds server code, npm deps, dist/client and the api fonts.
+COPY --from=builder /app/web/dist/basalt-server ./web/dist/basalt-server
+COPY --from=builder /app/web/dist/aot-probe ./web/dist/aot-probe
+# pdfkit reads .afm metrics via its absolute build-time __dirname (/app/web/...)
+# — the runner carries just that tiny data dir at the identical path.
+COPY --from=builder /app/web/node_modules/pdfkit/js/data ./web/node_modules/pdfkit/js/data
 
 # pi + its minimal agent dir (OpenCode Zen provider, key from env at
 # runtime) baked in from sandbox/pi-config.
@@ -63,4 +64,4 @@ ENV PI_CODING_AGENT_DIR=/app/sandbox/pi-config
 EXPOSE 3000
 ENV HOST=0.0.0.0 PORT=3000 NODE_ENV=production
 WORKDIR /app/web
-CMD ["bun", "scripts/bun-server.ts"]
+CMD ["./dist/basalt-server"]
