@@ -20,7 +20,8 @@
     "test:e2e": "bunx --bun playwright test",
     "knip": "knip",
     "aot": "bun run build && bun compile --asset dist/client --asset src/routes/api/fonts scripts/bun-server.ts --outfile dist/basalt-server",
-    "smoke:aot": "bun scripts/compile-smoke.ts"
+    "smoke:aot": "bun scripts/compile-smoke.ts",
+    "probe:aot": "bun compile --asset dist/client --asset src/routes/api/fonts scripts/aot-probe.ts --outfile dist/aot-probe && ./dist/aot-probe"
   },
   "dependencies": {
     "@aspectrr/feedback-widget": "^0.1.6",
