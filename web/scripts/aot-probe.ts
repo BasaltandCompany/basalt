@@ -25,13 +25,18 @@ const back = loroFromSnapshot(loroSnapshotB64(a.doc));
 const loroOk = back.text.toString() === "hello";
 console.log(loroOk ? "LORO_OK" : "LORO_FAIL");
 
-// 4. wreq-js NAPI addon loads (importyeti scraper). Report only — the feature
-// degrades gracefully without it, but Task 4 gates the container run on WREQ_OK.
+// 4. wreq-js NAPI addon loads (importyeti scraper). Gates the build: if the
+// addon can't load inside the AOT exe, the scraper breaks in prod — fail here,
+// at build time, not silently in production.
+let wreqOk = false;
+let wreqErr = "";
 try {
 	const f = (await import("wreq-js")).fetch;
-	console.log(typeof f === "function" ? "WREQ_OK" : "WREQ_FAIL no fetch");
+	wreqOk = typeof f === "function";
+	if (!wreqOk) wreqErr = "no fetch export";
 } catch (e) {
-	console.log(`WREQ_FAIL ${e instanceof Error ? e.message : e}`);
+	wreqErr = e instanceof Error ? e.message : String(e);
 }
+console.log(wreqOk ? "WREQ_OK" : `WREQ_FAIL ${wreqErr}`);
 
-process.exit(fontOk && pdfOk && loroOk ? 0 : 1);
+process.exit(fontOk && pdfOk && loroOk && wreqOk ? 0 : 1);
