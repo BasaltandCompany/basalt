@@ -25,6 +25,12 @@ RUN bun run build
 # this RUN always executes inside the linux/amd64 builder (CI + fly remote builder).
 RUN bun compile --asset dist/client --asset src/routes/api/fonts scripts/bun-server.ts --outfile dist/basalt-server \
     && bun compile --asset dist/client --asset src/routes/api/fonts scripts/aot-probe.ts --outfile dist/aot-probe
+# Build-time gate: the probe must pass inside the linux builder (loro wasm,
+# pdfkit .afm, embedded fonts, wreq NAPI addon) before the runner is assembled.
+# It runs on node_modules at /app/web — the exact path the runner re-creates
+# for pdfkit's __dirname, so the mechanism is validated without shipping the
+# 120MB probe exe.
+RUN ./dist/aot-probe
 
 # ═══ pi (headless review brain for the reviewer lanes) ═══
 # Installed in a node stage exactly like the proven basalt-reviewer image;
@@ -45,7 +51,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
 
 # The AOT binary embeds server code, npm deps, dist/client and the api fonts.
 COPY --from=builder /app/web/dist/basalt-server ./web/dist/basalt-server
-COPY --from=builder /app/web/dist/aot-probe ./web/dist/aot-probe
 # pdfkit reads .afm metrics via its absolute build-time __dirname (/app/web/...)
 # — the runner carries just that tiny data dir at the identical path.
 COPY --from=builder /app/web/node_modules/pdfkit/js/data ./web/node_modules/pdfkit/js/data

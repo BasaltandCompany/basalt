@@ -17,6 +17,7 @@
 		"tailwindcss",
 		"tw-animate-css"
 	],
-	"ignoreBinaries": ["pi", "ffprobe", "ffmpeg"],
+	// `compile` is bun's own subcommand (bun compile, ISS-240) — not a package binary
+	"ignoreBinaries": ["pi", "ffprobe", "ffmpeg", "compile"],
 	"ignoreExportsUsedInFile": true
 }
