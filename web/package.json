@@ -18,7 +18,10 @@
     "db:stamp-test": "bash scripts/stamp-migrations.sh --selftest",
     "db:studio": "drizzle-kit studio",
     "test:e2e": "bunx --bun playwright test",
-    "knip": "knip"
+    "knip": "knip",
+    "aot": "bun run build && bun compile --production --trim --asset dist/client --asset src/routes/api/fonts scripts/bun-server.ts --outfile dist/basalt-server",
+    "smoke:aot": "bun scripts/compile-smoke.ts",
+    "probe:aot": "bun compile --production --trim --asset dist/client --asset src/routes/api/fonts scripts/aot-probe.ts --outfile dist/aot-probe && ./dist/aot-probe"
   },
   "dependencies": {
     "@aspectrr/feedback-widget": "^0.1.6",
