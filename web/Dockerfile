@@ -22,9 +22,9 @@ ENV DATABASE_URL=postgres://dummy@localhost:5/dummy
 RUN bun run build
 # AOT server: SSR code + all npm deps + dist/client + api fonts embedded in one
 # executable. `bun compile` type-checks and builds for the build platform only —
-# this RUN always executes inside the linux/amd64 builder (CI + fly remote builder).
-RUN bun compile --asset dist/client --asset src/routes/api/fonts scripts/bun-server.ts --outfile dist/basalt-server \
-    && bun compile --asset dist/client --asset src/routes/api/fonts scripts/aot-probe.ts --outfile dist/aot-probe
+# this RUN always executes inside the linux builder (CI + fly remote builder).
+RUN bun compile --production --trim --asset dist/client --asset src/routes/api/fonts scripts/bun-server.ts --outfile dist/basalt-server \
+    && bun compile --production --trim --asset dist/client --asset src/routes/api/fonts scripts/aot-probe.ts --outfile dist/aot-probe
 # Build-time gate: the probe must pass inside the linux builder (loro wasm,
 # pdfkit .afm, embedded fonts, wreq NAPI addon) before the runner is assembled.
 # It runs on node_modules at /app/web — the exact path the runner re-creates
@@ -39,15 +39,18 @@ RUN ./dist/aot-probe
 FROM node:24-bookworm-slim AS pi
 RUN npm install -g @earendil-works/pi-coding-agent # scripts required — newer pi generates cli-runtime.js at install
 
-# ═══ Runner: AOT executable + ffmpeg + pi lanes ═══
+# alpine is a hard blocker for the builder: @solidjs/compiler ships no musl
+# native binary and its wasm32-wasi fallback fails to initialize under bun.
+# The runner stays debian (glibc, matching the exe + pi's node binary); the
+# ffmpeg win comes from static binaries instead of the apt dependency stack.
 FROM debian:bookworm-slim AS runner
 WORKDIR /app
 
-# ffmpeg: re-encodes oversized meeting audio before Supabase upload
-# (Free plan caps every storage object at 50MB globally) + splices meeting
-# drafts in /admin/meetings.
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
-    && rm -rf /var/lib/apt/lists/*
+# Static ffmpeg/ffprobe: re-encodes oversized meeting audio before Supabase
+# upload (the Free plan caps every storage object at 50MB globally) and
+# splices meeting drafts in /admin/meetings. Static binaries replace the
+# 406MB debian apt dependency stack.
+COPY --from=mwader/static-ffmpeg:7.1 /ffmpeg /ffprobe /usr/local/bin/
 
 # The AOT binary embeds server code, npm deps, dist/client and the api fonts.
 COPY --from=builder /app/web/dist/basalt-server ./web/dist/basalt-server
