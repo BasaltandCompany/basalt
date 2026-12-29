@@ -6,7 +6,10 @@
 // @loro-mirror/core tree mirror — our surfaces are one text each. If any
 // surface ever becomes a multi-writer tree, vendor
 // ~/GitHub/macro/packages/loro-mirror instead.
-import { LoroDoc, type LoroText } from "loro-crdt";
+// "loro-crdt/bundler" not "loro-crdt": the nodejs entry loads its wasm glue via
+// require(String.raw`...`), which bun compile --aot can't see (ISS-240). The
+// bundler entry imports the wasm by constant path, so the compiler embeds it.
+import { LoroDoc, type LoroText } from "loro-crdt/bundler";
 import { diffWordsWithSpace } from "diff";
 
 export type TrackedEntity = "doc" | "email_draft";
