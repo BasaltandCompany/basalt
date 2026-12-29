@@ -38,5 +38,15 @@ try {
 	wreqErr = e instanceof Error ? e.message : String(e);
 }
 console.log(wreqOk ? "WREQ_OK" : `WREQ_FAIL ${wreqErr}`);
+// 5. outbound TLS through the runner's trust store (report only — a network
+// flake must not gate builds). Verified manually inside the container.
+try {
+	const res = await fetch("https://api.github.com/zen", {
+		signal: AbortSignal.timeout(5000),
+	});
+	console.log(res.ok ? "TLS_OK" : `TLS_FAIL http ${res.status}`);
+} catch (e) {
+	console.log(`TLS_FAIL ${e instanceof Error ? e.message : e}`);
+}
 
 process.exit(fontOk && pdfOk && loroOk && wreqOk ? 0 : 1);

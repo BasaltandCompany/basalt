@@ -45,12 +45,15 @@ RUN npm install -g @earendil-works/pi-coding-agent # scripts required — newer 
 # ffmpeg win comes from static binaries instead of the apt dependency stack.
 FROM debian:bookworm-slim AS runner
 WORKDIR /app
-
+# debian-slim ships no CA trust store (oven/bun did) — git/gh in the pi lanes
+# and anything resolving the system store needs it for outbound TLS.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 # Static ffmpeg/ffprobe: re-encodes oversized meeting audio before Supabase
 # upload (the Free plan caps every storage object at 50MB globally) and
 # splices meeting drafts in /admin/meetings. Static binaries replace the
 # 406MB debian apt dependency stack.
-COPY --from=mwader/static-ffmpeg:7.1 /ffmpeg /ffprobe /usr/local/bin/
+COPY --from=mwader/static-ffmpeg@sha256:a8090df5f5608daef387e1b2e93b98aaacb4d92153ad904e7d715c725724fca4 /ffmpeg /ffprobe /usr/local/bin/
 
 # The AOT binary embeds server code, npm deps, dist/client and the api fonts.
 COPY --from=builder /app/web/dist/basalt-server ./web/dist/basalt-server
